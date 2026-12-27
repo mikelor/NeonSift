@@ -1,0 +1,262 @@
+using System.Numerics.Tensors;
+
+namespace NeonSift.Engine.Search;
+
+/// <summary>What the scan needs to know about one searchable photo, without asking the catalog.</summary>
+/// <param name="AssetId">The photo.</param>
+/// <param name="Slot">Where its content's vector is in the <see cref="VectorBlock"/>. Copies of one picture share a slot.</param>
+/// <param name="Volume">Index into <see cref="IndexSnapshot.Volumes"/>.</param>
+/// <param name="CaptureDay"><see cref="DateOnly.DayNumber"/> of the capture date, or <see cref="NoDay"/>.</param>
+internal readonly record struct IndexRow(long AssetId, int Slot, int Volume, int CaptureDay)
+{
+    public const int NoDay = -1;
+}
+
+/// <summary>A photo and how close it came.</summary>
+internal readonly record struct ScoredAsset(long AssetId, float Score);
+
+/// <summary>Which rows a scan may return.</summary>
+/// <param name="Volume">An index into <see cref="IndexSnapshot.Volumes"/>, or <see cref="AnyVolume"/>.</param>
+/// <param name="FromDay">Earliest capture day, inclusive; <see cref="int.MinValue"/> for none.</param>
+/// <param name="ToDay">Latest capture day, inclusive; <see cref="int.MaxValue"/> for none.</param>
+/// <param name="ExceptAssetId">A photo to leave out (the one being compared against), or 0.</param>
+/// <param name="MinScore">Scores below this are left out.</param>
+internal readonly record struct ScanFilter(int Volume, int FromDay, int ToDay, long ExceptAssetId, float MinScore)
+{
+    public const int AnyVolume = -1;
+
+    public static ScanFilter None => new(AnyVolume, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
+
+    public bool HasDayRange => FromDay != int.MinValue || ToDay != int.MaxValue;
+}
+
+/// <summary>
+/// Vectors one after another, 32-bit floats, in chunks of a few megabytes. Only ever added to:
+/// a slot, once handed out, keeps its vector for the life of the block, which is what lets a
+/// scan read while new photos arrive. Chunks rather than one array so growing never copies
+/// what is there, and so there is no array-size ceiling on the library.
+/// </summary>
+internal sealed class VectorBlock(int dimensions)
+{
+    private const int ChunkShift = 12;                     // 4,096 vectors a chunk: 12.6 MB at 768 dimensions
+    private const int ChunkMask = (1 << ChunkShift) - 1;
+
+    private float[][] _chunks = [];
+
+    public int Dimensions { get; } = dimensions > 0 ? dimensions : throw new ArgumentOutOfRangeException(nameof(dimensions));
+
+    /// <summary>Vectors stored. Only the thread that adds changes it.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>The chunks as they are now. A scan keeps this array; chunks added later go into a new one.</summary>
+    public float[][] Chunks => _chunks;
+
+    /// <summary>Makes room for one more vector and returns where to write it. Not thread-safe: one writer.</summary>
+    public Span<float> Append(out int slot)
+    {
+        slot = Count;
+        var chunk = slot >> ChunkShift;
+        if (chunk == _chunks.Length)
+        {
+            _chunks = [.. _chunks, new float[(1 << ChunkShift) * Dimensions]];
+        }
+
+        Count++;
+        return _chunks[chunk].AsSpan((slot & ChunkMask) * Dimensions, Dimensions);
+    }
+
+    public static ReadOnlySpan<float> Vector(float[][] chunks, int dimensions, int slot) =>
+        chunks[slot >> ChunkShift].AsSpan((slot & ChunkMask) * dimensions, dimensions);
+}
+
+/// <summary>
+/// The index as one search sees it: fixed, however much is added meanwhile. Rows are sorted
+/// by slot, so an unfiltered scan walks the vectors from start to end.
+/// </summary>
+internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[] rows, Guid[] volumes, long modelId, string model)
+{
+    // Below this a scan is quicker on one thread than the hand-off to several.
+    private const int RowsPerPartition = 8192;
+
+    public static IndexSnapshot Empty { get; } = new(1, [], [], [], 0, string.Empty);
+
+    public int Dimensions => dimensions;
+
+    public IReadOnlyList<IndexRow> Rows => rows;
+
+    public IReadOnlyList<Guid> Volumes => volumes;
+
+    /// <summary>The catalog's id of the model these vectors came from; 0 when there is none.</summary>
+    public long ModelId => modelId;
+
+    /// <summary>That model's name and version, for the response.</summary>
+    public string Model => model;
+
+    public int VolumeIndex(Guid volumeId) => Array.IndexOf(volumes, volumeId);
+
+    /// <summary>The stored vector of a photo, or an empty span when it is not in the index.</summary>
+    public ReadOnlySpan<float> VectorOf(long assetId)
+    {
+        foreach (var row in rows)
+        {
+            if (row.AssetId == assetId)
+            {
+                return VectorBlock.Vector(chunks, dimensions, row.Slot);
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// The <paramref name="topK"/> rows nearest <paramref name="query"/>, best first; equal
+    /// scores in asset order, so the answer is the same every time. Exact: every row that
+    /// passes the filter is compared.
+    /// </summary>
+    public ScoredAsset[] Scan(ReadOnlyMemory<float> query, int topK, in ScanFilter filter, int maxThreads = 0)
+    {
+        if (query.Length != dimensions)
+        {
+            throw new ArgumentException($"The query has {query.Length} values; the index holds vectors of {dimensions}.", nameof(query));
+        }
+
+        if (topK <= 0 || rows.Length == 0)
+        {
+            return [];
+        }
+
+        var threads = maxThreads > 0 ? maxThreads : Environment.ProcessorCount;
+        var partitions = Math.Clamp(rows.Length / RowsPerPartition, 1, threads);
+        var best = new TopK[partitions];
+
+        if (partitions == 1)
+        {
+            best[0] = ScanRange(query.Span, 0, rows.Length, topK, filter);
+        }
+        else
+        {
+            var perPartition = (rows.Length + partitions - 1) / partitions;
+            var copy = filter;
+            Parallel.For(0, partitions, new ParallelOptions { MaxDegreeOfParallelism = partitions }, i =>
+            {
+                var start = i * perPartition;
+                best[i] = ScanRange(query.Span, start, Math.Min(rows.Length, start + perPartition), topK, copy);
+            });
+        }
+
+        var merged = best[0];
+        for (var i = 1; i < best.Length; i++)
+        {
+            merged.Add(best[i]);
+        }
+
+        return merged.Sorted();
+    }
+
+    private TopK ScanRange(ReadOnlySpan<float> query, int start, int end, int topK, in ScanFilter filter)
+    {
+        var best = new TopK(topK);
+        var filtered = filter.Volume != ScanFilter.AnyVolume || filter.HasDayRange || filter.ExceptAssetId != 0;
+
+        // Copies of one picture sit next to each other and share a slot: one dot product serves them all.
+        var lastSlot = -1;
+        var score = 0f;
+
+        for (var i = start; i < end; i++)
+        {
+            ref readonly var row = ref rows[i];
+            if (filtered &&
+                ((filter.Volume != ScanFilter.AnyVolume && row.Volume != filter.Volume) ||
+                 row.AssetId == filter.ExceptAssetId ||
+                 (filter.HasDayRange && (row.CaptureDay == IndexRow.NoDay || row.CaptureDay < filter.FromDay || row.CaptureDay > filter.ToDay))))
+            {
+                continue;
+            }
+
+            if (row.Slot != lastSlot)
+            {
+                score = TensorPrimitives.Dot(query, VectorBlock.Vector(chunks, dimensions, row.Slot));
+                lastSlot = row.Slot;
+            }
+
+            if (score >= filter.MinScore)
+            {
+                best.Offer(new ScoredAsset(row.AssetId, score));
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>The best few seen so far, as a heap with the worst on top so it is the one replaced.</summary>
+    private struct TopK(int capacity)
+    {
+        private readonly ScoredAsset[] _heap = new ScoredAsset[capacity];
+        private int _count;
+
+        // Higher score is better; of two equal scores the lower asset id is.
+        private static bool Worse(in ScoredAsset a, in ScoredAsset b) =>
+            a.Score < b.Score || (a.Score == b.Score && a.AssetId > b.AssetId);
+
+        public void Offer(ScoredAsset item)
+        {
+            if (_count < _heap.Length)
+            {
+                var i = _count++;
+                _heap[i] = item;
+                while (i > 0)
+                {
+                    var parent = (i - 1) / 2;
+                    if (!Worse(_heap[i], _heap[parent]))
+                    {
+                        break;
+                    }
+
+                    (_heap[i], _heap[parent]) = (_heap[parent], _heap[i]);
+                    i = parent;
+                }
+            }
+            else if (Worse(_heap[0], item))
+            {
+                _heap[0] = item;
+                var i = 0;
+                while (true)
+                {
+                    var (left, right, worst) = (2 * i + 1, 2 * i + 2, i);
+                    if (left < _count && Worse(_heap[left], _heap[worst]))
+                    {
+                        worst = left;
+                    }
+
+                    if (right < _count && Worse(_heap[right], _heap[worst]))
+                    {
+                        worst = right;
+                    }
+
+                    if (worst == i)
+                    {
+                        break;
+                    }
+
+                    (_heap[i], _heap[worst]) = (_heap[worst], _heap[i]);
+                    i = worst;
+                }
+            }
+        }
+
+        public void Add(in TopK other)
+        {
+            for (var i = 0; i < other._count; i++)
+            {
+                Offer(other._heap[i]);
+            }
+        }
+
+        public readonly ScoredAsset[] Sorted()
+        {
+            var result = _heap.AsSpan(0, _count).ToArray();
+            Array.Sort(result, static (a, b) => Worse(a, b) ? 1 : Worse(b, a) ? -1 : 0);
+            return result;
+        }
+    }
+}

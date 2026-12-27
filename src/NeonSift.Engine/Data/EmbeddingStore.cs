@@ -4,10 +4,11 @@ using Microsoft.Data.Sqlite;
 
 namespace NeonSift.Engine.Data;
 
-/// <summary>Every embedding of one model, as search scans them: 32-bit floats, one vector after another.</summary>
-/// <param name="Hashes">The content hash of each vector, 16 bytes each, in the same order.</param>
-/// <param name="Vectors">Count x Dimensions floats.</param>
-internal sealed record EmbeddingSet(int Count, int Dimensions, byte[] Hashes, float[] Vectors);
+/// <summary>A model as the catalog recorded it when its first embedding was stored.</summary>
+internal sealed record StoredModel(long ModelId, string Name, string Version, int Dimensions);
+
+/// <summary>Receives one stored embedding: its 16-byte content hash and its vector as stored. Both spans are reused for the next one.</summary>
+internal delegate void EmbeddingVisitor(ReadOnlySpan<byte> contentHash, ReadOnlySpan<Half> vector);
 
 /// <summary>What a start-up check of the embeddings changed.</summary>
 internal readonly record struct EmbeddingReconciliation(long ModelId, int SentBack, int Recognized, int FailuresCleared, int Pruned);
@@ -174,67 +175,53 @@ internal static class EmbeddingStore
     }
 
     /// <summary>One stored vector as 32-bit floats, or null.</summary>
-    public static float[]? Get(SqliteConnection connection, byte[] contentHash, long modelId)
+    public static float[]? Get(SqliteConnection connection, byte[] contentHash, long modelId, SqliteTransaction? transaction = null)
     {
-        using var command = connection.Command("SELECT Vector FROM Embeddings WHERE ContentHash = @hash AND ModelId = @model;");
+        using var command = connection.Command("SELECT Vector FROM Embeddings WHERE ContentHash = @hash AND ModelId = @model;", transaction);
         return command.With("@hash", contentHash).With("@model", modelId).ExecuteScalar() is byte[] blob ? ToSingles(blob) : null;
     }
 
-    /// <summary>Every embedding of a model, for the in-memory index search scans.</summary>
-    /// <remarks>
-    /// Takes a connection that is not in a transaction. The count that sizes the block and the
-    /// rows that fill it are two statements; outside a transaction each would see the catalog
-    /// as it was when it started, and an embedding saved in between would be left out.
-    /// <para>
-    /// The vectors are one array, which .NET caps at about 2.1 billion elements: 2.7 million
-    /// photos at 768 dimensions, and 307 MB per 100,000. Past the cap this throws
-    /// <see cref="InvalidDataException"/>; the index that search builds on it (sprint 7)
-    /// is where a larger library would be split.
-    /// </para>
-    /// </remarks>
-    public static EmbeddingSet LoadAll(SqliteConnection connection, long modelId, int dimensions)
+    /// <summary>The model whose embeddings are in use, or null when none has been used yet.</summary>
+    public static StoredModel? ActiveModel(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
-        // Deferred: the snapshot is taken at the first read and no write lock is asked for.
-        using var snapshot = connection.BeginTransaction(deferred: true);
+        using var command = connection.Command("SELECT ModelId, Name, Version, Dimensions FROM Models WHERE IsActive = 1 LIMIT 1;", transaction);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new StoredModel(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), checked((int)reader.GetInt64(3)))
+            : null;
+    }
 
-        int count;
-        using (var counting = connection.Command("SELECT COUNT(*) FROM Embeddings WHERE ModelId = @model;", snapshot))
-        {
-            count = checked((int)(long)counting.With("@model", modelId).ExecuteScalar()!);
-        }
-
-        if ((long)count * dimensions > Array.MaxLength)
-        {
-            throw new InvalidDataException($"{count:N0} embeddings of {dimensions} dimensions do not fit in one block.");
-        }
-
-        var hashes = new byte[count * HashLength];
-        var vectors = new float[count * dimensions];
-
-        using var command = connection.Command("SELECT ContentHash, Vector FROM Embeddings WHERE ModelId = @model ORDER BY ContentHash;", snapshot);
+    /// <summary>
+    /// Hands every embedding of a model to <paramref name="visit"/>, one at a time, as it is
+    /// stored (16-bit floats). Nothing is gathered here, so the caller decides how a large
+    /// library is held in memory.
+    /// </summary>
+    /// <returns>How many there were.</returns>
+    /// <exception cref="InvalidDataException">A stored vector does not have the model's size.</exception>
+    public static int Visit(SqliteConnection connection, SqliteTransaction? transaction, long modelId, int dimensions, EmbeddingVisitor visit)
+    {
+        using var command = connection.Command("SELECT ContentHash, Vector FROM Embeddings WHERE ModelId = @model ORDER BY ContentHash;", transaction);
         using var reader = command.With("@model", modelId).ExecuteReader();
 
+        var hash = new byte[HashLength];
         var blob = new byte[dimensions * 2];
-        var read = 0;
-        while (read < count && reader.Read())
+        var count = 0;
+        while (reader.Read())
         {
-            if (reader.GetBytes(0, 0, hashes, read * HashLength, HashLength) != HashLength ||
-                reader.GetBytes(1, 0, blob, 0, blob.Length) != blob.Length)
+            // Asked with no buffer, GetBytes answers the stored length: longer is as wrong as shorter.
+            if (reader.GetBytes(0, 0, null, 0, 0) != HashLength || reader.GetBytes(1, 0, null, 0, 0) != blob.Length)
             {
                 throw new InvalidDataException("An embedding in the catalog has the wrong size for its model.");
             }
 
-            TensorPrimitives.ConvertToSingle(MemoryMarshal.Cast<byte, Half>(blob), vectors.AsSpan(read * dimensions, dimensions));
-            read++;
+            reader.GetBytes(0, 0, hash, 0, HashLength);
+            reader.GetBytes(1, 0, blob, 0, blob.Length);
+
+            visit(hash, MemoryMarshal.Cast<byte, Half>(blob));
+            count++;
         }
 
-        // Both statements read the same snapshot, so anything else means the catalog itself is inconsistent.
-        if (read != count || reader.Read())
-        {
-            throw new InvalidDataException("The embeddings in the catalog changed while they were being read.");
-        }
-
-        return new EmbeddingSet(count, dimensions, hashes, vectors);
+        return count;
     }
 
     private static float[] ToSingles(byte[] blob)

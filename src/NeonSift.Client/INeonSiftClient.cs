@@ -39,6 +39,13 @@ public interface INeonSiftClient
     /// <summary>One photo with the detail the inspector shows, or null when there is no such photo.</summary>
     Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default);
 
+    /// <summary>Finds photos by words or by likeness to another photo, best first.</summary>
+    /// <exception cref="NeonSiftApiException">
+    /// The engine could not run the search and says why: <c>invalid_query</c>,
+    /// <c>search_unavailable</c> (no model, or no text half), <c>asset_not_found</c>, <c>not_searchable</c>.
+    /// </exception>
+    Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The address an <c>&lt;img&gt;</c> can load a thumbnail from. UI code never builds engine
     /// addresses itself: where the picture comes from depends on the host (the web host serves

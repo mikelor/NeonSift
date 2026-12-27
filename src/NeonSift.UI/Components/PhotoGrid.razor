@@ -35,7 +35,7 @@
 
 @if (_open is { } index && _total is { } total)
 {
-    <PhotoViewer Index="index" Total="total" IndexChanged="i => _open = i" OnClose="CloseAsync" />
+    <PhotoViewer Index="index" Total="total" IndexChanged="i => _open = i" OnClose="CloseAsync" OnFindSimilar="OnFindSimilar" />
 }
 
 @code {
@@ -53,6 +53,10 @@
     private float _cell;
     private int? _open;
     private string? _error;
+
+    /// <summary>Raised from the viewer with the photo to find look-alikes of.</summary>
+    [Parameter]
+    public EventCallback<AssetInfo> OnFindSimilar { get; set; }
 
     private string CellCss => FormattableString.Invariant($"{_cell:0.###}px");
 

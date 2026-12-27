@@ -95,7 +95,7 @@ public sealed class EmbeddingStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Every_embedding_of_a_model_loads_as_one_block_with_its_hashes()
+    public async Task Every_embedding_of_a_model_is_handed_over_in_hash_order_with_its_hash()
     {
         await using var database = Open();
         var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
@@ -108,16 +108,34 @@ public sealed class EmbeddingStoreTests : IDisposable
 
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(0), otherModel, Unit(8, 99)), Token);
 
-        var set = database.Read(c => EmbeddingStore.LoadAll(c, modelId, 8));
+        var seen = new List<(byte[] Hash, float[] Vector)>();
+        var count = database.Read(c => EmbeddingStore.Visit(c, null, modelId, 8, (hash, halves) =>
+        {
+            var vector = new float[halves.Length];
+            TensorPrimitives.ConvertToSingle(halves, vector);
+            seen.Add((hash.ToArray(), vector));
+        }));
 
-        Assert.Equal((5, 8, 80, 40), (set.Count, set.Dimensions, set.Hashes.Length, set.Vectors.Length));
+        Assert.Equal((5, 5), (count, seen.Count));
         for (var i = 0; i < 5; i++)
         {
-            Assert.Equal(Hash((byte)(i * 20)), set.Hashes[(i * 16)..((i + 1) * 16)]);
-            Assert.True(TensorPrimitives.Dot<float>(Unit(8, i), set.Vectors.AsSpan(i * 8, 8)) > 0.999f);
+            Assert.Equal(Hash((byte)(i * 20)), seen[i].Hash);
+            Assert.True(TensorPrimitives.Dot<float>(Unit(8, i), seen[i].Vector) > 0.999f);
         }
 
-        Assert.Equal(0, database.Read(c => EmbeddingStore.LoadAll(c, modelId: 999, 8)).Count);
+        Assert.Equal(0, database.Read(c => EmbeddingStore.Visit(c, null, modelId: 999, 8, (_, _) => Assert.Fail("no such model"))));
+        Assert.Equal(new StoredModel(otherModel, "m", "2", 8), database.Read(c => EmbeddingStore.ActiveModel(c)));
+    }
+
+    [Fact]
+    public async Task A_stored_vector_of_the_wrong_size_is_refused_not_misread()
+    {
+        await using var database = Open();
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), modelId, Unit(8, 1)), Token);
+
+        Assert.Throws<InvalidDataException>(() => database.Read(c => EmbeddingStore.Visit(c, null, modelId, 4, (_, _) => { })));
+        Assert.Throws<InvalidDataException>(() => database.Read(c => EmbeddingStore.Visit(c, null, modelId, 16, (_, _) => { })));
     }
 
     [Fact]
@@ -198,7 +216,7 @@ public sealed class EmbeddingStoreTests : IDisposable
         Assert.Equal(Migrator.Embedded.Count, upgraded.SchemaVersion);
         Assert.True(upgraded.SchemaVersion >= 4);
         Assert.Equal((2L, null), Asset(upgraded, "a.jpg"));
-        Assert.Equal(0, upgraded.Read(c => EmbeddingStore.LoadAll(c, 1, 8)).Count);
+        Assert.Null(upgraded.Read(c => EmbeddingStore.ActiveModel(c)));
         Assert.Single(upgraded.Read(EmbeddingStore.ListAwaitingEmbedding));
     }
 }

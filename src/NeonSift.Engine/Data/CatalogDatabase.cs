@@ -16,6 +16,8 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
     private readonly Channel<PendingWrite> _writes;
     private readonly Task _writeLoop;
     private int _disposed;
+    private long _writeVersion;
+    private readonly Action _committed;
 
     public CatalogDatabase(CatalogOptions options, ILogger<CatalogDatabase> logger)
         : this(options, logger, Migrator.Embedded)
@@ -65,6 +67,7 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
             throw;
         }
 
+        _committed = () => Interlocked.Increment(ref _writeVersion);
         _writes = Channel.CreateBounded<PendingWrite>(
             new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
         _writeLoop = Task.Run(RunWriteLoopAsync);
@@ -75,6 +78,12 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
 
     /// <summary>The schema version after migrations ran.</summary>
     public int SchemaVersion { get; }
+
+    /// <summary>
+    /// Goes up every time the writer finishes a piece of work. Something that keeps a copy of
+    /// catalog data in memory (the search index) compares it to know whether the copy may be stale.
+    /// </summary>
+    public long WriteVersion => Interlocked.Read(ref _writeVersion);
 
     /// <summary>
     /// Runs a query on a pooled read-only connection. SQLite calls are synchronous, so this
@@ -142,7 +151,7 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
             try
             {
                 using var transaction = _writer.BeginTransaction();
-                write.Run(_writer, transaction);
+                write.Run(_writer, transaction, _committed);
             }
             catch (SqliteException ex)
             {
@@ -156,7 +165,7 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
 
     private abstract class PendingWrite
     {
-        public abstract void Run(SqliteConnection connection, SqliteTransaction transaction);
+        public abstract void Run(SqliteConnection connection, SqliteTransaction transaction, Action committed);
 
         public abstract void Fail(Exception exception);
     }
@@ -168,7 +177,7 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
 
         public Task<T> Completion => _completion.Task;
 
-        public override void Run(SqliteConnection connection, SqliteTransaction transaction)
+        public override void Run(SqliteConnection connection, SqliteTransaction transaction, Action committed)
         {
             // Cancelled while queued: skip the work. Once it has started it runs to the end,
             // so a write is never half applied.
@@ -182,6 +191,9 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
             {
                 var result = work(connection, transaction);
                 transaction.Commit();
+
+                // Before the caller hears of it, so a reader it starts next already sees the new version.
+                committed();
                 _completion.TrySetResult(result);
             }
             catch (Exception ex)

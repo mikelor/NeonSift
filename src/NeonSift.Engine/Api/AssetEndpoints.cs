@@ -110,7 +110,7 @@ internal static class AssetEndpoints
         return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline)
+    internal static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline)
     {
         var browsable = row.ContentHash is not null && row.PipelineState is (PipelineState.Thumbnailed or PipelineState.Embedded);
 

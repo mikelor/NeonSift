@@ -22,12 +22,23 @@ internal sealed partial class Embedder : IAsyncDisposable
     private readonly SemaphoreSlim _loading = new(1, 1);
 
     private IEmbeddingSession? _session;
-    private TextTokenizer? _tokenizer;
+    private readonly Func<string, TextInput, Func<string, int[]>> _loadTokenizer;
+    private Func<string, int[]>? _tokenizer;
     private string? _problem;
     private bool _disposed;
 
-    public Embedder(ModelStore store, IEnumerable<IEmbeddingBackend> backends, IConfiguration configuration, ILogger<Embedder> logger)
+    /// <param name="loadTokenizer">
+    /// Reads the tokenizer file the manifest names and returns what turns text into token
+    /// ids. Left out everywhere but in tests, which have no SentencePiece file to read.
+    /// </param>
+    public Embedder(
+        ModelStore store,
+        IEnumerable<IEmbeddingBackend> backends,
+        IConfiguration configuration,
+        ILogger<Embedder> logger,
+        Func<string, TextInput, Func<string, int[]>>? loadTokenizer = null)
     {
+        _loadTokenizer = loadTokenizer ?? (static (path, text) => TextTokenizer.Load(path, text).Encode);
         _store = store;
         _logger = logger;
         (_backend, _problem) = Choose(store, [.. backends], configuration[BackendKey]);
@@ -117,7 +128,7 @@ internal sealed partial class Embedder : IAsyncDisposable
         var session = await SessionAsync(cancellationToken).ConfigureAwait(false);
         var tokenizer = await TokenizerAsync(cancellationToken).ConfigureAwait(false);
         var vector = new float[session.Dimensions];
-        await session.EmbedTextAsync(tokenizer.Encode(text), vector, cancellationToken).ConfigureAwait(false);
+        await session.EmbedTextAsync(tokenizer(text), vector, cancellationToken).ConfigureAwait(false);
         return vector;
     }
 
@@ -167,7 +178,7 @@ internal sealed partial class Embedder : IAsyncDisposable
     }
 
     /// <summary>The tokenizer is only needed for text, so indexing never loads it.</summary>
-    private async ValueTask<TextTokenizer> TokenizerAsync(CancellationToken cancellationToken)
+    private async ValueTask<Func<string, int[]>> TokenizerAsync(CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _tokenizer) is { } loaded)
         {
@@ -180,7 +191,7 @@ internal sealed partial class Embedder : IAsyncDisposable
             var text = _store.Manifest!.Text;
             try
             {
-                _tokenizer ??= TextTokenizer.Load(_store.PathOf(text.Tokenizer), text);
+                _tokenizer ??= _loadTokenizer(_store.PathOf(text.Tokenizer), text);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {

@@ -64,7 +64,7 @@ What the design actually leans on:
 * **NPU** for sustained, low-power image embedding during bulk ingestion.
 * **CPU SIMD (ARM64 NEON / x64 AVX2)** for brute-force vector search. No ANN index is needed
   at this scale.
-* **Fast unified memory** so the whole vector index lives in RAM (about 205 MB per 100k photos
+* **Fast unified memory** so the whole vector index lives in RAM (about 307 MB per 100k photos
   at FP32, see 8.3).
 * **Fast I/O** (USB4, PCIe, SD Express) — ingestion is usually I/O-bound, not inference-bound.
 
@@ -94,14 +94,23 @@ full-resolution RAW development, writing to originals or sidecars.
 
 | Metric | Target | Notes |
 |---|---|---|
-| Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
-| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
+| Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
+| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7: p95 30 ms on a small library; the measurements are listed under this table |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
 | Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
-| Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
+| Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index. Sprint 7, X2 Elite: the index alone loads 100,000 vectors in 0.7 to 1.0 s, in the background; the whole start is not yet measured on a library that size |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. Frame rate while scrolling is not yet measured |
+
+Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
+
+* 60 different text queries over HTTP on the same machine, a library of 360 **synthetic**
+  photos: p50 21 ms, p95 30 ms. The same 60 again, from the cache: p50 0.8 ms.
+* The first query after start-up took about 330 ms while the text encoder loaded.
+* A large library adds the scan (2.9 ms at 100,000 photos) and nothing else: once reading
+  the rows takes longer than 20 ms, a search does not wait for the index to catch up with
+  the catalog (8.3). End to end on a real library of that size is not yet measured.
 
 Embedding on the CPU, measured in sprint 6 on the X2 Elite (12 cores, 6 inference threads),
 SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
@@ -112,8 +121,9 @@ SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
 * Whole pipeline, native build, 360 **synthetic** 1600 × 1200 JPEGs on the internal SSD: all
   browsable after about 1 s, all searchable after 25.5 s (14 photos/s).
 * Memory: peak working set 783 MB with the image encoder loaded, 42 MB after a restart that
-  has nothing to embed. With the text encoder loaded as well (1.1 GB of weights) it is not
-  yet measured.
+  has nothing to embed. With the text encoder loaded as well (sprint 7, native build, 360 photos) it
+  is 979 MB, and it stays there; unloading an encoder that has
+  not been used for a while is not built.
 * **Real photos over a network share**: 298 JPEGs, scan to searchable in 65 s with no
   failures; reading the files over the link set the pace, embedding kept up.
 * A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993.
@@ -199,7 +209,7 @@ API sketch (versioned under `/api/v1`):
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` | Text or image-similarity query with filters → hits |
+| `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, no text half, or the index cannot be read). The body is limited to 16 KB |
 | `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
@@ -548,6 +558,65 @@ simplicity, gives exact results, and filters trivially.
 The benchmark project compares FP32, FP16 and INT8 scans on real hardware before any of this
 is locked in.
 
+As built in sprint 7 (`Search/`):
+
+* **`VectorBlock`** holds the vectors as FP32 in chunks of 4,096 (12.6 MB at 768-d). It is
+  only ever added to, so growing copies nothing, a scan can read while photos arrive, and
+  there is no array-size ceiling on the library.
+* **`IndexSnapshot`** is the index as one search sees it. It has one row per searchable
+  *photo* (asset id, vector slot, volume, capture day), sorted by slot. Two files with the
+  same content share a slot and one dot product, and each is a hit of its own, as each is a
+  photo of its own in the grid. `Scan` splits the rows across cores above 8,192 rows, keeps a
+  top-K heap per part and merges them; equal scores come in asset order, so the answer is
+  the same every time. Volume, date range, a photo to leave out and the lowest score are
+  tested before the dot product.
+* **`SearchIndex`** keeps that in step with the catalog, which stays the only truth. The
+  vectors are read once (in the background at start-up, or by the first search) and after
+  that only the ones not yet seen. The rows are read again whenever the catalog has been
+  written to since the last look (`CatalogDatabase.WriteVersion`). That is one query, so a
+  moved, deleted or newly embedded photo and a removed folder need no hook of their own.
+  On a small library that read is quick and a search waits for it, so it sees every change.
+  Once it takes longer than 20 ms (185 ms at 100,000 photos) a search no longer waits: it
+  answers from the rows it has and the read happens behind it, no more often than every ten
+  times its own cost and at least every two seconds while searches keep coming. A photo
+  made searchable a moment ago can then be missing from one answer; a deleted one never
+  appears, because hits are read from the catalog. The first load reads into a fresh block
+  that is kept only when complete, and both it and the row read stop when the engine does.
+  A row whose hash, volume or stored vector cannot be read is left out and counted in the
+  log, and the rest stay searchable.
+  Vectors of content no photo has any more stay in memory until the next start; nothing
+  points at them.
+* **`SearchService`** turns a request into a query vector (the text encoder, or the stored
+  vector of the photo for a look-alike search, which then leaves that photo out), scans,
+  and reads the hits from the catalog, so a photo deleted since the index last looked is
+  never returned. The vectors of the last 64 text queries are kept, so the same words again
+  cost no inference. With no lowest score given, a text search uses the model's own
+  threshold from its manifest; a look-alike search uses none.
+* Not built: tombstones and compaction (the rows are simply read again), and INT8. The
+  benchmark below is why.
+
+Scan benchmark (`VectorScanBenchmarks`), X2 Elite, 12 cores, one query against 100,000
+vectors of 768 dimensions, best 60 kept:
+
+| Vectors held as | All cores | One core | Memory at 100k |
+|---|---|---|---|
+| FP32 (what the index does) | 2.9 ms | 10.3 ms | 307 MB |
+| FP32, one volume in ten and one year in three | 0.19 ms | | |
+| FP16, widened as it is read | 4.9 ms | 32.0 ms | 154 MB |
+| INT8, integer dot product | 0.68 ms | 1.5 ms | 77 MB |
+
+FP32 on all cores is already three times inside the 10 ms target, so it stays. FP16 in
+memory would halve the memory and cost time on every search. INT8 is four times quicker and
+a quarter of the memory, but its ranking is approximate, and nobody has measured how many
+of the right photos it loses on this model; with the text encoder taking about 19 ms of
+every new query, the 2 ms it would save is not what a person waits for. It is worth coming
+back to for a 500,000-photo library, with a recall measurement and an exact re-score of the
+best few hundred.
+
+Keeping in step (`SearchIndexBenchmarks`, same machine, a catalog of 100,000 searchable
+photos): reading every vector at start-up takes 0.7 s (1.0 s the first time in a process),
+and reading the rows again after a write takes 185 ms. Start-up does not wait for it.
+
 #### 8.4 Media pipeline
 
 * **Decode.** Windows Imaging Component, through `IImageCodec` (`Media/Wic/WicImageCodec`).
@@ -740,12 +809,12 @@ public sealed record SearchRequest(
     DateOnly? CapturedFrom = null,
     DateOnly? CapturedTo = null);
 
-public sealed record SearchHit(
-    long AssetId, string ThumbnailKey, float Score, string FileName,
-    Guid VolumeId, bool IsVolumeOnline, DateTimeOffset? CapturedAt,
-    int Width, int Height);
+// A hit is the photo exactly as the grid lists it, so the UI draws a search result and a
+// catalog page with the same code, plus how close it came.
+public sealed record SearchHit(AssetInfo Asset, float Score);
 
-public sealed record SearchResponse(IReadOnlyList<SearchHit> Hits, double ElapsedMs, string Model);
+public sealed record SearchResponse(IReadOnlyList<SearchHit> Hits, long Searched,
+                                    double ElapsedMs, string Model);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(SearchRequest))]
@@ -780,7 +849,26 @@ content, at most every two seconds, and keeps its scroll position.
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails.
 
-As built in sprint 5 (browse; search comes in sprint 7):
+As built in sprint 7 (search):
+
+* **Search box** at the top of Photos. Results take the place of the contact sheet and
+  *Show all photos* (or Escape) brings it back. A search is sent when typing pauses for about
+  a quarter of a second, or at once on Enter; a search overtaken by the next is cancelled
+  and its late answer is not shown. `/` puts the cursor in the box from anywhere.
+* **Results** are the 120 closest photos, closest first, with how many were searched and how
+  long it took. They open in the same viewer, which then steps through the results rather
+  than the catalog.
+* **Find similar photos** in the viewer's inspector, from the catalog or from a result. The
+  photo compared against is shown beside the box; typing words replaces it.
+* **Filters**, shown once there is a search: capture date from and to, and the volume when
+  there is more than one. A filter change searches again; a look-alike search keeps them.
+* Every way a search can come to nothing says what to do: nothing ready to search yet,
+  nothing close enough, nothing within the filters, the model or its text half missing
+  (with a link to **Engine**), the engine not answering (with *Try again*).
+* Not built: the query in the address bar (a search cannot be bookmarked or shared yet),
+  and re-running a search when new photos become searchable.
+
+As built in sprint 5 (browse):
 
 * **Photos** — a contact sheet of square frames, newest first, edge to edge, with a label on
   the first photo of each month. Only the rows on screen exist in the page (`Virtualize`
@@ -842,14 +930,15 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 
 ### 11. Open decisions
 
-1. **Embedding model and licence.** **In use since sprint 6 on the CPU backend; recall on a
-   real library is still to prove once search exists (sprint 7).** Proposed after spike #26: SigLIP2 base patch16-224
+1. **Embedding model and licence.** **In use since sprint 6 on the CPU backend; search over
+   it works end to end since sprint 7. On one real folder of 360 travel photos, four plain
+   descriptions each put the right pictures first; that is a look, not a measurement.** Proposed after spike #26: SigLIP2 base patch16-224
    (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
    weights (about 1.4 GB) downloaded on first run, not shipped in the installer. Measured on
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
    `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
    ids and works under Native AOT. Text-to-image search gave sensible results on a small test
-   set. Still to prove: recall on a real photo library. The model manifest keeps this swappable,
+   set. Still to prove: a recall figure on a labelled set (#26). The model manifest keeps this swappable,
    but changing models means re-embedding the library.
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be

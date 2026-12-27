@@ -11,7 +11,8 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > **Status:** early development. You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
 > followed, and photos on unplugged drives stay browsable. With the model installed, every
-> photo is also embedded on the CPU, ready for search; the search box itself is not built yet.
+> photo is embedded on the CPU and you can search by describing a picture in words, or ask
+> for photos that look like one you have open.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ![The photo grid](docs/images/photos-grid.jpg)

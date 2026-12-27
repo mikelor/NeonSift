@@ -36,25 +36,7 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         using var response = await http.PostAsJsonAsync(
             "api/v1/roots", new AddRootRequest(path), NeonSiftJsonContext.Default.AddRootRequest, cancellationToken).ConfigureAwait(false);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            ApiError? error = null;
-            try
-            {
-                error = await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.ApiError, cancellationToken).ConfigureAwait(false);
-            }
-            catch (JsonException)
-            {
-                // Not an error body of ours (a proxy, an older engine): fall through to the status code.
-            }
-
-            if (error is not null)
-            {
-                throw new NeonSiftApiException(error);
-            }
-
-            response.EnsureSuccessStatusCode();
-        }
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
 
         return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.RootInfo, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The engine returned an empty root.");
@@ -96,6 +78,17 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
 
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AssetDetail, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/search", request, NeonSiftJsonContext.Default.SearchRequest, cancellationToken).ConfigureAwait(false);
+
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.SearchResponse, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty search result.");
     }
 
     public string GetThumbnailUrl(string key)
@@ -190,6 +183,32 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
                 }
             }
         }
+    }
+
+    /// <summary>Turns a refusal into the engine's own words when it sent any, and into the status code otherwise.</summary>
+    private static async Task ThrowIfRefusedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        ApiError? error = null;
+        try
+        {
+            error = await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.ApiError, cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            // Not an error body of ours (a proxy, an older engine): fall through to the status code.
+        }
+
+        if (error is { Code: not null, Message: not null })
+        {
+            throw new NeonSiftApiException(error);
+        }
+
+        response.EnsureSuccessStatusCode();
     }
 
     private async Task PostAsync(string path, CancellationToken cancellationToken)

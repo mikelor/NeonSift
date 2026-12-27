@@ -34,7 +34,12 @@
         @if (_asset is not null)
         {
             <h2>@_asset.FileName</h2>
-            <p class="ns-position">@((Index + 1).ToString("N0")) of @Total.ToString("N0")</p>
+            <p class="ns-position">@((Index + 1).ToString("N0")) of @Total.ToString("N0")@(Items is null ? null : " found")</p>
+
+            @if (OnFindSimilar.HasDelegate && _asset.ThumbnailKey is not null)
+            {
+                <button type="button" class="ns-button ns-find-similar" @onclick="() => OnFindSimilar.InvokeAsync(_asset)">Find similar photos</button>
+            }
 
             @if (_asset.IsMissing)
             {
@@ -89,6 +94,7 @@
     private AssetInfo? _asset;
     private AssetDetail? _detail;
     private int _loaded = -1;
+    private IReadOnlyList<AssetInfo>? _loadedFrom;
     private bool _notFound;
     private string? _error;
 
@@ -99,9 +105,20 @@
     [Parameter]
     public EventCallback<int> IndexChanged { get; set; }
 
-    /// <summary>Photos in the catalog.</summary>
+    /// <summary>Photos in the catalog, or in <see cref="Items"/> when that is set.</summary>
     [Parameter, EditorRequired]
     public long Total { get; set; }
+
+    /// <summary>
+    /// The photos to step through, when they are not the catalog in its own order: the hits
+    /// of a search. <see cref="Index"/> is then a position in this list.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<AssetInfo>? Items { get; set; }
+
+    /// <summary>When set, the inspector offers to find look-alikes of the photo shown.</summary>
+    [Parameter]
+    public EventCallback<AssetInfo> OnFindSimilar { get; set; }
 
     [Parameter]
     public EventCallback OnClose { get; set; }
@@ -123,7 +140,7 @@
         // the viewer holds that photo (its details are fetched by id), so a scan adding
         // photos does not change the picture under the reader; only the next step is by
         // position again.
-        if (Index != _loaded)
+        if (Index != _loaded || !ReferenceEquals(Items, _loadedFrom))
         {
             await LoadAsync();
         }
@@ -134,17 +151,26 @@
     private async Task LoadAsync()
     {
         _loaded = Index;
+        _loadedFrom = Items;
         _error = null;
         try
         {
             // The preview shows as soon as the photo is known; the inspector's extras follow.
-            var page = await Client.GetAssetsAsync(Index, 1);
-            if (_loaded != Index)
+            if (Items is { } items)
             {
-                return;
+                _asset = Index >= 0 && Index < items.Count ? items[Index] : null;
+            }
+            else
+            {
+                var page = await Client.GetAssetsAsync(Index, 1);
+                if (_loaded != Index)
+                {
+                    return;
+                }
+
+                _asset = page.Items.Count > 0 ? page.Items[0] : null;
             }
 
-            _asset = page.Items.Count > 0 ? page.Items[0] : null;
             _notFound = _asset is null;
             _detail = null;
             StateHasChanged();
