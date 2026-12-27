@@ -1,0 +1,19 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- All build output goes to /artifacts instead of per-project bin/obj. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+
+    <Version>0.1.0-dev</Version>
+    <Product>NeonSift</Product>
+    <Authors>NeonSift contributors</Authors>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,629 @@
+# NeonSift — Product Design Document & MVP Architecture
+
+| | |
+|---|---|
+| **Status** | Draft v1.1 — collaborative revision of the v1.0 baseline |
+| **Primary target** | Windows 11 on ARM64 (Snapdragon X Elite / X2 Elite) |
+| **Also builds on** | Windows x64 (CPU inference backend) so anyone can develop and CI can run |
+| **Stack** | .NET 11, C# 15, Aspire (dev orchestration), .NET MAUI Blazor Hybrid, Blazor Web |
+| **Clients** | Windows desktop (MAUI), Android / iOS (MAUI), any LAN browser (Blazor Web) |
+
+> **Reading guide.** Part I is the product view, Part II the architecture. Section 12 lists
+> what changed from the v1.0 draft and why. Section 11 lists decisions that are still open.
+> Items marked **⚠ spike** are assumptions we have not yet proven on hardware.
+
+---
+
+## PART I — PRODUCT
+
+### 1. Vision
+
+**NeonSift** is an open-source, local-first photo library and semantic search engine. You point
+it at folders, external SSDs and camera cards; it catalogs everything, and you find photos by
+describing them (*"red kayak at sunset on an alpine lake"*) or by example ("more like this").
+Nothing leaves the machine.
+
+It is built first for Snapdragon PCs, where the NPU makes embedding a large library cheap in
+both time and battery. The inference layer is pluggable so that other accelerators (NVIDIA,
+Intel, AMD) can be added later without touching the rest of the system.
+
+### 2. Principles
+
+1. **Local-first and private.** No cloud dependency, no telemetry leaving the device.
+2. **Non-destructive.** NeonSift never modifies originals. Writes go to its own database, its
+   thumbnail cache, and (post-MVP, opt-in) XMP sidecars.
+3. **Useful without AI.** Cataloging, thumbnails, browse and metadata filters must work even
+   if no accelerator is present or the model has not finished indexing.
+4. **Hardware-aware, not hardware-locked.** Use the NPU when it is there; degrade to CPU
+   gracefully; never refuse to run.
+5. **Measured, not assumed.** Every performance number in this document is a target until a
+   benchmark in the repo confirms it.
+
+### 3. Personas
+
+1. **High-volume enthusiast / travel photographer.** Thousands of RAW+JPEG frames per trip
+   (`.RW2`, `.ARW`, `.CR3`, `.DNG`) spread across internal NVMe, USB4 SSDs and SD cards. Wants
+   instant natural-language recall without cloud fees.
+2. **Offline archivist.** 100k–500k+ assets on detachable volumes. Needs to search and browse
+   thumbnails for drives that are not plugged in, and be told *which* drive holds the original.
+3. **Multi-screen browser.** Works at the desktop app, then picks up a phone or tablet on the
+   same network and browses the same library.
+
+### 4. Hardware envelope
+
+| Tier | Example | Inference path | Status |
+|---|---|---|---|
+| Primary | Snapdragon X2 Elite, X Elite, X Plus | Hexagon NPU via ONNX Runtime QNN EP | MVP |
+| Baseline | Any Windows 11 ARM64 or x64 PC | ONNX Runtime CPU EP | MVP (dev, CI, fallback) |
+| vNext | NVIDIA RTX | TensorRT-RTX EP | Post-MVP |
+| vNext | Intel / AMD NPU and GPU | OpenVINO / VitisAI / DirectML EPs | Post-MVP |
+| vNext | Snapdragon Android phones | QNN EP on-device | Post-MVP (F2.7) |
+
+What the design actually leans on:
+
+* **NPU** for sustained, low-power image embedding during bulk ingestion.
+* **CPU SIMD (ARM64 NEON / x64 AVX2)** for brute-force vector search. No ANN index is needed
+  at this scale.
+* **Fast unified memory** so the whole vector index lives in RAM (about 205 MB per 100k photos
+  at FP32, see 8.3).
+* **Fast I/O** (USB4, PCIe, SD Express) — ingestion is usually I/O-bound, not inference-bound.
+
+Vendor spec-sheet numbers (TOPS, GHz, GB/s) are deliberately left out; they are not inputs to
+any design decision here and they go stale.
+
+### 5. Requirements
+
+#### 5.1 MVP (v0.1 "Sift Core")
+
+| ID | Feature | Acceptance |
+|---|---|---|
+| F1.1 | **Volume-aware catalog** | Add folders on fixed or removable volumes. Assets stay browsable and searchable when the volume is offline, flagged as such. Survives drive-letter changes. |
+| F1.2 | **Incremental scan** | Rescan skips unchanged files using size + mtime; content hash (`XxHash128`) detects moves, renames and exact duplicates without re-embedding. |
+| F1.3 | **Metadata** | EXIF capture time, camera, lens, dimensions, orientation, GPS. |
+| F1.4 | **Thumbnails** | JPEG/PNG/TIFF decode; HEIF/AVIF where the OS codec is installed; RAW via the embedded JPEG preview. Cached locally, keyed by content hash. |
+| F1.5 | **Embedding** | CLIP-family image and text encoders run on the NPU when available, CPU otherwise. Background queue that pauses on battery saver / thermal pressure. Resumable. |
+| F1.6 | **Semantic search** | Text-to-image and image-to-image ("find similar") over the full library, combinable with volume and date filters. |
+| F1.7 | **Shared UI** | One Razor component library: virtualized grid, search bar, filters, detail/EXIF inspector, ingestion status. Runs in the Windows MAUI app and in a browser. |
+| F1.8 | **Mobile companion** | MAUI Android app that pairs with the desktop engine over LAN and offers the same browse/search UI. iOS follows after v0.1. |
+| F1.9 | **Aspire dev loop** | `aspire run` starts engine + web with dashboard, logs, traces and metrics. |
+
+**Non-goals for MVP:** editing, cloud sync, multi-user accounts, face recognition, video,
+full-resolution RAW development, writing to originals or sidecars.
+
+#### 5.2 Performance targets (to be confirmed by `NeonSift.Benchmarks`)
+
+| Metric | Target | Notes |
+|---|---|---|
+| Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
+| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
+| Embedding throughput on NPU | Measure first | Record on X Elite and X2 Elite; set the target after |
+| Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
+| Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded |
+
+#### 5.3 Post-MVP candidates
+
+* **F2.1 Hybrid search** — SQLite FTS5 over filenames, folders and metadata, fused with
+  semantic scores. Cheap and high value; first in line.
+* **F2.2 RAW+JPEG stacking** — treat a RAW and its sibling JPEG as one asset in the grid.
+* **F2.3 XMP sidecar writer** — opt-in ratings/keywords round-trip with Lightroom, Capture One,
+  darktable.
+* **F2.4 Geo and time clustering** — map view, trips, "street food in Tokyo".
+* **F2.5 Additional inference backends** — NVIDIA TensorRT-RTX first, then OpenVINO / DirectML.
+* **F2.6 Local VLM captioning** — on-demand descriptions via ONNX Runtime GenAI.
+* **F2.7 On-device mobile engine** — index the phone's own camera roll on Snapdragon Android.
+* **F2.8 GPU RAW preview** — full-resolution demosaic on the GPU.
+
+---
+
+## PART II — ARCHITECTURE
+
+### 6. System shape
+
+#### 6.1 ADR-001: headless engine + thin clients
+
+MAUI does not support Native AOT on Windows in .NET 11 (it builds, then crashes at run time),
+a browser cannot touch local volumes or the NPU, and a phone is a different machine entirely.
+So the split is forced by the clients, not chosen for elegance:
+
+* **`NeonSift.Engine`** — a headless process that owns everything stateful and
+  hardware-specific: catalog, scanning, thumbnails, inference, vector index. Published as
+  Native AOT.
+* **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
+  `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
+
+```text
+                      ┌───────────────────────────────┐
+                      │     NeonSift.UI  (Razor RCL)  │
+                      │  grid · search · inspector    │
+                      └──────────────┬────────────────┘
+          hosted by                  │ INeonSiftClient
+   ┌──────────────────┬──────────────┴────┬─────────────────────┐
+   │ NeonSift.Maui    │ NeonSift.Maui     │ NeonSift.Web        │
+   │ Windows          │ Android / iOS     │ Blazor Server       │
+   │ (supervises      │ (pairs over LAN)  │ (LAN browsers)      │
+   │  the engine)     │                   │                     │
+   └────────┬─────────┴─────────┬─────────┴──────────┬──────────┘
+            │ loopback          │ LAN (opt-in)       │ loopback
+            └───────────────────┼────────────────────┘
+                                ▼  HTTP + JSON, SSE for progress
+┌──────────────────────────────────────────────────────────────────────┐
+│ NeonSift.Engine   (Native AOT · win-arm64 / win-x64)                 │
+│                                                                      │
+│  Volumes & Scanner ──▶ Media Pipeline ──▶ Embedding Queue            │
+│   volume identity       metadata           batching, throttling      │
+│   size+mtime, hash      thumbnails                │                  │
+│          │                  │                     ▼                  │
+│          ▼                  ▼            IEmbeddingBackend           │
+│      SQLite (WAL)     Thumbnail cache     ├─ QNN / Hexagon NPU       │
+│          ▲                                ├─ CPU (always available)  │
+│          │                                └─ vNext: NVIDIA, …        │
+│   Vector Index  ◀─────────────── embeddings ──────┘                  │
+│   in-memory, SIMD brute-force scan                                   │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+#### 6.2 ADR-002: HTTP + JSON as the single wire protocol
+
+The v1.0 draft proposed gRPC over a named pipe. This revision uses plain HTTP (Kestrel,
+Minimal APIs, `System.Text.Json` source generation, Server-Sent Events for progress):
+
+* The grid shows thumbnails with `<img src>`. A WebView can load those from an HTTP URL and
+  cannot load them from a named pipe, so an HTTP listener exists regardless.
+* Android/iOS and LAN browsers can only reach the engine over the network.
+* One protocol means one contract, one set of tests, and Aspire service discovery, health
+  checks and tracing work without adapters.
+* Minimal APIs are a supported Native AOT path.
+
+A named-pipe listener can be added to Kestrel later as an extra endpoint if loopback TCP ever
+proves to be a measurable cost. It is not expected to be.
+
+API sketch (versioned under `/api/v1`):
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /search` | Text or image-similarity query with filters → hits |
+| `GET /assets/{id}` | Full metadata for the inspector |
+| `GET /assets?cursor=…` | Paged browse by date for the grid |
+| `GET /thumbs/{contentHash}?size=…` | Thumbnail bytes, immutable, long cache lifetime |
+| `GET /volumes`, `POST /volumes/{id}/roots` | Volume list, add/remove watched folders |
+| `GET /status/stream` | SSE stream of ingestion status |
+| `GET /system` | Active backend, model, capabilities, version |
+
+#### 6.3 Security model
+
+The engine exposes a private photo library, so the defaults are closed:
+
+* Binds to **loopback only** by default, on an ephemeral port, with a random per-launch bearer
+  token that the supervising MAUI app passes to its own HTTP client.
+* **LAN access is opt-in** from settings. Enabling it starts a second listener and shows a
+  pairing code / QR. A paired device gets a long-lived, revocable token.
+* TLS on the LAN listener with a self-signed certificate pinned at pairing time.
+* Blazor Web reaches the engine over loopback and proxies thumbnails, so browsers never see
+  the engine token.
+* No endpoint ever returns or accepts an absolute file-system path from a remote client.
+
+#### 6.4 Aspire's role
+
+Aspire is the **inner dev loop**, not the shipping topology.
+
+* `NeonSift.AppHost` starts the engine and web host, wires service discovery, and gives us the
+  dashboard for logs, traces and metrics (scan rate, queue depth, embeddings/sec, search
+  latency are all emitted as OpenTelemetry metrics from day one).
+* MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
+  emulator show up in the dashboard and receive the engine address. This integration is in
+  preview; iOS/Android reach the dev machine through Dev Tunnels. **⚠ spike**
+* In production there is no AppHost: the Windows MAUI app launches and supervises
+  `NeonSift.Engine.exe` (start, health-check, restart, shut down on exit unless background
+  indexing is enabled).
+
+### 7. Solution layout
+
+```text
+NeonSift/
+├── NeonSift.slnx
+├── Directory.Build.props         # LangVersion, Nullable, TreatWarningsAsErrors, analyzers
+├── Directory.Packages.props      # Central package management
+├── global.json                   # Pin the .NET 11 SDK
+├── docs/
+├── src/
+│   ├── NeonSift.AppHost/         # Aspire orchestration (dev only)
+│   ├── NeonSift.ServiceDefaults/ # OTel, health checks, resilience for Engine and Web
+│   ├── NeonSift.Contracts/       # DTOs + JsonSerializerContext; no dependencies
+│   ├── NeonSift.Client/          # INeonSiftClient + typed HttpClient implementation
+│   ├── NeonSift.Engine/          # Native AOT host
+│   │   ├── Api/                  # Minimal API endpoints
+│   │   ├── Catalog/              # Volumes, scanner, hashing, SQLite persistence
+│   │   ├── Media/                # Metadata, decode, thumbnails
+│   │   ├── Inference/            # IEmbeddingBackend, model manifest, preprocessing,
+│   │   │   └── Backends/         #   tokenizer; Qnn/ and Cpu/ implementations
+│   │   └── Search/               # In-memory vector index
+│   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
+│   ├── NeonSift.Maui/            # net11.0-windows / -android / -ios
+│   └── NeonSift.Web/             # Blazor Server host for LAN browsers
+└── tests/
+    ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
+    ├── NeonSift.UI.Tests/        # bUnit component tests
+    └── NeonSift.Benchmarks/      # BenchmarkDotNet: vector scan, hashing, decode
+```
+
+Notes:
+
+* `NeonSift.UI` depends only on `NeonSift.Client` and `NeonSift.Contracts`. It never knows
+  whether the engine is local or remote.
+* Native AOT is a goal for the engine, not a gate on progress. CI builds and tests it under
+  the JIT on every push and runs an AOT publish with zero trim/AOT warnings as a separate job.
+* Backends are compiled in and selected at run time. Native AOT cannot load managed plugin
+  assemblies dynamically, so "pluggable" means a clean interface and a registration list, not
+  drop-in DLLs. Split backends into their own projects when the second vendor arrives.
+
+### 8. Engine design
+
+#### 8.1 Ingestion pipeline
+
+Bounded `Channel<T>` stages with independent concurrency, so slow I/O and slow inference do
+not block each other, and each stage's result is persisted before the next begins:
+
+```text
+Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ Embed ──▶ Index
+ (walk)    size+mtime  XxHash128   persisted: browsable    NPU     searchable
+           unchanged?  seen hash?
+           → skip      → relink, reuse thumbnail + embedding
+```
+
+* An asset is **browsable** after the thumbnail stage and **searchable** after embedding.
+  The UI shows both counts.
+* Each asset carries a pipeline state in SQLite, so a crash or an unplugged drive resumes
+  where it stopped.
+* `XxHash128` (`System.IO.Hashing`) is the content hash: fast, in-box, no native dependency.
+  It is not cryptographic, which is fine for dedup of a user's own files.
+* Throttling: pause embedding on battery saver or thermal throttling; reduce to a trickle
+  while the user is actively searching; resume on AC.
+
+#### 8.2 Pluggable inference
+
+The rest of the engine sees only this:
+
+```csharp
+namespace NeonSift.Engine.Inference;
+
+public interface IEmbeddingBackend
+{
+    /// Stable identifier, e.g. "qnn-htp", "cpu", "nv-tensorrt-rtx".
+    string Id { get; }
+
+    /// Cheap check: is the hardware, driver and runtime present on this machine?
+    BackendAvailability Probe();
+
+    ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, CancellationToken ct);
+}
+
+public interface IEmbeddingSession : IAsyncDisposable
+{
+    int Dimensions { get; }
+    int MaxImageBatch { get; }
+
+    /// Input: preprocessed NCHW float pixels. Output: L2-normalized vectors, row-major.
+    ValueTask EmbedImagesAsync(ReadOnlyMemory<float> pixels, int count,
+                               Memory<float> destination, CancellationToken ct);
+
+    ValueTask EmbedTextAsync(ReadOnlyMemory<int> tokenIds,
+                             Memory<float> destination, CancellationToken ct);
+}
+```
+
+* **Selection.** `Engine:Backend = auto | qnn | cpu`. `auto` probes in priority order
+  (NPU, then GPU, then CPU) and falls back if session creation fails. The active backend is
+  reported by `GET /system` and shown in the UI.
+* **Model manifest.** A small JSON file next to each model: id, version, embedding dimensions,
+  input size, normalization constants, tokenizer, default similarity threshold, and the ONNX
+  file to use per backend (e.g. quantized for QNN, FP32 for CPU). Similarity thresholds are
+  model-specific — CLIP and SigLIP score on very different scales — so they belong here and
+  not in the API contract.
+* **Shared code.** Image preprocessing (resize, crop, normalize) and text tokenization live
+  above the backend, so every backend produces comparable vectors.
+* **Cross-backend consistency.** The same weights run through different providers and
+  quantizations give close but not identical vectors. A test asserts that recall of the NPU
+  model against the FP32 CPU reference stays above a threshold, so a library indexed on the
+  NPU can still be queried on CPU.
+
+QNN backend sketch:
+
+```csharp
+internal sealed class QnnHtpBackend : IEmbeddingBackend
+{
+    public string Id => "qnn-htp";
+
+    private static SessionOptions CreateOptions(string contextCachePath, bool strictNpu)
+    {
+        var options = new SessionOptions
+        {
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+        };
+
+        // Compile the QNN graph once, then load the cached context on later starts.
+        options.AddSessionConfigEntry("ep.context_enable", "1");
+        options.AddSessionConfigEntry("ep.context_file_path", contextCachePath);
+
+        // Strict mode fails instead of silently running unsupported ops on CPU.
+        // On in tests and benchmarks, off by default for end users.
+        if (strictNpu)
+            options.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1");
+
+        options.AppendExecutionProvider("QNN", new Dictionary<string, string>
+        {
+            ["backend_path"] = "QnnHtp.dll",
+            ["htp_performance_mode"] = "sustained_high_performance", // "burst" on AC, user opt-in
+            ["htp_graph_finalization_optimization_mode"] = "3",
+        });
+        return options;
+    }
+    // Probe() and LoadAsync() omitted.
+}
+```
+
+**How the QNN provider is obtained** is an open decision (11.3): bundle
+`Qualcomm.ML.OnnxRuntime.QNN`, or use Windows ML's `ExecutionProviderCatalog`, which downloads
+and registers the right vendor provider per machine (QNN, NvTensorRtRtx, OpenVINO, VitisAI).
+The second option is attractive for the vNext multi-vendor story. Because of the interface
+above, either choice stays inside `Backends/`.
+
+#### 8.3 Vector index
+
+Brute-force scan over one contiguous array. At these sizes it beats an ANN index on
+simplicity, gives exact results, and filters trivially.
+
+| Representation | Bytes / asset (512-d) | 100k assets | 500k assets |
+|---|---|---|---|
+| FP32 (in memory) | 2,048 | 205 MB | 1.0 GB |
+| FP16 (at rest in SQLite) | 1,024 | 102 MB | 512 MB |
+| INT8 scalar-quantized (option) | 512 | 51 MB | 256 MB |
+
+* **Store FP16, scan FP32.** .NET 11 added hardware FP16 for *scalar* `Half` arithmetic, but
+  `TensorPrimitives` only vectorizes element types that `Vector<T>` supports, and `Half` is not
+  one. A `Half` dot product would run element by element. So embeddings are persisted as FP16
+  to halve disk and load I/O, widened once at load (`TensorPrimitives.ConvertToSingle`), and
+  scanned as `float` with `TensorPrimitives.Dot`, which is NEON/AVX-vectorized.
+* **Parallelism.** Partition the array across cores and merge per-partition top-K heaps.
+  Vectors are L2-normalized, so dot product is cosine similarity.
+* **Filters.** A parallel array of small per-row facts (volume index, capture day, flags) lets
+  volume and date filters be applied inside the scan without touching SQLite.
+* **Updates.** Append-only with tombstones; compact occasionally. New embeddings are
+  searchable immediately.
+* **If memory matters later.** INT8 quantization with a NEON dot-product kernel, re-ranking
+  the top few hundred in FP32. Decide by benchmark, not up front.
+
+The benchmark project compares FP32, FP16 and INT8 scans on real hardware before any of this
+is locked in.
+
+#### 8.4 Media pipeline
+
+* **Metadata.** A managed EXIF/TIFF reader for the fields in the schema. Small and AOT-safe;
+  avoids a reflection-heavy dependency.
+* **Thumbnails.** Windows Imaging Component for decode and scale. Note that WIC decoding is
+  mostly CPU work; HEIF/AVIF and camera RAW depend on OS codec extensions that may not be
+  installed. RAW files use their embedded JPEG preview, which is fast and codec-independent.
+* **AOT interop.** WIC is COM; under Native AOT that means source-generated COM interop
+  (`[GeneratedComInterface]` or CsWin32). **⚠ spike** — if it fights back, a managed decoder
+  for JPEG is the fallback for MVP.
+* **Cache.** `{cache}/thumbs/{hash[0..2]}/{hash}_{size}.jpg`. Keyed by content hash, so
+  duplicates and moved files share thumbnails and the path never needs storing.
+* The image handed to the encoder is produced from the same decode as the thumbnail, so each
+  original is read once.
+
+#### 8.5 Persistence
+
+`Microsoft.Data.Sqlite`, WAL mode, `synchronous = NORMAL`, hand-written SQL (no ORM, AOT-safe).
+One writer connection fed by a channel; pooled read connections. Migrations are numbered SQL
+scripts tracked with `PRAGMA user_version`.
+
+```sql
+CREATE TABLE Volumes (
+    VolumeId       TEXT PRIMARY KEY,     -- GUID minted by NeonSift
+    VolumeGuidPath TEXT,                 -- \\?\Volume{...}\ when available
+    SerialNumber   INTEGER,              -- file-system serial, secondary match key
+    Label          TEXT NOT NULL,
+    FileSystem     TEXT,
+    IsRemovable    INTEGER NOT NULL,
+    LastMountPath  TEXT,
+    LastSeenUtc    TEXT NOT NULL
+);
+
+CREATE TABLE Roots (                     -- folders the user asked us to watch
+    RootId       INTEGER PRIMARY KEY,
+    VolumeId     TEXT NOT NULL REFERENCES Volumes(VolumeId),
+    RelativePath TEXT NOT NULL,
+    UNIQUE (VolumeId, RelativePath)
+);
+
+CREATE TABLE Assets (
+    AssetId         INTEGER PRIMARY KEY,
+    VolumeId        TEXT NOT NULL REFERENCES Volumes(VolumeId),
+    RelativePath    TEXT NOT NULL,       -- relative to volume root
+    FileSizeBytes   INTEGER NOT NULL,
+    FileModifiedUtc TEXT NOT NULL,       -- with size: cheap "unchanged?" check
+    ContentHash     BLOB,                -- 16-byte XxHash128; NULL until hashed
+    MediaType       TEXT NOT NULL,       -- jpeg, heif, raw:rw2, ...
+    PipelineState   INTEGER NOT NULL,    -- discovered / hashed / thumbnailed / embedded / failed
+    FailureReason   TEXT,
+    CapturedAtUtc   TEXT,
+    CameraMake      TEXT,
+    CameraModel     TEXT,
+    LensModel       TEXT,
+    Width           INTEGER,
+    Height          INTEGER,
+    Orientation     INTEGER,
+    Latitude        REAL,
+    Longitude       REAL,
+    IsMissing       INTEGER NOT NULL DEFAULT 0,  -- volume online but file gone
+    FirstSeenUtc    TEXT NOT NULL,
+    UNIQUE (VolumeId, RelativePath)
+);
+CREATE INDEX IX_Assets_CapturedAt ON Assets (CapturedAtUtc DESC);
+CREATE INDEX IX_Assets_Hash       ON Assets (ContentHash);
+CREATE INDEX IX_Assets_Pipeline   ON Assets (PipelineState) WHERE PipelineState < 4;
+
+CREATE TABLE Models (
+    ModelId    INTEGER PRIMARY KEY,
+    Name       TEXT NOT NULL,            -- e.g. "mobileclip-s2"
+    Version    TEXT NOT NULL,
+    Dimensions INTEGER NOT NULL,
+    IsActive   INTEGER NOT NULL,
+    UNIQUE (Name, Version)
+);
+
+CREATE TABLE Embeddings (                -- keyed by content, shared across duplicates
+    ContentHash BLOB NOT NULL,
+    ModelId     INTEGER NOT NULL REFERENCES Models(ModelId),
+    Vector      BLOB NOT NULL,           -- Dimensions x float16, L2-normalized
+    PRIMARY KEY (ContentHash, ModelId)
+) WITHOUT ROWID;
+```
+
+Why embeddings moved out of `Assets`: wide BLOBs in the hot table slow every browse query;
+keying by content hash means duplicates and moved files are never re-embedded; and keying by
+model lets a new model be indexed in the background while the old one keeps serving searches.
+
+Volume identity is harder than it looks: file-system serials change on reformat and are only
+32 bits on FAT/exFAT cards, and volume GUID paths are per-machine. Matching uses GUID path
+first, then serial + label + size, and asks the user when ambiguous.
+
+#### 8.6 Contracts
+
+`NeonSift.Contracts` has no dependencies and is fully source-generated for JSON.
+
+```csharp
+namespace NeonSift.Contracts;
+
+// C# 15 union: case types are listed by type; switch expressions are exhaustive.
+public sealed record Idle(long Browsable, long Searchable);
+public sealed record Scanning(string VolumeLabel, int FilesDiscovered);
+public sealed record Processing(int Thumbnailed, int Embedded, int Remaining,
+                                double AssetsPerSecond, string Backend);
+public sealed record Paused(string Reason);              // battery, thermal, user
+public sealed record Faulted(string Stage, string Reason);
+
+public union IngestionStatus(Idle, Scanning, Processing, Paused, Faulted);
+
+public sealed record SearchRequest(
+    string? Text = null,                 // exactly one of Text / SimilarToAssetId
+    long? SimilarToAssetId = null,
+    int TopK = 60,
+    float? MinScore = null,              // null = the active model's default
+    Guid? VolumeId = null,
+    DateOnly? CapturedFrom = null,
+    DateOnly? CapturedTo = null);
+
+public sealed record SearchHit(
+    long AssetId, string ThumbnailKey, float Score, string FileName,
+    Guid VolumeId, bool IsVolumeOnline, DateTimeOffset? CapturedAt,
+    int Width, int Height);
+
+public sealed record SearchResponse(IReadOnlyList<SearchHit> Hits, double ElapsedMs, string Model);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(SearchRequest))]
+[JsonSerializable(typeof(SearchResponse))]
+public partial class NeonSiftJsonContext : JsonSerializerContext;
+```
+
+Union notes: a union declaration stores its value as `object?`, so struct cases would box —
+the cases are record classes. Whether the `System.Text.Json` source generator serializes
+unions directly is unverified (**⚠ spike**); if not, the wire format is an explicit
+`{ "kind": "...", ... }` envelope DTO and the union is constructed on the client. Either way
+the UI gets exhaustive `switch` over ingestion state.
+
+### 9. Clients
+
+* **`NeonSift.UI`** — all pages and components. Virtualized justified grid; search-as-you-type
+  with debounce and cancellation of superseded requests; filter chips; inspector with EXIF
+  and "find similar"; status bar driven by the SSE stream; a clear "offline volume" treatment.
+* **`NeonSift.Maui` on Windows** — `BlazorWebView` host plus the engine supervisor. Native
+  touches: folder picker, drive-arrival notifications, "reveal in Explorer", tray presence
+  while indexing.
+* **`NeonSift.Maui` on Android** (iOS after v0.1) — the same UI as a companion. Pairs by scanning the QR
+  shown on the desktop. In v0.1 it is a remote client only.
+* **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
+  proxies thumbnails.
+
+### 10. Milestones
+
+Ordered so there is a working, demoable slice early and hardware-specific risk is isolated
+rather than sitting on the critical path.
+
+| # | Milestone | Exit criteria |
+|---|---|---|
+| M0 | **Scaffold** | Solution builds; `aspire run` shows engine + web healthy in the dashboard; engine publishes Native AOT for `win-arm64` with zero warnings; CI green on ARM64 and x64. |
+| M1 | **Catalog & browse** | Add a folder → scan, hash, metadata, thumbnails → scroll a virtualized grid in the browser. Unplug the drive; grid still works. No AI yet. |
+| M2 | **Search on CPU** | Model manifest, preprocessing, tokenizer, CPU backend, vector index, search API and UI. End-to-end semantic search works on any PC. Benchmarks for the vector scan checked in. |
+| M3 | **NPU backend** | QNN backend behind `IEmbeddingBackend`; context caching; throttling; cross-backend recall test passes; throughput numbers recorded for X Elite and X2 Elite. |
+| M4 | **Windows app** | MAUI Windows host, engine supervision, folder picker, drive notifications, installer. |
+| M5 | **Mobile companion** | LAN opt-in, pairing, Android app. |
+| v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. |
+
+#### 10.1 Sprint plan
+
+Weekly sprints, Saturday to Friday, starting 2026-12-26. Each sprint is a GitHub issue with
+sub-issues for the work; sub-issues are written one or two sprints ahead, not up front.
+The reference hardware is a Snapdragon X2 Elite PC and an Android phone.
+
+| Sprint | Dates | Goal | Milestone |
+|---|---|---|---|
+| 1 | Dec 26 – Jan 1 | Scaffold and dev loop | M0 |
+| 2 | Jan 2 – Jan 8 | Spikes and decisions | M0 |
+| 3 | Jan 9 – Jan 15 | Catalog | M1 |
+| 4 | Jan 16 – Jan 22 | Media: metadata and thumbnails | M1 |
+| 5 | Jan 23 – Jan 29 | Browse UI | M1 |
+| 6 | Jan 30 – Feb 5 | Embedding on CPU | M2 |
+| 7 | Feb 6 – Feb 12 | Search | M2 |
+| 8 | Feb 13 – Feb 19 | NPU backend | M3 |
+| 9 | Feb 20 – Feb 26 | Windows app | M4 |
+| 10 | Feb 27 – Mar 5 | LAN access and pairing | M5 |
+| 11 | Mar 6 – Mar 12 | Android companion | M5 |
+| 12 | Mar 13 – Mar 19 | Hardening and v0.1 | v0.1 |
+
+Spikes to run during M0, because their answers can change the plan:
+WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under Native AOT ·
+`System.Text.Json` source generation with unions · Aspire MAUI integration on .NET 11.
+
+### 11. Open decisions
+
+1. **Embedding model and licence.** MobileCLIP-S2 is the performance favourite, but confirm its
+   weight licence permits redistribution in an open-source app before committing. SigLIP
+   (Apache-2.0) and OpenCLIP checkpoints are the alternatives. Also decide: ship weights in the
+   installer or download on first run. The model manifest makes this swappable, but changing
+   models means re-embedding the library.
+2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
+   indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
+   factored into a library that can run in-process on Android.
+3. **QNN acquisition.** Bundle `Qualcomm.ML.OnnxRuntime.QNN` (pinned, works offline, larger
+   installer) or use Windows ML's provider catalog (smaller, multi-vendor for free, requires
+   Windows 11 24H2+ and a WinRT dependency in the AOT engine).
+4. **Removable volume identity.** Is it acceptable to write a tiny marker file to a volume
+   (opt-in) to identify it reliably? It conflicts with "never write to user media" but solves
+   the reformatted-card and cross-machine cases.
+5. **Engine lifetime.** Does the engine keep indexing after the app window closes (tray /
+   startup task), or stop with the app? Affects supervision and installer design.
+6. **x64 as a supported product target** or only a development convenience.
+
+### 12. What changed from v1.0 and why
+
+| Area | v1.0 | v1.1 | Reason |
+|---|---|---|---|
+| IPC | gRPC over named pipe | HTTP + JSON + SSE | Thumbnails need HTTP for `<img>`; mobile and web need the network anyway; one protocol. |
+| Mobile | Not covered | MAUI Android/iOS companion | Requested. Forces the HTTP decision and the security model. |
+| Aspire | Not covered | AppHost + ServiceDefaults for the dev loop | Requested. Explicitly scoped to development, with the MAUI supervisor for production. |
+| Inference | QNN called directly | `IEmbeddingBackend` with QNN and CPU implementations | Requested pluggability for NVIDIA and others; CPU backend lets contributors and CI run without a Snapdragon. |
+| NPU fallback | CPU fallback always disabled | Strict mode for tests, graceful fallback for users | A hard failure on an unsupported op or old driver should not make the app unusable. |
+| Vector format | Scan FP16 `Half` directly | Store FP16, scan FP32 | `TensorPrimitives` does not SIMD-vectorize `Half`; scanning it would be scalar. |
+| Search latency | "Sub-millisecond" and "< 5 ms" | p95 < 10 ms scan, < 100 ms end-to-end, benchmark-gated | The two original numbers disagreed; text encoding dominates the end-to-end time. |
+| CPU features | NEON and SME | NEON (AVX2 on x64) | .NET does not expose SME; nothing in the design needs it. |
+| Thumbnails | "WIC backed by Adreno GPU" | WIC, CPU decode, embedded RAW previews | WIC decode is largely CPU; codec availability varies. GPU RAW preview stays in the roadmap. |
+| Union syntax | `union X(Type Name, …)` with struct cases | `union X(TypeA, TypeB, …)` with record classes | Matches the shipped C# 15 syntax; struct cases would box. |
+| JSON context | `typeof(List)` | Concrete response types | The original would not compile. |
+| Schema | Embedding BLOB inside `Assets`; hardware serial as volume key | `Embeddings` keyed by (content hash, model); own volume GUID; pipeline state; size+mtime | Faster browse queries, no re-embedding of duplicates, model upgrades without downtime, resumable ingestion. |
+| Hashing | BLAKE3 or XxHash128 | XxHash128 | In-box, fast, no native dependency; cryptographic strength not needed. |
+| Similarity threshold | `MinSimilarity = 0.22` in the request | Default comes from the model manifest | The right value depends on the model. |
+| Projects | `NeonSift.Shared` | `NeonSift.UI` + `NeonSift.Client`; unit-test projects added | Clearer names; UI is isolated from transport; tests were missing. |
+| Milestones | NPU in sprint 3, UI in sprint 4 | Browse first, CPU search second, NPU third | A usable slice sooner; hardware risk off the critical path. |
+| Hardware specs | Detailed X2 Elite spec sheet | Capability tiers | Spec numbers were not design inputs and included details we could not verify. |
+| Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

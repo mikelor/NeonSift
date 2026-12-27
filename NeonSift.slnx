@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="aspire.config.json" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+    <File Path="docs/ARCHITECTURE_AND_PDD.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/NeonSift.AppHost/NeonSift.AppHost.csproj" />
+    <Project Path="src/NeonSift.Client/NeonSift.Client.csproj" />
+    <Project Path="src/NeonSift.Contracts/NeonSift.Contracts.csproj" />
+    <Project Path="src/NeonSift.Engine/NeonSift.Engine.csproj" />
+    <Project Path="src/NeonSift.ServiceDefaults/NeonSift.ServiceDefaults.csproj" />
+    <Project Path="src/NeonSift.UI/NeonSift.UI.csproj" />
+    <Project Path="src/NeonSift.Web/NeonSift.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NeonSift.Benchmarks/NeonSift.Benchmarks.csproj" />
+    <Project Path="tests/NeonSift.Engine.Tests/NeonSift.Engine.Tests.csproj" />
+    <Project Path="tests/NeonSift.UI.Tests/NeonSift.UI.Tests.csproj" />
+  </Folder>
+</Solution>
