@@ -40,12 +40,15 @@ internal static class RootEndpoints
         CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken)
     {
         var mounts = await volumes.RefreshMountsAsync(cancellationToken);
-        var labels = database.Read(connection => VolumeStore.ListVolumes(connection)).ToDictionary(v => v.VolumeId, v => v.Label);
-        IReadOnlyList<RootInfo> result =
-        [
-            .. database.Read(connection => VolumeStore.ListRoots(connection)).Select(root => new RootInfo(
-                root.RootId, root.VolumeId, labels[root.VolumeId], root.RelativePath, mounts.ContainsKey(root.VolumeId))),
-        ];
+        IReadOnlyList<RootInfo> result = database.Read(connection =>
+        {
+            var labels = VolumeStore.ListVolumes(connection).ToDictionary(v => v.VolumeId, v => v.Label);
+            return VolumeStore.ListRoots(connection)
+                .Select(root => new RootInfo(
+                    root.RootId, root.VolumeId, labels[root.VolumeId], root.RelativePath, mounts.ContainsKey(root.VolumeId),
+                    AssetStore.CountUnder(connection, root.VolumeId, root.RelativePath)))
+                .ToList();
+        });
         return TypedResults.Ok(result);
     }
 

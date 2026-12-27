@@ -100,7 +100,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
-| Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded |
+| Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. Frame rate while scrolling is not yet measured |
 
 #### 5.3 Post-MVP candidates
 
@@ -184,11 +184,11 @@ API sketch (versioned under `/api/v1`):
 | Endpoint | Purpose |
 |---|---|
 | `POST /search` | Text or image-similarity query with filters → hits |
-| `GET /assets/{id}` | Full metadata for the inspector |
-| `GET /assets?cursor=…` | Paged browse by date for the grid |
-| `GET /thumbs/{contentHash}?size=…` | Thumbnail bytes, immutable, long cache lifetime |
-| `GET /volumes`, `POST /volumes/{id}/roots` | Volume list, add/remove watched folders |
-| `GET /status/stream` | SSE stream of ingestion status |
+| `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
+| `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
+| `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
+| `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
+| `GET /ingestion/events` | SSE stream of ingestion status |
 | `GET /system` | Active backend, model, capabilities, version |
 
 #### 6.3 Security model
@@ -461,6 +461,14 @@ simplicity, gives exact results, and filters trivially.
 The benchmark project compares FP32, FP16 and INT8 scans on real hardware before any of this
 is locked in.
 
+**Browse paging (sprint 5).** The grid needs "rows 4,000 to 4,020" when the scroll bar is
+dragged, so paging is by position (`skip`/`take`, at most 500), not by cursor. The order is
+capture time, falling back to when the file was first seen, then the asset id, and
+`IX_Assets_Browse` indexes exactly that expression, so a page costs a walk along the index
+and never a sort (see 5.2). The price of paging by position is that a page can shift while a
+scan is adding photos; the grid reloads what is on screen when the engine reports new
+content, at most every two seconds, and keeps its scroll position.
+
 #### 8.4 Media pipeline
 
 * **Decode.** Windows Imaging Component, through `IImageCodec` (`Media/Wic/WicImageCodec`).
@@ -482,7 +490,9 @@ is locked in.
   managed EXIF parser as first planned: one parser fewer to harden against hostile files,
   and it reads HEIF and RAW containers for free. Capture time is stored as the camera's
   wall-clock time, plus its offset from UTC when the file records one (`OffsetTimeOriginal`);
-  the zone is never guessed. Wall-clock rather than UTC because of what real files showed: a
+  the zone is never guessed. EXIF text fields are read as UTF-8 when the bytes are valid
+  UTF-8 and as Latin-1 otherwise, never in the machine's code page, so a camera or lens name
+  with accents reads the same on every machine. Wall-clock rather than UTC because of what real files showed: a
   Panasonic FZ1000 II writes the offset into its JPEGs but not its RW2 files, so converting
   only the files that have one put each RAW+JPEG pair eight hours apart.
 * **Sizes.** `grid` (384 px long edge) and `preview` (1600 px), both JPEG at WIC's default
@@ -491,12 +501,21 @@ is locked in.
   wrapped in a small safe API. Publishes under Native AOT with no warnings.
 * **Cache.** `{data}/thumbs/{hash[0..2]}/{hash}_{size}.jpg`. Keyed by content hash, so
   duplicates and moved files share thumbnails and the path never needs storing. Written to a
-  temporary name and renamed; an existing file is never replaced.
+  temporary name and renamed; an existing file is never replaced. Temporary files a crash
+  left behind are removed at the next start once they are an hour old.
 * **Serving.** `GET /api/v1/thumbs/{key}` where the key is `{32 hex digits}_{size}` exactly as
   the asset list hands it out; anything else is 404, and no other client input reaches the
   path. Responses are `immutable` with a one-year max-age and an `ETag`. If the catalog knows
   the content but the file is gone, the thumbnail is queued again and the answer is 503 with
-  `Retry-After`.
+  `Retry-After`, unless every copy of the photo is on a volume that is not connected: then
+  nothing can make it, so the answer is 404 until the volume returns.
+* **Reaching a browser.** The engine listens on loopback, so a browser on another device
+  cannot load thumbnails from it, and a page loading pictures from another origin would be
+  cross-origin. The web host therefore serves `GET /thumbs/{key}` on its own origin and
+  fetches from the engine, passing through only the status, the body and the caching
+  headers. `INeonSiftClient.GetThumbnailUrl` hides the difference: the web host answers with
+  its own path, a client that can reach the engine directly (the Windows app, sprint 9)
+  answers with the engine's address.
 * A possible speed-up, not done: WIC's JPEG decoder can decode at 1/2, 1/4 or 1/8 scale
   (`IWICBitmapSourceTransform`), which would cut most of the 49 ms decode.
 
@@ -550,7 +569,7 @@ CREATE TABLE Assets (
     FirstSeenUtc    TEXT NOT NULL,
     UNIQUE (VolumeId, RelativePath)
 );
-CREATE INDEX IX_Assets_CapturedAt ON Assets (CapturedAt DESC);
+CREATE INDEX IX_Assets_Browse     ON Assets (COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC);
 CREATE INDEX IX_Assets_Hash       ON Assets (ContentHash);
 CREATE INDEX IX_Assets_Pipeline   ON Assets (PipelineState) WHERE PipelineState < 3 OR PipelineState = 100;
 
@@ -592,6 +611,10 @@ As built in sprint 3 (`Data/Migrations/001_initial.sql` holds `Volumes`, `Roots`
 * `Microsoft.Data.Sqlite` 11.0.1 publishes under Native AOT for `win-arm64` with no trim or
   AOT warnings; `e_sqlite3.dll` (1.7 MB) ships beside the executable.
 * Removing a root deletes the catalog rows only that root covered. Files are never touched.
+
+Sprint 5 added `003_browse_order_index.sql`: `IX_Assets_CapturedAt` is replaced by
+`IX_Assets_Browse` on `(COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC)`, the order
+the grid reads in.
 
 Sprint 4 added `002_capture_time_offset.sql`: `CapturedAtUtc` became `CapturedAt` plus
 `CapturedAtOffsetMinutes` (see 8.4). `Width` and `Height` are the size as displayed, after
@@ -662,6 +685,26 @@ AOT as `{"kind":"paused","reason":"thermal"}` and still gives the UI an exhausti
   shown on the desktop. In v0.1 it is a remote client only.
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails.
+
+As built in sprint 5 (browse; search comes in sprint 7):
+
+* **Photos** — a contact sheet of square frames, newest first, edge to edge, with a label on
+  the first photo of each month. Only the rows on screen exist in the page (`Virtualize`
+  over rows; the row width comes from a `ResizeObserver`). Arrow keys and Page Up/Down move
+  between photos. A photo opens in a viewer with the 1600 px preview and an inspector;
+  left/right step through the catalog, Escape closes and returns focus to the photo.
+* **Marks.** A photo shows at most one: *File missing* (volume connected, file gone),
+  *Offline* (volume not connected; the thumbnail and details stay), *No preview* (with the
+  reason in words a person can act on), *Waiting*. Missing wins over offline.
+* **Folders** — watched folders with their photo counts and whether each is connected,
+  remove in two steps, scan for changes. A folder is named by a path on the engine's
+  machine, so the add form is only offered when the browser is on that machine (the web host
+  checks the connection is loopback and passes it down as `HostContext`); other devices see
+  why instead. The Windows app replaces the text box with a folder picker in sprint 9.
+* **Status strip** along the bottom, fed by one SSE subscription per screen session
+  (`LibraryWatcher`), which also tells the grid and the folder list when to reload.
+* The look is deliberately quiet so the photos carry the colour: neutral dark greys, one
+  accent, system fonts only. Nothing is fetched from the network.
 
 ### 10. Milestones
 
@@ -751,4 +794,5 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Volume matching | GUID path first, then serial + label + size | GUID path and serial together, then serial + label + size | A GUID path belongs to the reader slot, so two cards in one reader share it (sprint 3). |
 | Metadata reader | Managed EXIF/TIFF parser | WIC metadata query reader | Same decode, covers HEIF and RAW containers, and no second parser to harden (sprint 4). |
 | Capture time | `CapturedAtUtc` | `CapturedAt` (camera wall-clock) + offset minutes | Many files record no time zone, and one camera can record it in JPEGs but not in raw files; wall-clock time sorts them together (sprint 4). |
+| Browse paging | Cursor | Position (`skip`/`take`) over an index in display order | A scroll bar jumps to any position; a cursor can only go to the next page (sprint 5). |
 | Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

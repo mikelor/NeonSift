@@ -8,10 +8,14 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** early development. The engine catalogs the folders you point it at, follows files
-> that are moved or renamed, reads their metadata and makes thumbnails, and keeps photos on
-> unplugged drives browsable. The photo grid and search are not built yet.
+> **Status:** early development. You can add folders, watch them being cataloged, and browse
+> every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
+> followed, and photos on unplugged drives stay browsable. Search is not built yet.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
+
+![The photo grid](docs/images/photos-grid.jpg)
+
+*Generated pictures, not anyone's photos.*
 
 ## Prerequisites
 
@@ -30,17 +34,14 @@ aspire run
 This starts the engine and the web host and opens the Aspire dashboard, where you can see both
 resources, their logs, traces and metrics. Open the `web` resource to see the app.
 
-There is no folder picker yet. Tell the engine which folder to watch through its API; the
-**Library** card on the web page then counts up as the folder is scanned:
+Open **Folders**, type the path of a folder that holds photos (for example `D:\Photos`) and
+choose **Add folder**. The strip along the bottom counts up as the folder is scanned, and the
+photos appear under **Photos**, newest first. Select a photo to see it larger with its details;
+the arrow keys move between photos.
 
-```powershell
-Invoke-RestMethod http://localhost:5310/api/v1/roots -Method Post -ContentType application/json -Body (@{ path = 'D:\Photos' } | ConvertTo-Json)
-```
-
-Until the photo grid exists, the catalog can be read the same way: `GET /api/v1/assets` lists
-photos newest first, and each one's `thumbnailKey` opens in a browser at
-`http://localhost:5310/api/v1/thumbs/{key}`. HEIC, AVIF and camera RAW files need the matching
-Windows codec extensions; `GET /api/v1/system` lists the formats the engine can decode.
+Folders are added from the computer NeonSift runs on, because a folder is named by its path
+there. HEIC, AVIF and camera RAW files need the matching Windows codec extensions; **Engine**
+lists the formats this machine can decode.
 
 NeonSift only reads from watched folders. Its own data (a SQLite catalog and a thumbnail cache) lives in
 `%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
@@ -87,7 +88,7 @@ dotnet publish src/NeonSift.Engine -c Release -r win-arm64
 | `src/NeonSift.Engine` | Headless engine: catalog, media, inference, search. Native AOT |
 | `src/NeonSift.UI` | Razor components shared by every front end |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
-| `tests/` | Engine tests, UI component tests, benchmarks |
+| `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
 
 Build output goes to `artifacts/`. Package versions are managed centrally in `Directory.Packages.props`.
 

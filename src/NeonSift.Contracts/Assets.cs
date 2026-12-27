@@ -37,6 +37,13 @@ public sealed record AssetInfo(
     double? Longitude,
     string? FailureReason);
 
+/// <summary>One photo with what the inspector shows beside it.</summary>
+/// <param name="Asset">The photo as the grid lists it.</param>
+/// <param name="VolumeLabel">The label of the volume that holds the file.</param>
+/// <param name="Folder">The file's folder relative to the volume, for example <c>2024\Trip</c>; empty for the volume's top level.</param>
+/// <param name="FileSizeBytes">Size of the original file.</param>
+public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Folder, long FileSizeBytes);
+
 /// <summary>One page of the catalog, newest first.</summary>
 /// <param name="Items">The photos on this page.</param>
 /// <param name="Total">Photos in the whole catalog.</param>

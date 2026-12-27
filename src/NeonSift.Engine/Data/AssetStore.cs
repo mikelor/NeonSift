@@ -53,7 +53,8 @@ internal sealed record AssetListing(
     int? Width,
     int? Height,
     double? Latitude,
-    double? Longitude);
+    double? Longitude,
+    long FileSizeBytes);
 
 internal sealed record CatalogCounts(long Assets, long Missing, long Pending, long Failed, long Browsable, long Searchable);
 
@@ -357,23 +358,45 @@ internal static class AssetStore
     }
 
     /// <summary>
-    /// Sends assets back to the thumbnail stage because their cached file is gone.
+    /// Sends assets back to the thumbnail stage because their cached file is gone. Asking
+    /// again while they are already queued changes nothing.
     /// </summary>
-    /// <returns>How many assets have this content; zero means the content is unknown.</returns>
-    public static int RequeueThumbnails(SqliteConnection connection, SqliteTransaction transaction, byte[] contentHash)
+    /// <returns>
+    /// The volumes holding a file the thumbnail could be made from again (hashed, not failed,
+    /// not missing), and how many assets were newly queued. No volumes means this content
+    /// has no thumbnail to offer.
+    /// </returns>
+    public static (List<Guid> Volumes, int Requeued) RequeueThumbnails(
+        SqliteConnection connection, SqliteTransaction transaction, byte[] contentHash)
     {
+        int requeued;
+        using (var update = connection.Command(
+            "UPDATE Assets SET PipelineState = 1 WHERE ContentHash = @hash AND PipelineState IN (2, 3);", transaction))
+        {
+            requeued = update.With("@hash", contentHash).ExecuteNonQuery();
+        }
+
         using var command = connection.Command(
-            "UPDATE Assets SET PipelineState = 1 WHERE ContentHash = @hash AND PipelineState IN (2, 3);", transaction);
-        return command.With("@hash", contentHash).ExecuteNonQuery();
+            "SELECT DISTINCT VolumeId FROM Assets WHERE ContentHash = @hash AND PipelineState IN (1, 2, 3) AND IsMissing = 0;", transaction);
+        using var reader = command.With("@hash", contentHash).ExecuteReader();
+
+        var volumes = new List<Guid>();
+        while (reader.Read())
+        {
+            volumes.Add(Guid.Parse(reader.GetString(0)));
+        }
+
+        return (volumes, requeued);
     }
 
     /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
     public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
     {
+        // The ORDER BY must stay word for word what IX_Assets_Browse indexes, or every page
+        // sorts the whole table.
         using var command = connection.Command(
-            """
-            SELECT AssetId, VolumeId, RelativePath, MediaType, ContentHash, PipelineState, FailureReason, IsMissing,
-                   CapturedAt, CapturedAtOffsetMinutes, CameraMake, CameraModel, LensModel, Width, Height, Latitude, Longitude
+            $"""
+            SELECT {ListingColumns}
             FROM Assets
             ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC
             LIMIT @take OFFSET @skip;
@@ -383,7 +406,43 @@ internal static class AssetStore
         var assets = new List<AssetListing>();
         while (reader.Read())
         {
-            assets.Add(new AssetListing(
+            assets.Add(ReadListing(reader));
+        }
+
+        return assets;
+    }
+
+    /// <summary>One asset as the browse API shows it, or null.</summary>
+    public static AssetListing? GetListing(SqliteConnection connection, long assetId)
+    {
+        using var command = connection.Command($"SELECT {ListingColumns} FROM Assets WHERE AssetId = @id;");
+        using var reader = command.With("@id", assetId).ExecuteReader();
+        return reader.Read() ? ReadListing(reader) : null;
+    }
+
+    /// <summary>How many assets the catalog holds under a watched folder.</summary>
+    public static long CountUnder(SqliteConnection connection, Guid volumeId, string relativeRoot)
+    {
+        using var command = connection.Command("SELECT COUNT(*) FROM Assets WHERE VolumeId = @volume");
+        command.With("@volume", volumeId.ToDbText());
+        if (VolumeStore.PathRange(relativeRoot) is { } range)
+        {
+            command.CommandText += " AND RelativePath >= @from AND RelativePath < @to";
+            command.With("@from", range.From).With("@to", range.To);
+        }
+
+        return (long)command.ExecuteScalar()!;
+    }
+
+    private const string ListingColumns =
+        """
+        AssetId, VolumeId, RelativePath, MediaType, ContentHash, PipelineState, FailureReason, IsMissing,
+        CapturedAt, CapturedAtOffsetMinutes, CameraMake, CameraModel, LensModel, Width, Height, Latitude, Longitude,
+        FileSizeBytes
+        """;
+
+    private static AssetListing ReadListing(SqliteDataReader reader) => new(
+
                 reader.GetInt64(0),
                 Guid.Parse(reader.GetString(1)),
                 reader.GetString(2),
@@ -400,11 +459,8 @@ internal static class AssetStore
                 (int?)reader.GetNullableInt64(13),
                 (int?)reader.GetNullableInt64(14),
                 reader.IsDBNull(15) ? null : reader.GetDouble(15),
-                reader.IsDBNull(16) ? null : reader.GetDouble(16)));
-        }
-
-        return assets;
-    }
+                reader.IsDBNull(16) ? null : reader.GetDouble(16),
+                reader.GetInt64(17));
 
     /// <summary>Records that a stage could not process the asset. The run carries on with the next one.</summary>
     public static void SetFailed(SqliteConnection connection, SqliteTransaction transaction, long assetId, string reason)
@@ -412,6 +468,16 @@ internal static class AssetStore
         using var command = connection.Command(
             "UPDATE Assets SET PipelineState = 100, FailureReason = @reason WHERE AssetId = @id;", transaction);
         command.With("@reason", reason).With("@id", assetId).ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Assets in the catalog. Every page of the grid asks, so this is the plain count SQLite
+    /// answers from an index, not <see cref="Count"/>, which reads every row.
+    /// </summary>
+    public static long CountAll(SqliteConnection connection)
+    {
+        using var command = connection.Command("SELECT COUNT(*) FROM Assets;");
+        return (long)command.ExecuteScalar()!;
     }
 
     public static CatalogCounts Count(SqliteConnection connection)

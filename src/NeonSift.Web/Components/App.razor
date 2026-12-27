@@ -13,8 +13,19 @@
 <body>
     @* Interactivity is set once here so shared components carry no render-mode
        attributes and run unchanged inside the MAUI BlazorWebView. *@
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="InteractiveServer" IsOnEngineMachine="IsOnEngineMachine" />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    // The web host runs beside the engine, so a browser on this machine is on the engine's
+    // machine. Decided here, from the connection, and handed to the interactive components
+    // as a protected parameter: a page cannot claim it for itself.
+    private bool IsOnEngineMachine =>
+        HttpContext?.Connection.RemoteIpAddress is not { } remote || System.Net.IPAddress.IsLoopback(remote);
+}

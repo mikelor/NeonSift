@@ -27,10 +27,15 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default) =>
         Task.FromResult(new AssetPage([], 0, skip));
 
+    public virtual Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<AssetDetail?>(null);
+
+    public virtual string GetThumbnailUrl(string key) => $"thumbs/{key}";
+
     public virtual Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IngestionStatus>(new Idle(0, 0, 0));
 
-    public virtual async IAsyncEnumerable<IngestionStatus> WatchIngestionAsync(
+    public virtual async IAsyncEnumerable<IngestionStatus?> WatchIngestionAsync(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await Task.CompletedTask;

@@ -217,7 +217,7 @@ internal static class TestImages
 
     private static Entry Ascii(ushort tag, string text)
     {
-        var bytes = Encoding.ASCII.GetBytes(text + "\0");
+        var bytes = Encoding.Latin1.GetBytes(text + "\0");
         return new Entry(tag, 2, (uint)bytes.Length, bytes);
     }
 

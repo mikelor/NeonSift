@@ -375,7 +375,8 @@ internal sealed unsafe class WicImageCodec : IImageCodec, IDisposable
             ref var data = ref value.Anonymous.Anonymous;
             return data.vt switch
             {
-                VARENUM.VT_LPSTR => ExifText.Clean(Marshal.PtrToStringAnsi((nint)data.Anonymous.pszVal.Value)),
+                VARENUM.VT_LPSTR when data.Anonymous.pszVal.Value != null =>
+                    ExifText.Decode(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(data.Anonymous.pszVal.Value)),
                 VARENUM.VT_LPWSTR => ExifText.Clean(Marshal.PtrToStringUni((nint)data.Anonymous.pwszVal.Value)),
                 _ => null,
             };

@@ -2,9 +2,13 @@
 
 <div class="ns-shell">
     <header class="ns-header">
-        <span class="ns-wordmark">Neon<span>Sift</span></span>
+        <a class="ns-wordmark" href="">NeonSift</a>
+        <nav class="ns-nav" aria-label="Sections">
+            <NavLink href="" Match="NavLinkMatch.All">Photos</NavLink>
+            <NavLink href="folders">Folders</NavLink>
+            <NavLink href="engine">Engine</NavLink>
+        </nav>
     </header>
-    <main class="ns-main">
-        @Body
-    </main>
+    @Body
+    <IngestionStatusBar />
 </div>

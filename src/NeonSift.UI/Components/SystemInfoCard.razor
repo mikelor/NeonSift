@@ -1,19 +1,18 @@
 @inject INeonSiftClient Client
 
-<section class="ns-card" aria-labelledby="ns-engine-heading">
-    <h2 id="ns-engine-heading">Engine</h2>
+<section aria-label="Engine details">
 
     @if (_error is not null)
     {
-        <p class="ns-status ns-status-error" role="alert">Engine unreachable: @_error</p>
+        <p class="ns-error" role="alert">Engine unreachable: @_error</p>
     }
     else if (_info is null)
     {
-        <p class="ns-status">Connecting…</p>
+        <p class="ns-muted">Connecting…</p>
     }
     else
     {
-        <p class="ns-status ns-status-ok">Connected</p>
+        <p class="ns-state-online">Connected</p>
         <dl class="ns-facts">
             <dt>Version</dt>
             <dd>@_info.Version</dd>

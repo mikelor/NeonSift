@@ -23,7 +23,8 @@ public sealed record VolumeInfo(
 /// <param name="VolumeLabel">That volume's label.</param>
 /// <param name="RelativePath">The folder relative to the volume's mount point; empty for the whole volume.</param>
 /// <param name="IsOnline">Whether the volume is mounted right now.</param>
-public sealed record RootInfo(long RootId, Guid VolumeId, string VolumeLabel, string RelativePath, bool IsOnline);
+/// <param name="Photos">Photos the catalog holds under this folder.</param>
+public sealed record RootInfo(long RootId, Guid VolumeId, string VolumeLabel, string RelativePath, bool IsOnline, long Photos = 0);
 
 /// <summary>Asks the engine to watch a folder on the machine the engine runs on.</summary>
 /// <param name="Path">An absolute path to an existing folder, for example <c>D:\Photos</c>.</param>

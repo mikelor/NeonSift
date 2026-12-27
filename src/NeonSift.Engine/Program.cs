@@ -29,6 +29,7 @@ builder.Services.AddHostedService<VolumeMonitor>();
 
 builder.Services.AddSingleton<IImageCodec, WicImageCodec>();
 builder.Services.AddSingleton<ThumbnailCache>();
+builder.Services.AddHostedService<ThumbnailCacheSweep>();
 
 builder.Services.AddSingleton<Scanner>();
 builder.Services.AddSingleton<IFileHasher, XxHash128FileHasher>();

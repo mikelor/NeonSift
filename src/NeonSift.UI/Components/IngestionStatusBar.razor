@@ -1,0 +1,73 @@
+@implements IDisposable
+@inject LibraryWatcher Watcher
+@inject INeonSiftClient Client
+
+<footer class="ns-statusbar" aria-label="Library status">
+    <span class="ns-lamp @Lamp" aria-hidden="true"></span>
+    <span class="ns-statusbar-text" role="status">@Headline</span>
+    <span class="ns-statusbar-detail">@Detail</span>
+    <span class="ns-statusbar-spacer"></span>
+    @if (IsBusy)
+    {
+        <button type="button" class="ns-button" @onclick="CancelAsync">Stop scan</button>
+    }
+</footer>
+
+@code {
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Not during prerendering: the stream stays open for as long as the screen does.
+        if (firstRender)
+        {
+            Watcher.StatusChanged += OnStatusChanged;
+            Watcher.Start();
+        }
+    }
+
+    private void OnStatusChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private bool IsBusy => Watcher is { IsConnected: true, Status: Scanning or Processing };
+
+    private Task CancelAsync() => Client.CancelScanAsync();
+
+    // No discard arms below: IngestionStatus is a closed hierarchy, so a new case fails the build here.
+    private string Headline => !Watcher.IsConnected
+        ? "Engine not reachable. Trying again…"
+        : Watcher.Status switch
+        {
+            null => "Connecting to the engine…",
+            Idle idle => idle.Assets == 0 ? "No photos yet" : $"{idle.Assets:N0} photos",
+            Scanning scanning => $"Scanning {(scanning.VolumeLabel.Length == 0 ? "a volume" : scanning.VolumeLabel)}",
+            Processing processing => $"Processing, {processing.Remaining:N0} to go",
+            Paused paused => $"Paused ({paused.Reason})",
+            Faulted faulted => $"Scan stopped in {faulted.Stage}: {faulted.Reason}",
+        };
+
+    private string Detail => !Watcher.IsConnected
+        ? string.Empty
+        : Watcher.Status switch
+        {
+            null => string.Empty,
+            Idle idle when idle.Assets == 0 => string.Empty,
+            Idle idle when idle.Browsable == idle.Assets => "all with previews",
+            Idle idle => $"{idle.Browsable:N0} with previews",
+            Scanning scanning => $"{scanning.FilesDiscovered:N0} files found",
+            Processing processing => $"{processing.Thumbnailed:N0} previews made, {processing.AssetsPerSecond:N1} photos a second",
+            Paused => string.Empty,
+            Faulted => "Scan again from Folders once the cause is fixed.",
+        };
+
+    private string Lamp => !Watcher.IsConnected
+        ? "ns-lamp-warn"
+        : Watcher.Status switch
+        {
+            null => string.Empty,
+            Idle => "ns-lamp-idle",
+            Scanning => "ns-lamp-busy",
+            Processing => "ns-lamp-busy",
+            Paused => "ns-lamp-warn",
+            Faulted => "ns-lamp-warn",
+        };
+
+    public void Dispose() => Watcher.StatusChanged -= OnStatusChanged;
+}

@@ -402,6 +402,36 @@ public sealed class ThumbnailStageTests
     }
 
     [Fact]
+    public void Temporary_files_left_by_a_crash_are_swept_once_old_and_nothing_else_is_touched()
+    {
+        using var data = new TempFolder("neonsift-data");
+        var cache = new ThumbnailCache(new CatalogOptions(data.Path));
+        Assert.Equal(0, cache.SweepAbandoned(TimeSpan.FromHours(1), DateTime.UtcNow, Token));      // no cache folder yet
+
+        var hash = Convert.FromHexString("0123456789abcdef0123456789abcdef");
+        cache.Store(hash, ThumbnailSize.Grid, [1, 2, 3]);
+        var kept = cache.PathFor(hash, ThumbnailSize.Grid);
+        var abandoned = $"{kept}.{Guid.NewGuid():N}.tmp";
+        var inProgress = $"{kept}.{Guid.NewGuid():N}.tmp";
+        var stranger = Path.Combine(cache.Root, "notes.tmp");
+        File.WriteAllBytes(abandoned, [1]);
+        File.WriteAllBytes(inProgress, [1]);
+        File.WriteAllBytes(stranger, [1]);
+        var now = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(abandoned, now.AddHours(-2));
+        File.SetLastWriteTimeUtc(stranger, now.AddHours(-2));
+        File.SetLastWriteTimeUtc(kept, now.AddHours(-2));
+
+        var removed = cache.SweepAbandoned(TimeSpan.FromHours(1), now, Token);
+
+        Assert.Equal(1, removed);
+        Assert.False(File.Exists(abandoned));
+        Assert.True(File.Exists(inProgress));       // a worker may still be writing it
+        Assert.True(File.Exists(stranger));         // not a name the cache makes
+        Assert.True(File.Exists(kept));
+    }
+
+    [Fact]
     public async Task Many_writers_of_the_same_thumbnail_leave_one_whole_file()
     {
         using var data = new TempFolder("neonsift-data");
