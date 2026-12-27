@@ -25,7 +25,10 @@ internal sealed partial class ContextCache(string root, ILogger logger)
     /// model or version, other encoder files, another provider or runtime version, another
     /// chip. Readable at the front, exact at the back.
     /// </summary>
-    /// <param name="runtime">Everything about the provider and the machine that a compiled model depends on.</param>
+    /// <param name="runtime">
+    /// Everything else a compiled model depends on: the provider, the machine, and what the
+    /// manifest does not say about the files (it gives their sizes, not their contents).
+    /// </param>
     public static string Key(ModelManifest model, BackendFiles files, string runtime)
     {
         var text = new StringBuilder()

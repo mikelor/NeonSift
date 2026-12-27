@@ -90,6 +90,7 @@ internal sealed partial class EmbedStage(
 
         try
         {
+            var started = Stopwatch.GetTimestamp();
             DecodedImage preview;
             try
             {
@@ -124,7 +125,6 @@ internal sealed partial class EmbedStage(
             }
 
             var vector = new float[embedder.Dimensions];
-            var inferenceStarted = Stopwatch.GetTimestamp();
             try
             {
                 await embedder.EmbedImageAsync(preview.Pixels, vector, cancellationToken).ConfigureAwait(false);
@@ -158,8 +158,6 @@ internal sealed partial class EmbedStage(
                 return null;
             }
 
-            var inferenceTook = Stopwatch.GetElapsedTime(inferenceStarted);
-
             // The model works, so whatever failed before this was the photo's doing.
             byte[][] blamed;
             lock (_verdict)
@@ -178,8 +176,10 @@ internal sealed partial class EmbedStage(
                 (connection, transaction) => EmbeddingStore.Save(connection, transaction, hash, modelId, vector), cancellationToken).ConfigureAwait(false);
             run.Counters.AddEmbedded(embedded);
 
-            // On battery, or warm: as long again doing nothing, which halves the load.
-            await throttle.RestAsync(inferenceTook, cancellationToken).ConfigureAwait(false);
+            // On battery, or warm: as long again doing nothing, which halves the load. The
+            // whole step is counted, not the model alone: on the NPU reading and resizing
+            // the picture on the CPU is the larger part of it.
+            await throttle.RestAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             return asset.AssetId;
         }
         finally

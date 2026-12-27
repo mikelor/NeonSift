@@ -96,7 +96,7 @@ full-resolution RAW development, writing to originals or sidecars.
 |---|---|---|
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7: p95 30 ms on a small library; the measurements are listed under this table |
-| Embedding throughput on NPU | Measure first | Sprint 8, X2 Elite, native build, mains power: 95 photos/s end to end on 360 synthetic photos (3.8 s against 25.0 s on the CPU), 3.8 ms in the image encoder per photo. Reading and resizing the picture is now the larger part. The measurements are in 8.2. X Elite not yet measured |
+| Embedding throughput on NPU | Measure first | Sprint 8, X2 Elite, native build, mains power: 89 photos/s end to end on 360 synthetic photos (4.0 s against 25.0 s on the CPU), 3.8 ms in the image encoder per photo. Reading and resizing the picture is now the larger part. The measurements are in 8.2. X Elite not yet measured |
 | Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
@@ -342,7 +342,8 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   battery saver on, or Windows limiting the processor to half or less for heat, and
   embedding stops (photos wait at browsable, nothing is recorded against them, the status
   says `paused` with `battery saver` or `heat`); on battery, or with any thermal limit, each
-  photo is followed by a rest as long as it took, which halves the load on any backend, and
+  photo is followed by a rest as long as the whole step took (reading and resizing the
+  picture as well as the model), which halves the load on any backend, and
   the `processing` status says why. `PowerWatcher` looks every five seconds while nothing
   is running, and starts a run for the photos left waiting once embedding is let go.
   `Engine:Throttle = off` turns all of it off. The power source comes from
@@ -506,19 +507,29 @@ As built in sprint 8 (the NPU backend):
 * **Compiled models** (`ContextCache`) live in `npu-cache` inside the data directory:
   `{model}-{hash}/{image|text}/context.onnx` and the binary the provider writes beside it
   (181 MB and 541 MB for this model). The hash covers the model's id, version and encoder
-  file sizes, the ONNX Runtime version, the provider and `QnnHtp.dll` versions, and the
-  processor, so any of them changing compiles again. A compiled model is written into a
+  file sizes and when each was last written, the ONNX Runtime version, the provider and
+  `QnnHtp.dll` versions, and the processor, so any of them changing compiles again. (The
+  manifest gives sizes, not contents; the time written is what catches a file replaced by
+  another of the same size.) A compiled model is written into a
   folder of its own and renamed when complete, so a write cut short is never loaded; one
   the provider refuses is deleted and compiled again, never a reason to fall back. Folders
-  of other models or versions are removed when a model is loaded.
+  of other models or versions are removed when a model is loaded, on the understanding
+  that one engine owns its data folder.
 * **Selection and fallback** (`Embedder`). `auto` lists the backends that can run here and
-  have their files, NPU first, and uses the first. The NPU backend loads its image encoder
-  before it hands out a session, so a model the NPU refuses is known while there is still a
-  choice: `auto` then moves to the CPU, logs it, and reports it. `GET /system` carries
+  have their files, NPU first, and uses the first. The NPU backend loads both encoders
+  before it hands out a session, so a model the NPU refuses, in either half, is known while
+  there is still a choice: `auto` then moves to the CPU, logs it, and reports it. It also
+  means no search ever waits on a compile. The price is paid once per machine: the first
+  run waits for the text encoder too (about 4.5 s more), and the text encoder is in memory
+  whether or not anyone searches. `GET /system` carries
   `backendNote` (each backend passed over, with its reason), which the Engine page shows
-  under the backend's name. A backend asked for by name is the whole list. The text encoder
-  is loaded at the first search; if it fails then, search says so (503) and embedding goes
-  on, since by then photos have been embedded with that backend.
+  under the backend's name. A backend asked for by name is the whole list. On the CPU
+  the text encoder is still loaded at the first search; if it fails then, search says so
+  (503) and embedding goes on, since by then photos have been embedded with that backend.
+  Falling back happens while loading and never after: a backend that loaded and later
+  fails to run (a driver reset, say) is not swapped for another behind the user's back.
+  Photos fail as they would for any inference error, and when nothing has yet worked
+  embedding stops with the reason shown, until the engine is restarted.
 * **One vector space for both backends.** The NPU and CPU run the same weights and give
   vectors that are close but not equal. `CrossBackendRecallTests` holds them to it on the
   real hardware (figures below), and that is what lets a library be embedded partly on one
@@ -534,8 +545,9 @@ provider 2.9, SigLIP2 base float, `burst` mode unless said otherwise:
 * **Whole pipeline, native build, on mains power**, 360 **synthetic** 1600 × 1200 JPEGs on
   the internal SSD, scan to all searchable: **3.8 s on the NPU** with the compiled model
   already cached (95 photos/s; three runs, 3.7 to 3.9 s) against **25.0 s on the CPU**
-  (14 photos/s) the same day. The first run on a machine compiles the image encoder
-  (3.9 to 4.3 s) and takes 7.2 to 7.5 s in all.
+  (14 photos/s) the same day. Since both encoders are loaded before the first photo
+  (changed in review), it is 4.0 to 4.1 s from the cache (89 photos/s), and the first run
+  on a machine, which compiles both (4.2 s and 4.5 s), takes 11.8 s in all.
 * **One photo** (`NpuEmbeddingBenchmarks`, taken **on battery**): image encoder 3.8 ms,
   against about 67 ms on the CPU; the whole of `EmbedImage` is 10.0 ms, so reading and
   resizing the cached preview (6.2 ms) is now most of the cost, as 5.2 predicted. Text
@@ -545,15 +557,18 @@ provider 2.9, SigLIP2 base float, `burst` mode unless said otherwise:
   7.0 / 3.1 ms. Power drawn in each mode was not measured, so `burst` is the default on
   speed alone, and on battery the engine halves the load by resting (8.1) and leaves the
   mode alone.
-* **Start with the cache**: image encoder ready in 0.3 s, text encoder in 0.2 s; the first
-  search after a start takes 0.55 s, later ones 3 to 4 ms. 60 different text queries over
+* **Start with the cache**: image encoder ready in 0.3 to 0.45 s, text encoder in 0.2 to
+  0.3 s. Once the model is loaded the first search takes 50 to 90 ms, later ones 3 to 4 ms;
+  a search that is the first thing an engine is asked waits for the load (0.55 s measured
+  when it loaded the text encoder alone). 60 different text queries over
   HTTP on the same machine: p50 2.8 ms, p95 4.2 ms (CPU, sprint 7: 21 and 30 ms).
 * **Compiling** takes about 4 s for the image encoder and 5 s for the text encoder, once
   per machine and model. It is also where the memory goes: peak working set 1.7 GB while
   the image encoder compiles and 3.4 GB while the text encoder does. From the cache it is
-  about 580 MB at peak while embedding, 880 MB with both encoders loaded (136 MB private;
-  the rest is the compiled model mapped from disk), and 69 MB after a start with nothing
-  to embed.
+  about 1.1 GB at peak while embedding with both encoders loaded (580 MB with the image
+  encoder alone, before the change above; most of it is the compiled model mapped from
+  disk: 136 MB was private with both loaded and idle), and 75 MB after a start with
+  nothing to embed.
 * **Closeness to the CPU** (`CrossBackendRecallTests`, 48 synthetic scenes and 12
   queries): cosine between a picture's NPU and CPU vectors 0.9997 on average, 0.9988 at
   worst; for text 0.9998 and 0.9997; a score never differs by more than 0.0043, a tenth of
@@ -1078,6 +1093,18 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 5. **Engine lifetime.** Does the engine keep indexing after the app window closes (tray /
    startup task), or stop with the app? Affects supervision and installer design.
 6. **x64 as a supported product target** or only a development convenience.
+7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
+   made by the NPU and by the CPU from the same model files are stored under one model id
+   and version, although they are not bit-identical. This is the stated exception to "vectors
+   that change need a new id or version", and it rests on a measurement, not on principle:
+   `CrossBackendRecallTests` (8.2) fails if the two drift apart. That test needs an NPU and
+   the model, so CI cannot run it; it is run on the reference machine before a change to a
+   backend, the runtime or the model is merged. **Still open:** nothing stops a manifest
+   from naming different files for two backends (a quantized export for the NPU, say) under
+   one id and version, which would mix vectors the test never compared. A model's identity
+   is its id and version only; making it cover the files is the same gap as "a manifest can
+   reuse an id and version with different files" from the sprint 6 review, and is to be
+   closed together with it, with the schema change that needs.
 
 ### 12. What changed from v1.0 and why
 

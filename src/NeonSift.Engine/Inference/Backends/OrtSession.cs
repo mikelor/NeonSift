@@ -130,6 +130,10 @@ internal sealed class OrtSession(ModelManifest model, OrtEncoder image, OrtEncod
     /// <exception cref="InferenceException">It would not load.</exception>
     public void LoadImageEncoder() => Encoder(ref _image, image);
 
+    /// <summary>The same for the text encoder, which is otherwise loaded by the first search.</summary>
+    /// <exception cref="InferenceException">It would not load.</exception>
+    public void LoadTextEncoder() => Encoder(ref _text, text);
+
     private InferenceSession Encoder(ref InferenceSession? slot, OrtEncoder encoder)
     {
         lock (_gate)

@@ -77,8 +77,11 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
                 ? BackendAvailability.Available
                 : BackendAvailability.Unavailable("ONNX Runtime found no NPU through the QNN provider (no Hexagon NPU, or its driver is missing).");
         }
-        catch (Exception ex) when (OrtSession.IsRuntimeFailure(ex))
+        catch (Exception ex)
         {
+            // Everything, not only what ONNX Runtime is known to throw: the answer is kept
+            // for the life of the process, and whatever went wrong in a plug-in's native
+            // start-up, "no NPU" is the right reading of it. The engine goes on without.
             LogProbeFailed(ex);
             return BackendAvailability.Unavailable($"the QNN provider could not be started: {ex.Message}");
         }
@@ -98,29 +101,52 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
         }
 
         var files = model.FilesFor(Id) ?? throw new InvalidDataException($"The manifest of {model.Id} lists no files for the {Id} backend.");
-        var key = ContextCache.Key(model, files, RuntimeIdentity());
+        var key = ContextCache.Key(model, files, RuntimeIdentity() + '|' + Written(files, store));
+
+        // shortcut: everything else under npu-cache goes, on the understanding that one
+        // engine owns its data folder. Two engines with different models sharing one would
+        // delete each other's compiled models and compile at every start.
         _cache.Prune(key);
 
         var imagePath = store.PathOf(files.ImageEncoder[0]);
         var textPath = store.PathOf(files.TextEncoder[0]);
+        var withText = store.TextProblem(Id) is null;
         var session = new OrtSession(
             model,
             new OrtEncoder(Path.GetFileName(imagePath), () => LoadEncoder(key, "image", imagePath)),
             new OrtEncoder(Path.GetFileName(textPath), () => LoadEncoder(key, "text", textPath)));
-        return ProveAsync(session, cancellationToken);
+        return ProveAsync(session, withText, cancellationToken);
     }
 
     /// <summary>
-    /// Whether the NPU will take this model is only known once it has compiled an encoder,
-    /// so the image encoder (the one indexing needs) is loaded before the session is handed
-    /// out: a refusal then reaches the embedder while it can still choose another backend.
-    /// Compiling takes seconds and blocks, so it is kept off the caller's thread.
+    /// Whether the NPU will take this model is only known once it has compiled it, so both
+    /// encoders are loaded before the session is handed out: a refusal of either then
+    /// reaches the embedder while it can still choose another backend, and no search ever
+    /// waits on a compile. A library embedded here with a text encoder the NPU refused
+    /// could otherwise not be searched at all. The text encoder is left for the first
+    /// search only when its files are not installed, which the engine reports already.
+    /// <para>
+    /// Compiling takes seconds and blocks, so it is kept off the caller's thread. It cannot
+    /// be stopped half way: a cancel during it is seen when the encoder is done, and
+    /// disposing the session waits for it, which is the delay a shutdown during a first
+    /// compile shows.
+    /// </para>
     /// </summary>
-    private static async ValueTask<IEmbeddingSession> ProveAsync(OrtSession session, CancellationToken cancellationToken)
+    private static async ValueTask<IEmbeddingSession> ProveAsync(OrtSession session, bool withText, CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Run(session.LoadImageEncoder, cancellationToken).ConfigureAwait(false);
+            await Task.Run(
+                () =>
+                {
+                    session.LoadImageEncoder();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (withText)
+                    {
+                        session.LoadTextEncoder();
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
             return session;
         }
         catch
@@ -231,6 +257,14 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
             return file.Exists ? $"{file.Name}:{FileVersionInfo.GetVersionInfo(path).FileVersion}:{file.Length}" : $"{file.Name}:missing";
         }
     }
+
+    /// <summary>
+    /// When each model file was last written. The manifest gives sizes only, and a file
+    /// replaced by another of the same size must not go on being served from a compiled
+    /// model made of the old one.
+    /// </summary>
+    private static string Written(BackendFiles files, ModelStore store) => string.Join(',', files.ImageEncoder.Concat(files.TextEncoder)
+        .Select(file => File.GetLastWriteTimeUtc(store.PathOf(file)).Ticks));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "NPU: the {Encoder} encoder is ready after {Milliseconds:F0} ms (performance mode {Mode})")]
     private partial void LogLoaded(string encoder, double milliseconds, string mode);

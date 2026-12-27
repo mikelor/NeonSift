@@ -270,6 +270,25 @@ public sealed class QnnHtpBackendTests : IDisposable
     }
 
     [Fact]
+    public async Task Both_encoders_are_compiled_before_the_first_picture_so_no_search_waits_on_a_compile()
+    {
+        await using var embedder = Create().Embedder;
+
+        await embedder.EmbedImageAsync(Solid(220, 20, 20), new float[768], Token);
+
+        // No text has been asked for yet, and the text encoder is there all the same: had
+        // the NPU refused it, the embedder would have known while it could still say so.
+        var cache = Directory.GetDirectories(Path.Combine(_data.Path, "npu-cache")).Single();
+        Assert.Equal(["image", "text"], Directory.GetDirectories(cache).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        await embedder.EmbedTextAsync("a plain red background", Token);
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        Measured.Report($"first text after loading: {elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"The first text took {elapsed.TotalMilliseconds:F0} ms; compiling the text encoder takes about five seconds.");
+    }
+
+    [Fact]
     public async Task A_performance_mode_the_npu_does_not_know_is_refused_by_name_before_anything_is_compiled()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -298,8 +317,9 @@ public sealed class QnnHtpBackendTests : IDisposable
             await first.EmbedImageAsync(Solid(10, 200, 10), vector, Token);
         }
 
-        var binary = Directory.GetFiles(Path.Combine(_data.Path, "npu-cache"), "*.bin", SearchOption.AllDirectories).Single();
-        File.WriteAllBytes(binary, new byte[1024]);
+        string Binary() => Directory.GetFiles(Path.Combine(_data.Path, "npu-cache"), "*.bin", SearchOption.AllDirectories)
+            .Single(file => Path.GetFileName(Path.GetDirectoryName(file)) == "image");
+        File.WriteAllBytes(Binary(), new byte[1024]);
 
         var again = new float[768];
         await using (var second = Create().Embedder)
@@ -308,7 +328,7 @@ public sealed class QnnHtpBackendTests : IDisposable
         }
 
         Assert.True(TensorPrimitives.Dot<float>(vector, again) > 0.9999f);
-        Assert.True(new FileInfo(Directory.GetFiles(Path.Combine(_data.Path, "npu-cache"), "*.bin", SearchOption.AllDirectories).Single()).Length > 1024 * 1024);
+        Assert.True(new FileInfo(Binary()).Length > 1024 * 1024);
     }
 }
 
