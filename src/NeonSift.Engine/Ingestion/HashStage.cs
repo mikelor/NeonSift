@@ -25,7 +25,7 @@ internal sealed partial class HashStage(CatalogDatabase database, IFileHasher ha
             (asset.PipelineState == PipelineState.Discovered ||
              (asset.PipelineState == PipelineState.Failed && asset.ContentHash is null));
 
-        if (!awaitingHash || !run.Mounts.TryGetValue(asset!.VolumeId, out var mountPath))
+        if (!awaitingHash || !run.TryGetMount(asset!.VolumeId, out var mountPath))
         {
             // Already handled, gone, or on an offline volume (it stays pending for a later run).
             return null;
@@ -37,19 +37,27 @@ internal sealed partial class HashStage(CatalogDatabase database, IFileHasher ha
         {
             hash = await hasher.HashAsync(path, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            // Deleted or moved between the walk and now.
-            var marked = await database.WriteAsync(
-                (connection, transaction) => AssetStore.MarkMissing(connection, transaction, [(asset.AssetId, asset.RelativePath)]),
-                cancellationToken).ConfigureAwait(false);
-            run.Counters.AddMissing(marked);
-            return null;
-        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Locked, unreadable, or the drive went away. Record it and carry on with the
-            // next file; the next run tries this one again. No path in the stored reason.
+            if (run.IsVolumeGone(asset.VolumeId))
+            {
+                // Unplugged mid-run: the asset is neither missing nor damaged. It stays
+                // pending and is picked up when the volume comes back.
+                return null;
+            }
+
+            if (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Deleted or moved between the walk and now.
+                var marked = await database.WriteAsync(
+                    (connection, transaction) => AssetStore.MarkMissing(connection, transaction, [(asset.AssetId, asset.RelativePath)]),
+                    cancellationToken).ConfigureAwait(false);
+                run.Counters.AddMissing(marked);
+                return null;
+            }
+
+            // Locked or unreadable. Record it and carry on with the next file; the next run
+            // tries this one again. No path in the stored reason.
             var reason = string.Create(CultureInfo.InvariantCulture, $"{Name}: {ex.GetType().Name} (0x{ex.HResult:X8})");
             await database.WriteAsync(
                 (connection, transaction) => AssetStore.SetFailed(connection, transaction, asset.AssetId, reason),

@@ -109,7 +109,7 @@ internal sealed partial class IngestionService(
 
             var result = new IngestionRunResult(
                 counters.Discovered, counters.Unchanged, counters.Added, counters.Changed, counters.Restored, counters.Missing,
-                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Failed, offlineRoots, cancelled,
+                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Failed, offlineRoots, cancelled,
                 Stopwatch.GetElapsedTime(started));
 
             LastRun = result;
@@ -178,10 +178,16 @@ internal sealed partial class IngestionService(
         var mounts = await volumes.RefreshMountsAsync(cancellationToken).ConfigureAwait(false);
         var knownVolumes = database.Read(connection => VolumeStore.ListVolumes(connection)).ToDictionary(v => v.VolumeId);
         var roots = database.Read(connection => VolumeStore.ListRoots(connection));
-        var context = new PipelineRun(mounts, counters);
+        var context = new PipelineRun(mounts, counters, volumes.IsStillMounted);
         var offlineRoots = roots.Count(root => !mounts.ContainsKey(root.VolumeId));
 
-        var queues = _stages.Select(_ => Channel.CreateBounded<long>(QueueCapacity)).ToArray();
+        // The first queue has no bound, so the walk never waits for hashing: it finishes at the
+        // speed of directory listings and the status can say how much work there is. An asset
+        // id is eight bytes, and everything queued is also in the catalog. Later queues are
+        // bounded, so a slow stage holds back the ones before it.
+        var queues = _stages
+            .Select((_, i) => i == 0 ? Channel.CreateUnbounded<long>() : Channel.CreateBounded<long>(QueueCapacity))
+            .ToArray();
         var tasks = new List<Task>();
 
         // Feeds the first stage: what earlier runs left, then everything the walk finds.
@@ -215,8 +221,9 @@ internal sealed partial class IngestionService(
                 }
 
                 counters.ScanningVolume = knownVolumes.TryGetValue(root.VolumeId, out var volume) ? volume.Label : string.Empty;
-                await scanner.ScanRootAsync(root.VolumeId, mountPath, root.RelativePath, counters, EmitAsync, cancellationToken)
-                    .ConfigureAwait(false);
+                await scanner.ScanRootAsync(
+                    root.VolumeId, mountPath, root.RelativePath, counters, EmitAsync,
+                    () => !context.IsVolumeGone(root.VolumeId), cancellationToken).ConfigureAwait(false);
             }
 
             counters.ScanningVolume = null;
@@ -238,6 +245,7 @@ internal sealed partial class IngestionService(
                 {
                     foreach (var assetId in database.Read(stage.FindPending))
                     {
+                        counters.AddQueued();
                         await input.Writer.WriteAsync(assetId, cancellationToken).ConfigureAwait(false);
                     }
                 });
@@ -253,13 +261,15 @@ internal sealed partial class IngestionService(
                 await foreach (var assetId in input.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var next = await stage.ProcessAsync(assetId, context, cancellationToken).ConfigureAwait(false);
-                    if (isFirst)
-                    {
-                        counters.AddProcessed();
-                    }
+                    counters.AddProcessed();
 
-                    if (next is { } forward && output is not null)
+                    if (output is null)
                     {
+                        counters.AddFinished();
+                    }
+                    else if (next is { } forward)
+                    {
+                        counters.AddQueued();
                         await output.WriteAsync(forward, cancellationToken).ConfigureAwait(false);
                     }
                 }
@@ -310,11 +320,10 @@ internal sealed partial class IngestionService(
                 else
                 {
                     var seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
-                    var processed = counters.Processed;
                     hub.Publish(new Processing(
-                        counters.Hashed, 0, 0,
-                        Math.Max(0, counters.Queued - processed),
-                        seconds > 0 ? Math.Round(processed / seconds, 1) : 0,
+                        counters.Hashed, counters.Thumbnailed, 0,
+                        Math.Max(0, counters.Queued - counters.Processed),
+                        seconds > 0 ? Math.Round(counters.Finished / seconds, 1) : 0,
                         "none"));
                 }
             }

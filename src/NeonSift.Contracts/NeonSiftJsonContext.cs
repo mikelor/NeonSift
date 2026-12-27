@@ -13,5 +13,6 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(IReadOnlyList<RootInfo>))]
 [JsonSerializable(typeof(IReadOnlyList<VolumeInfo>))]
 [JsonSerializable(typeof(IngestionStatus))]
+[JsonSerializable(typeof(AssetPage))]
 [JsonSerializable(typeof(ApiError))]
 public sealed partial class NeonSiftJsonContext : JsonSerializerContext;

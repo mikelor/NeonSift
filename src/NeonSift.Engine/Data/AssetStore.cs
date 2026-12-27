@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using NeonSift.Engine.Ingestion;
+using NeonSift.Engine.Media;
 
 namespace NeonSift.Engine.Data;
 
@@ -33,6 +34,26 @@ internal enum HashOutcome
     /// <summary>The row changed while the file was being hashed; a later scan picks it up.</summary>
     Stale,
 }
+
+/// <summary>An asset as the browse API lists it.</summary>
+internal sealed record AssetListing(
+    long AssetId,
+    Guid VolumeId,
+    string RelativePath,
+    string MediaType,
+    byte[]? ContentHash,
+    PipelineState PipelineState,
+    string? FailureReason,
+    bool IsMissing,
+    string? CapturedAt,
+    int? CapturedAtOffsetMinutes,
+    string? CameraMake,
+    string? CameraModel,
+    string? LensModel,
+    int? Width,
+    int? Height,
+    double? Latitude,
+    double? Longitude);
 
 internal sealed record CatalogCounts(long Assets, long Missing, long Pending, long Failed, long Browsable, long Searchable);
 
@@ -251,6 +272,138 @@ internal static class AssetStore
             .With("@media", hashed.MediaType).With("@id", relinkTo.AssetId).ExecuteNonQuery();
 
         return HashOutcome.Relinked;
+    }
+
+    /// <summary>Assets waiting for a thumbnail, and failed ones that are worth another try.</summary>
+    /// <param name="decodable">Media types this machine can decode now; a codec may have been installed since the failure.</param>
+    public static List<long> ListAwaitingThumbnail(SqliteConnection connection, IReadOnlySet<string> decodable)
+    {
+        using var command = connection.Command(
+            """
+            SELECT AssetId, PipelineState, MediaType, FailureReason FROM Assets
+            WHERE IsMissing = 0 AND ContentHash IS NOT NULL
+              AND (PipelineState = 1 OR (PipelineState = 100 AND FailureReason LIKE 'thumbnail: %'))
+            ORDER BY AssetId;
+            """);
+        using var reader = command.ExecuteReader();
+
+        var ids = new List<long>();
+        while (reader.Read())
+        {
+            var retry = reader.GetInt64(1) == (long)PipelineState.Hashed ||
+                ThumbnailFailure.IsWorthRetrying(reader.GetNullableString(3), decodable.Contains(reader.GetString(2)));
+            if (retry)
+            {
+                ids.Add(reader.GetInt64(0));
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>Stores what one decode found and makes the asset browsable.</summary>
+    /// <returns>False when the asset changed while it was being decoded.</returns>
+    public static bool CompleteThumbnail(
+        SqliteConnection connection, SqliteTransaction transaction, long assetId, byte[] contentHash, DecodedImage image)
+    {
+        using var command = connection.Command(
+            """
+            UPDATE Assets
+            SET PipelineState = 2, FailureReason = NULL,
+                CapturedAt = @captured, CapturedAtOffsetMinutes = @offset,
+                CameraMake = @make, CameraModel = @model, LensModel = @lens,
+                Width = @width, Height = @height, Orientation = @orientation,
+                Latitude = @latitude, Longitude = @longitude
+            WHERE AssetId = @id AND ContentHash = @hash AND PipelineState IN (1, 100) AND IsMissing = 0;
+            """,
+            transaction);
+
+        var metadata = image.Metadata;
+        return command
+            .With("@captured", metadata.CapturedAt?.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture))
+            .With("@offset", metadata.OffsetMinutes)
+            .With("@make", metadata.CameraMake)
+            .With("@model", metadata.CameraModel)
+            .With("@lens", metadata.LensModel)
+            .With("@width", image.Width)
+            .With("@height", image.Height)
+            .With("@orientation", metadata.Orientation)
+            .With("@latitude", metadata.Latitude)
+            .With("@longitude", metadata.Longitude)
+            .With("@id", assetId)
+            .With("@hash", contentHash)
+            .ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>
+    /// Makes an asset browsable from another asset with the same content: a duplicate needs
+    /// neither a decode nor a second thumbnail.
+    /// </summary>
+    /// <returns>False when no other asset with this content has been through the stage.</returns>
+    public static bool CopyThumbnailed(SqliteConnection connection, SqliteTransaction transaction, long assetId, byte[] contentHash)
+    {
+        using var command = connection.Command(
+            """
+            UPDATE Assets
+            SET PipelineState = 2, FailureReason = NULL,
+                (CapturedAt, CapturedAtOffsetMinutes, CameraMake, CameraModel, LensModel, Width, Height, Orientation, Latitude, Longitude) =
+                (SELECT CapturedAt, CapturedAtOffsetMinutes, CameraMake, CameraModel, LensModel, Width, Height, Orientation, Latitude, Longitude
+                 FROM Assets WHERE ContentHash = @hash AND PipelineState IN (2, 3) AND AssetId <> @id ORDER BY AssetId LIMIT 1)
+            WHERE AssetId = @id AND ContentHash = @hash AND PipelineState IN (1, 100) AND IsMissing = 0
+              AND EXISTS (SELECT 1 FROM Assets WHERE ContentHash = @hash AND PipelineState IN (2, 3) AND AssetId <> @id);
+            """,
+            transaction);
+        return command.With("@id", assetId).With("@hash", contentHash).ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>
+    /// Sends assets back to the thumbnail stage because their cached file is gone.
+    /// </summary>
+    /// <returns>How many assets have this content; zero means the content is unknown.</returns>
+    public static int RequeueThumbnails(SqliteConnection connection, SqliteTransaction transaction, byte[] contentHash)
+    {
+        using var command = connection.Command(
+            "UPDATE Assets SET PipelineState = 1 WHERE ContentHash = @hash AND PipelineState IN (2, 3);", transaction);
+        return command.With("@hash", contentHash).ExecuteNonQuery();
+    }
+
+    /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
+    public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
+    {
+        using var command = connection.Command(
+            """
+            SELECT AssetId, VolumeId, RelativePath, MediaType, ContentHash, PipelineState, FailureReason, IsMissing,
+                   CapturedAt, CapturedAtOffsetMinutes, CameraMake, CameraModel, LensModel, Width, Height, Latitude, Longitude
+            FROM Assets
+            ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC
+            LIMIT @take OFFSET @skip;
+            """);
+        using var reader = command.With("@take", take).With("@skip", skip).ExecuteReader();
+
+        var assets = new List<AssetListing>();
+        while (reader.Read())
+        {
+            assets.Add(new AssetListing(
+                reader.GetInt64(0),
+                Guid.Parse(reader.GetString(1)),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetFieldValue<byte[]>(4),
+                (PipelineState)reader.GetInt64(5),
+                reader.GetNullableString(6),
+                reader.GetInt64(7) != 0,
+                reader.GetNullableString(8),
+                (int?)reader.GetNullableInt64(9),
+                reader.GetNullableString(10),
+                reader.GetNullableString(11),
+                reader.GetNullableString(12),
+                (int?)reader.GetNullableInt64(13),
+                (int?)reader.GetNullableInt64(14),
+                reader.IsDBNull(15) ? null : reader.GetDouble(15),
+                reader.IsDBNull(16) ? null : reader.GetDouble(16)));
+        }
+
+        return assets;
     }
 
     /// <summary>Records that a stage could not process the asset. The run carries on with the next one.</summary>

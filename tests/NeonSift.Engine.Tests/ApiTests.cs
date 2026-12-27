@@ -58,6 +58,179 @@ public sealed class ApiTests : IAsyncDisposable
         Assert.StartsWith(volume.MountPath!, _photos.Path, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Adds the scratch folder as a root and waits until the pipeline has been through it.</summary>
+    private async Task<INeonSiftClient> ScanPhotosAsync(int expectedBrowsable)
+    {
+        var client = _factory.CreateNeonSiftClient();
+        await client.AddRootAsync(_photos.Path, Token);
+        await WaitForAsync(client, idle => idle.Browsable == expectedBrowsable);
+        return client;
+    }
+
+    private static async Task WaitForAsync(INeonSiftClient client, Func<Idle, bool> done)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!(await client.GetIngestionStatusAsync(timeout.Token) is Idle idle && done(idle)))
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task Scanned_photos_are_listed_newest_first_with_thumbnails_a_browser_can_fetch_and_cache()
+    {
+        TestImages.WriteJpeg(_photos.Combine("older.jpg"), TestImages.StoreWithOrientation(TestImages.Quadrants(600, 800), 8), TestImages.Exif(
+            orientation: 8, model: "Snapper 3", dateTimeOriginal: "2025:01:02 03:04:05"));
+        TestImages.WriteJpeg(_photos.Combine(@"a\newer.jpg"), TestImages.Quadrants(640, 480), TestImages.Exif(
+            dateTimeOriginal: "2026:06:01 10:30:00", offsetTimeOriginal: "-07:00"));
+        File.Copy(_photos.Combine(@"a\newer.jpg"), _photos.Combine("copy of newer.jpg"));
+        _photos.WriteFile("broken.jpg", seed: 1);
+        var client = await ScanPhotosAsync(expectedBrowsable: 3);
+
+        var page = await client.GetAssetsAsync(cancellationToken: Token);
+
+        Assert.Equal((4L, 0, 4), (page.Total, page.Skip, page.Items.Count));
+        var broken = page.Items.Single(asset => asset.FileName == "broken.jpg");
+        Assert.Equal(((string?)null, (string?)null, true), (broken.ThumbnailKey, broken.PreviewKey, broken.FailureReason!.StartsWith("thumbnail: cannot decode", StringComparison.Ordinal)));
+
+        var photos = page.Items.Where(asset => asset.ThumbnailKey is not null).ToList();
+        Assert.Equal(["copy of newer.jpg", "newer.jpg", "older.jpg"], photos.Select(asset => asset.FileName).Order());
+        Assert.Equal("older.jpg", photos[^1].FileName);
+        Assert.All(photos, asset => Assert.True(asset is { IsVolumeOnline: true, IsMissing: false }));
+
+        var newer = photos.Single(asset => asset.FileName == "newer.jpg");
+        var copy = photos.Single(asset => asset.FileName == "copy of newer.jpg");
+        var older = photos[^1];
+        Assert.Equal(newer.ThumbnailKey, copy.ThumbnailKey);
+        Assert.Equal((new DateTime(2026, 6, 1, 10, 30, 0), DateTimeKind.Unspecified, -420), (newer.CapturedAt, newer.CapturedAt!.Value.Kind, newer.CapturedAtOffsetMinutes));
+        Assert.Equal((new DateTime(2025, 1, 2, 3, 4, 5), DateTimeKind.Unspecified, null), (older.CapturedAt, older.CapturedAt!.Value.Kind, older.CapturedAtOffsetMinutes));
+        Assert.Equal((600, 800, "Snapper 3"), (older.Width, older.Height, older.CameraModel));
+
+        // Paging.
+        var second = await client.GetAssetsAsync(skip: 1, take: 2, Token);
+        Assert.Equal(page.Items.Skip(1).Take(2).Select(asset => asset.AssetId), second.Items.Select(asset => asset.AssetId));
+
+        // No absolute path leaves the engine.
+        var json = await _factory.CreateClient().GetStringAsync("/api/v1/assets", Token);
+        Assert.DoesNotContain(Path.GetFileName(_photos.Path), json, StringComparison.OrdinalIgnoreCase);
+
+        var http = _factory.CreateClient();
+        using var response = await http.GetAsync($"/api/v1/thumbs/{older.ThumbnailKey}", Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal($"\"{older.ThumbnailKey}\"", response.Headers.ETag?.Tag);
+        Assert.True(response.Headers.CacheControl is { Private: true, MaxAge.TotalDays: >= 365 });
+        Assert.Contains("immutable", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
+
+        var thumbnail = _photos.Combine("fetched.bin");
+        await File.WriteAllBytesAsync(thumbnail, await response.Content.ReadAsByteArrayAsync(Token), Token);
+        var decoded = TestImages.Codec.Decode(thumbnail, "jpeg", int.MaxValue);
+        Assert.Equal((288, 384), (decoded.Width, decoded.Height));
+        TestImages.AssertUprightQuadrants(decoded.Pixels);
+
+        using var preview = await http.GetAsync($"/api/v1/thumbs/{older.PreviewKey}", Token);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+
+        // A browser that already has it is told so without the bytes.
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/thumbs/{older.ThumbnailKey}");
+        conditional.Headers.IfNoneMatch.Add(response.Headers.ETag!);
+        using var notModified = await http.SendAsync(conditional, Token);
+        Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+
+        // Many requests for one key at once.
+        var all = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => http.GetByteArrayAsync($"/api/v1/thumbs/{newer.ThumbnailKey}", Token)));
+        Assert.All(all, bytes => Assert.Equal(all[0], bytes));
+    }
+
+    [Theory]
+    [InlineData("nonsense")]
+    [InlineData("00000000000000000000000000000000_grid")]             // well formed, but no such content
+    [InlineData("0123456789ABCDEF0123456789ABCDEF_grid")]
+    [InlineData("0123456789abcdef0123456789abcdef_grid.jpg")]
+    [InlineData("..%2F..%2Fcatalog.db")]
+    [InlineData("..%5C..%5Ccatalog.db")]
+    [InlineData("%2e%2e%2f%2e%2e%2fcatalog.db")]
+    public async Task A_thumbnail_key_the_engine_did_not_hand_out_is_not_found(string key)
+    {
+        using var response = await _factory.CreateClient().GetAsync($"/api/v1/thumbs/{key}", Token);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_thumbnail_lost_from_the_cache_is_made_again_not_an_error()
+    {
+        TestImages.WriteJpeg(_photos.Combine("photo.jpg"), TestImages.Quadrants(640, 480));
+        var client = await ScanPhotosAsync(expectedBrowsable: 1);
+        var key = Assert.Single((await client.GetAssetsAsync(cancellationToken: Token)).Items).ThumbnailKey!;
+        var http = _factory.CreateClient();
+        var original = await http.GetByteArrayAsync($"/api/v1/thumbs/{key}", Token);
+
+        Directory.Delete(Path.Combine(_factory.DataDirectory, "thumbs"), recursive: true);
+        using var lost = await http.GetAsync($"/api/v1/thumbs/{key}", Token);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, lost.StatusCode);
+        Assert.NotNull(lost.Headers.RetryAfter);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        HttpResponseMessage again;
+        while ((again = await http.GetAsync($"/api/v1/thumbs/{key}", timeout.Token)).StatusCode != HttpStatusCode.OK)
+        {
+            again.Dispose();
+            await Task.Delay(50, timeout.Token);
+        }
+
+        using (again)
+        {
+            Assert.Equal(original, await again.Content.ReadAsByteArrayAsync(Token));
+        }
+    }
+
+    [Fact]
+    public async Task Photos_on_an_unplugged_volume_stay_listed_with_their_thumbnails_and_are_not_missing()
+    {
+        TestImages.WriteJpeg(_photos.Combine("photo.jpg"), TestImages.Quadrants(640, 480));
+        var client = await ScanPhotosAsync(expectedBrowsable: 1);
+
+        _factory.Probe.Online = false;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        AssetInfo asset;
+        while ((asset = Assert.Single((await client.GetAssetsAsync(cancellationToken: timeout.Token)).Items)).IsVolumeOnline)
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+
+        Assert.False(asset.IsMissing);
+        Assert.False(Assert.Single(await client.GetVolumesAsync(Token)).IsOnline);
+        Assert.False(Assert.Single(await client.GetRootsAsync(Token)).IsOnline);
+        using var thumbnail = await _factory.CreateClient().GetAsync($"/api/v1/thumbs/{asset.ThumbnailKey}", Token);
+        Assert.Equal(HttpStatusCode.OK, thumbnail.StatusCode);
+
+        // A scan while it is away changes nothing.
+        await client.StartScanAsync(Token);
+        await WaitForAsync(client, idle => idle is { Assets: 1, Browsable: 1 });
+        Assert.False(Assert.Single((await client.GetAssetsAsync(cancellationToken: Token)).Items).IsMissing);
+
+        _factory.Probe.Online = true;
+        while (!Assert.Single((await client.GetAssetsAsync(cancellationToken: timeout.Token)).Items).IsVolumeOnline)
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task The_system_description_lists_the_formats_this_machine_decodes()
+    {
+        var info = await _factory.CreateNeonSiftClient().GetSystemInfoAsync(Token);
+
+        Assert.Superset(new HashSet<string> { "jpeg", "png", "tiff" }, info.Decoders.ToHashSet());
+        Assert.Equal(info.Decoders.Order(StringComparer.Ordinal), info.Decoders);
+    }
+
     [Fact]
     public async Task Adding_the_same_folder_twice_returns_the_same_root()
     {

@@ -72,6 +72,13 @@ public sealed class NeonSiftHttpClient(HttpClient http) : INeonSiftClient
 
     public Task CancelScanAsync(CancellationToken cancellationToken = default) => PostAsync("api/v1/ingestion/cancel", cancellationToken);
 
+    public async Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets?skip={skip}&take={take}"),
+            NeonSiftJsonContext.Default.AssetPage,
+            cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned an empty page.");
+
     public async Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/ingestion/status", NeonSiftJsonContext.Default.IngestionStatus, cancellationToken)
             .ConfigureAwait(false)

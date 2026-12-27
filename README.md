@@ -8,8 +8,9 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** early development. The engine catalogs and hashes the folders you point it at, and
-> follows files that are moved or renamed. Thumbnails, browsing and search are not built yet.
+> **Status:** early development. The engine catalogs the folders you point it at, follows files
+> that are moved or renamed, reads their metadata and makes thumbnails, and keeps photos on
+> unplugged drives browsable. The photo grid and search are not built yet.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ## Prerequisites
@@ -36,7 +37,12 @@ There is no folder picker yet. Tell the engine which folder to watch through its
 Invoke-RestMethod http://localhost:5310/api/v1/roots -Method Post -ContentType application/json -Body (@{ path = 'D:\Photos' } | ConvertTo-Json)
 ```
 
-NeonSift only reads from watched folders. Its own data (a SQLite catalog) lives in
+Until the photo grid exists, the catalog can be read the same way: `GET /api/v1/assets` lists
+photos newest first, and each one's `thumbnailKey` opens in a browser at
+`http://localhost:5310/api/v1/thumbs/{key}`. HEIC, AVIF and camera RAW files need the matching
+Windows codec extensions; `GET /api/v1/system` lists the formats the engine can decode.
+
+NeonSift only reads from watched folders. Its own data (a SQLite catalog and a thumbnail cache) lives in
 `%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
 
 ## Run against an Android phone

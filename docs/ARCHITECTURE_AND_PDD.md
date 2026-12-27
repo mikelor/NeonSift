@@ -98,6 +98,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
+| Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded |
 
@@ -292,6 +293,8 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
 * **Relinking.** When a newly found file hashes to an entry on the same volume whose own file
   is gone, that entry takes over the new path and keeps its id, so nothing downstream is
   redone. A copy whose original still exists stays a second entry with the same hash.
+* The queue into the first stage is unbounded, so the walk finishes at the speed of directory
+  listings and the status can report how much is left; the queues between stages are bounded.
 * **Discover and Stat are one pass** over directory listings (`FileSystemEnumerable`); no file
   is opened before the hash stage. Junctions, symbolic links and system folders are not
   entered. Cloud placeholders (OneDrive Files On-Demand) are counted but never read, because
@@ -299,6 +302,23 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
 * **One bad file never stops a run.** A file that cannot be read is marked failed with the
   stage and error type (no path) and tried again on the next run. A walk that breaks off
   (drive unplugged) keeps what it found and marks nothing missing.
+* **Offline is not missing.** An unplugged drive and an emptied folder look the same to a
+  directory listing and to a failed read. So before a file is marked missing or failed, the
+  run checks that its volume is still the one mounted there; if not, the volume is left alone
+  for the rest of the run and its assets keep their pipeline state. `VolumeMonitor` polls the
+  mounted volumes (every 5 s, `Engine:VolumePollSeconds`) and starts a scan when a known
+  volume with watched folders returns, under any drive letter. Polling was chosen over
+  `WM_DEVICECHANGE` / `CM_Register_Notification` because the engine has no window and those
+  report devices, not volumes: a card reader keeps its device and drive letter when the card
+  is pulled, and a network share raises neither.
+* **Metadata + Thumbnail** (`ThumbnailStage`) decodes each original once, at preview size,
+  and from that one decode stores the metadata, the preview and the grid thumbnail, then
+  marks the asset thumbnailed. Content that already has thumbnails (a duplicate, a moved
+  file) is not decoded. It runs on half the cores (at most 8). A file that cannot be decoded
+  is failed with `thumbnail: codec not installed`, `thumbnail: cannot decode` or
+  `thumbnail: unreadable`; it is tried again when the file changes, when it was unreadable,
+  or when a codec for its format has appeared since. The embedding stage (sprint 6) will read
+  the cached preview, so the original is still read only once.
 * Stages after discovery implement `IPipelineStage` and run in registration order; each gets a
   bounded queue and its own workers, and each run first picks up what earlier runs left.
 * Throttling: pause embedding on battery saver or thermal throttling; reduce to a trickle
@@ -441,18 +461,42 @@ is locked in.
 
 #### 8.4 Media pipeline
 
-* **Metadata.** A managed EXIF/TIFF reader for the fields in the schema. Small and AOT-safe;
-  avoids a reflection-heavy dependency.
-* **Thumbnails.** Windows Imaging Component for decode and scale. Note that WIC decoding is
-  mostly CPU work; HEIF/AVIF and camera RAW depend on OS codec extensions that may not be
-  installed. RAW files use their embedded JPEG preview, which is fast and codec-independent.
+* **Decode.** Windows Imaging Component, through `IImageCodec` (`Media/Wic/WicImageCodec`).
+  The engine opens the file itself, shared for read, write and delete, and hands WIC the
+  handle, so reading a photo never blocks another program from changing it. Everything is
+  converted to 24-bit BGR and scaled with the Fant filter; EXIF orientation is then applied,
+  so every thumbnail is upright. Colour profiles are not applied yet.
+* **Codecs.** JPEG, PNG, TIFF and WebP are always there. HEIF/AVIF and camera RAW depend on
+  Windows codec extensions; the engine asks WIC which decoders are installed at start-up and
+  reports them in `GET /api/v1/system` (`decoders`). A file whose codec is missing is failed
+  with that reason and picked up when the codec appears. HEIF and AVIF carry rotation in the
+  container and the decoder applies it, so their EXIF orientation is ignored. RAW files use
+  their embedded preview when it is large enough, otherwise a full decode.
+  *Checked on real files (sprint 4):* 431 Panasonic RW2 files, including seven shot in
+  portrait, come out upright and match their JPEG siblings; one Samsung HEIC decodes with
+  its capture time, offset and camera. *Still unchecked:* a HEIC shot in portrait (so the
+  "ignore EXIF orientation" rule), AVIF, and raw formats other than RW2.
+* **Metadata.** Read through WIC's metadata query reader in the same decode, not a separate
+  managed EXIF parser as first planned: one parser fewer to harden against hostile files,
+  and it reads HEIF and RAW containers for free. Capture time is stored as the camera's
+  wall-clock time, plus its offset from UTC when the file records one (`OffsetTimeOriginal`);
+  the zone is never guessed. Wall-clock rather than UTC because of what real files showed: a
+  Panasonic FZ1000 II writes the offset into its JPEGs but not its RW2 files, so converting
+  only the files that have one put each RAW+JPEG pair eight hours apart.
+* **Sizes.** `grid` (384 px long edge) and `preview` (1600 px), both JPEG at WIC's default
+  quality. Images are never enlarged.
 * **AOT interop.** WIC is COM; the engine calls it through CsWin32 with marshalling disabled,
-  wrapped in a small safe API. Spike #21 (`spikes/WicAot`) confirmed this under Native AOT with
-  zero warnings: a 24 MP JPEG becomes a 512 px thumbnail in about 60 ms on one thread.
-* **Cache.** `{cache}/thumbs/{hash[0..2]}/{hash}_{size}.jpg`. Keyed by content hash, so
-  duplicates and moved files share thumbnails and the path never needs storing.
-* The image handed to the encoder is produced from the same decode as the thumbnail, so each
-  original is read once.
+  wrapped in a small safe API. Publishes under Native AOT with no warnings.
+* **Cache.** `{data}/thumbs/{hash[0..2]}/{hash}_{size}.jpg`. Keyed by content hash, so
+  duplicates and moved files share thumbnails and the path never needs storing. Written to a
+  temporary name and renamed; an existing file is never replaced.
+* **Serving.** `GET /api/v1/thumbs/{key}` where the key is `{32 hex digits}_{size}` exactly as
+  the asset list hands it out; anything else is 404, and no other client input reaches the
+  path. Responses are `immutable` with a one-year max-age and an `ETag`. If the catalog knows
+  the content but the file is gone, the thumbnail is queued again and the answer is 503 with
+  `Retry-After`.
+* A possible speed-up, not done: WIC's JPEG decoder can decode at 1/2, 1/4 or 1/8 scale
+  (`IWICBitmapSourceTransform`), which would cut most of the 49 ms decode.
 
 #### 8.5 Persistence
 
@@ -490,7 +534,8 @@ CREATE TABLE Assets (
     MediaType       TEXT NOT NULL,       -- jpeg, heif, raw:rw2, ...
     PipelineState   INTEGER NOT NULL,    -- 0 discovered, 1 hashed, 2 thumbnailed, 3 embedded, 100 failed
     FailureReason   TEXT,
-    CapturedAtUtc   TEXT,
+    CapturedAt      TEXT,                -- camera wall-clock time
+    CapturedAtOffsetMinutes INTEGER,     -- offset from UTC; NULL: the file records no time zone
     CameraMake      TEXT,
     CameraModel     TEXT,
     LensModel       TEXT,
@@ -503,7 +548,7 @@ CREATE TABLE Assets (
     FirstSeenUtc    TEXT NOT NULL,
     UNIQUE (VolumeId, RelativePath)
 );
-CREATE INDEX IX_Assets_CapturedAt ON Assets (CapturedAtUtc DESC);
+CREATE INDEX IX_Assets_CapturedAt ON Assets (CapturedAt DESC);
 CREATE INDEX IX_Assets_Hash       ON Assets (ContentHash);
 CREATE INDEX IX_Assets_Pipeline   ON Assets (PipelineState) WHERE PipelineState < 3 OR PipelineState = 100;
 
@@ -545,6 +590,11 @@ As built in sprint 3 (`Data/Migrations/001_initial.sql` holds `Volumes`, `Roots`
 * `Microsoft.Data.Sqlite` 11.0.1 publishes under Native AOT for `win-arm64` with no trim or
   AOT warnings; `e_sqlite3.dll` (1.7 MB) ships beside the executable.
 * Removing a root deletes the catalog rows only that root covered. Files are never touched.
+
+Sprint 4 added `002_capture_time_offset.sql`: `CapturedAtUtc` became `CapturedAt` plus
+`CapturedAtOffsetMinutes` (see 8.4). `Width` and `Height` are the size as displayed, after
+rotation. `Volumes.LastSeenUtc` is written when a volume's details change or every ten
+minutes while it stays mounted, not on every poll.
 
 #### 8.6 Contracts
 
@@ -697,4 +747,6 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Hardware specs | Detailed X2 Elite spec sheet | Capability tiers | Spec numbers were not design inputs and included details we could not verify. |
 | Embedding size | 512-d assumed | 768-d (SigLIP2 base) | Spike #26 chose the model; memory tables updated. |
 | Volume matching | GUID path first, then serial + label + size | GUID path and serial together, then serial + label + size | A GUID path belongs to the reader slot, so two cards in one reader share it (sprint 3). |
+| Metadata reader | Managed EXIF/TIFF parser | WIC metadata query reader | Same decode, covers HEIF and RAW containers, and no second parser to harden (sprint 4). |
+| Capture time | `CapturedAtUtc` | `CapturedAt` (camera wall-clock) + offset minutes | Many files record no time zone, and one camera can record it in JPEGs but not in raw files; wall-clock time sorts them together (sprint 4). |
 | Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

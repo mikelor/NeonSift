@@ -1,11 +1,45 @@
+using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 
 namespace NeonSift.Engine.Ingestion;
 
 /// <summary>What a stage needs to know about the run it is part of.</summary>
-/// <param name="Mounts">Where each online volume is mounted. A volume not listed is offline.</param>
-/// <param name="Counters">Totals for the run.</param>
-internal sealed record PipelineRun(IReadOnlyDictionary<Guid, string> Mounts, IngestionCounters Counters);
+internal sealed class PipelineRun(
+    IReadOnlyDictionary<Guid, string> mounts, IngestionCounters counters, Func<Guid, string, bool> isStillMounted)
+{
+    private readonly ConcurrentDictionary<Guid, bool> _gone = new();
+
+    /// <summary>Totals for the run.</summary>
+    public IngestionCounters Counters { get; } = counters;
+
+    /// <summary>Where a volume was mounted when the run started; false when it is offline.</summary>
+    public bool TryGetMount(Guid volumeId, out string mountPath)
+    {
+        mountPath = string.Empty;
+        return !_gone.ContainsKey(volumeId) && mounts.TryGetValue(volumeId, out mountPath!);
+    }
+
+    /// <summary>
+    /// Call when reading a file failed, before blaming the file: if the volume itself has
+    /// gone (unplugged mid-run), the file is neither missing nor damaged. Once a volume is
+    /// found gone, the rest of the run leaves it alone.
+    /// </summary>
+    public bool IsVolumeGone(Guid volumeId)
+    {
+        if (_gone.ContainsKey(volumeId))
+        {
+            return true;
+        }
+
+        if (mounts.TryGetValue(volumeId, out var mountPath) && isStillMounted(volumeId, mountPath))
+        {
+            return false;
+        }
+
+        _gone[volumeId] = true;
+        return true;
+    }
+}
 
 /// <summary>
 /// One step of the ingestion pipeline after discovery. The host gives each stage a bounded

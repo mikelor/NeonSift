@@ -25,6 +25,8 @@
             <dd>@_info.Runtime @(_info.IsNativeAot ? "(Native AOT)" : "(JIT)")</dd>
             <dt>Inference backend</dt>
             <dd>@_info.Backend</dd>
+            <dt>Image formats</dt>
+            <dd>@FormatDecoders(_info.Decoders)</dd>
             <dt>Started</dt>
             <dd>@_info.StartedAtUtc.ToLocalTime().ToString("g")</dd>
         </dl>
@@ -34,6 +36,19 @@
 @code {
     private SystemInfo? _info;
     private string? _error;
+
+    // Camera RAW formats come one per manufacturer; a count says enough.
+    private static string FormatDecoders(IReadOnlyList<string> decoders)
+    {
+        var plain = decoders.Where(d => !d.StartsWith("raw:", StringComparison.Ordinal)).ToList();
+        var raw = decoders.Count - plain.Count;
+        if (raw > 0)
+        {
+            plain.Add($"RAW ({raw})");
+        }
+
+        return plain.Count > 0 ? string.Join(", ", plain) : "none";
+    }
 
     protected override async Task OnInitializedAsync()
     {
