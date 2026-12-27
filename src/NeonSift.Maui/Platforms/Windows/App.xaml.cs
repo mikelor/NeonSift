@@ -17,6 +17,11 @@ public partial class App : MauiWinUIApplication
             Environment.Exit(0);
         }
 
+        // WebView2 would keep its profile in a folder beside NeonSift.exe, which fails where
+        // the app's folder cannot be written to and leaves browsing data among the program
+        // files. It goes with the rest of NeonSift's data. Set before any web view exists.
+        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(AppPaths.DataDirectory, "webview"));
+
         InitializeComponent();
     }
 
@@ -32,6 +37,7 @@ public partial class App : MauiWinUIApplication
 
         if (Application.Windows.FirstOrDefault()?.Handler?.PlatformView is Microsoft.UI.Xaml.Window window)
         {
+            SingleInstance.OwnWindow = WinRT.Interop.WindowNative.GetWindowHandle(window);
             window.AppWindow.Closing += OnClosing;
         }
     }

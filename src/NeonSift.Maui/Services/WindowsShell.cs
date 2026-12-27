@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using NeonSift.EngineHost;
 using NeonSift.UI.Services;
 using Windows.Storage.Pickers;
 
@@ -28,11 +29,12 @@ internal sealed partial class WindowsShell(ILogger<WindowsShell> logger) : IHost
     public Task<string?> RevealAsync(string path, CancellationToken cancellationToken = default)
     {
         // A full local or share path and nothing else: this becomes part of a command line.
-        if (!Path.IsPathFullyQualified(path) || path.Contains('"', StringComparison.Ordinal))
+        if (RevealPaths.Normalize(path) is not { } full)
         {
             return Task.FromResult<string?>("That is not a path Explorer can be shown.");
         }
 
+        path = full;
         if (!File.Exists(path))
         {
             return Task.FromResult<string?>("The file is not there any more. It may have been moved or renamed since the last scan.");

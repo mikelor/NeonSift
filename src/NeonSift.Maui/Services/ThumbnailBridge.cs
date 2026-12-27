@@ -61,6 +61,9 @@ internal sealed partial class ThumbnailBridge(EngineHttp engine, ILogger<Thumbna
             return environment.CreateWebResourceResponse(null, 404, "Not Found", "");
         }
 
+        // The web view gives no sign when the page stops wanting a picture, so there is no
+        // token to pass. The wait is bounded all the same: the engine's handler gives a
+        // starting engine 30 s and then fails the call, which is answered 503 below.
         HttpResponseMessage response;
         try
         {

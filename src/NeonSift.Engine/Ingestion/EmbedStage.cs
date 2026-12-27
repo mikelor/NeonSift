@@ -90,6 +90,17 @@ internal sealed partial class EmbedStage(
 
         try
         {
+            // Looked at again now that the content is this worker's: the other copy's worker
+            // may have stored the vector and let go between the look above and the claim,
+            // and embedding it a second time would be wasted work.
+            if (database.Read(connection => EmbeddingStore.Has(connection, hash, modelId)))
+            {
+                var shared = await database.WriteAsync(
+                    (connection, transaction) => EmbeddingStore.MarkEmbedded(connection, transaction, hash), cancellationToken).ConfigureAwait(false);
+                run.Counters.AddEmbedded(shared);
+                return asset.AssetId;
+            }
+
             var started = Stopwatch.GetTimestamp();
             DecodedImage preview;
             try

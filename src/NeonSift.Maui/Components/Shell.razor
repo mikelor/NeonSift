@@ -3,12 +3,14 @@
 @inject IHostShell HostShell
 
 @* The app's root. Nothing of the library is shown until the engine has answered once;
-   after that the screens stay, and a restart is a strip across the top until it is back. *@
-@if (_everRan)
+   after that the screens stay, and a restart is a strip across the top until it is back.
+   An engine that has been given up on is the whole window, with the way to try again,
+   whether or not it ever ran (EngineViews, which is tested). *@
+@if (View is EngineView.Screens or EngineView.ScreensWhileRestarting)
 {
-    @if (_state is not EngineState.Running)
+    @if (View is EngineView.ScreensWhileRestarting)
     {
-        <div class="ns-gate-strip" role="status">@Strip</div>
+        <div class="ns-gate-strip" role="status">The engine stopped and is being started again. Your catalog is safe; this takes a moment.</div>
     }
 
     <CascadingValue Value="_host" IsFixed="true">
@@ -29,7 +31,7 @@ else
         @switch (_state)
         {
             case EngineState.Failed failed:
-                <h1>NeonSift could not start</h1>
+                <h1>@(_everRan ? "NeonSift's engine has stopped" : "NeonSift could not start")</h1>
                 <p>@failed.Reason</p>
                 <p><button type="button" class="ns-button ns-button-primary" @onclick="Engine.Retry">Try again</button></p>
                 <p class="ns-gate-detail">The engine's log is in @Engine.LogPath</p>
@@ -56,11 +58,7 @@ else
     private bool _everRan;
     private int _generation;
 
-    private string Strip => _state switch
-    {
-        EngineState.Failed failed => $"The engine has stopped: {failed.Reason}",
-        _ => "The engine stopped and is being started again. Your catalog is safe; this takes a moment.",
-    };
+    private EngineView View => EngineViews.For(_state, _everRan);
 
     protected override void OnInitialized()
     {

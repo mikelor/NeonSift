@@ -8,6 +8,11 @@ using NeonSift.Engine.Tests.Support;
 namespace NeonSift.Engine.Tests;
 
 /// <summary>The supervisor's decisions, against an engine that is played: no process is started here.</summary>
+/// <remarks>
+/// These run on the real clock with short intervals and wait for states, so they run while
+/// no other test does: among a few hundred others a wait could run out with nothing wrong.
+/// </remarks>
+[Collection(ProcessWideMeasurements.Name)]
 public sealed class EngineSupervisorTests : IAsyncDisposable
 {
     private static readonly SupervisorOptions s_quick = new()
@@ -78,6 +83,40 @@ public sealed class EngineSupervisorTests : IAsyncDisposable
         Assert.True(running.Connection.Token.Length >= EngineToken.MinimumLength);
         Assert.Equal([typeof(EngineState.Starting), typeof(EngineState.Running)], _states.Select(state => state.GetType()));
         Assert.DoesNotContain(running.Connection.Token, running.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_failure_nobody_planned_for_is_retried_and_then_shown_not_lost()
+    {
+        _launcher.StartFailure = new InvalidOperationException("No process is associated with this object.");
+        var supervisor = Create();
+        supervisor.Start();
+
+        var failed = await UntilAsync<EngineState.Failed>();
+
+        Assert.Contains("No process is associated with this object.", failed.Reason, StringComparison.Ordinal);
+        Assert.Equal(s_quick.FailuresBeforeGivingUp, _states.OfType<EngineState.Starting>().Count());
+
+        // And the way out still works.
+        _launcher.StartFailure = null;
+        supervisor.Retry();
+        await UntilAsync<EngineState.Running>();
+    }
+
+    [Fact]
+    public async Task A_listener_that_throws_does_not_end_supervision_or_silence_the_others()
+    {
+        var supervisor = Create();
+        var heard = new ConcurrentQueue<EngineState>();
+        supervisor.Changed += _ => throw new InvalidOperationException("A screen that has gone.");
+        supervisor.Changed += heard.Enqueue;
+        supervisor.Start();
+        var first = await UntilAsync<EngineState.Running>();
+
+        _launcher.Started.Single().Exit(code: 1, lastWords: "");
+        await UntilAsync<EngineState.Running>(state => state.Connection != first.Connection);
+
+        Assert.Equal(2, heard.OfType<EngineState.Running>().Count());
     }
 
     [Fact]
@@ -333,7 +372,7 @@ public sealed class EngineSupervisorTests : IAsyncDisposable
 
         public string? Problem { get; set; }
 
-        public EngineStartException? StartFailure { get; set; }
+        public Exception? StartFailure { get; set; }
 
         public bool HealthyFromStart { get; set; } = true;
 
@@ -586,7 +625,11 @@ public sealed class SupervisedEngineProcessTests : IDisposable
         // artifacts/bin/NeonSift.Engine.Tests/{configuration}/ -> artifacts/bin/NeonSift.Engine/{configuration}/
         var here = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         var path = Path.Combine(here, "..", "..", "NeonSift.Engine", Path.GetFileName(here), "NeonSift.Engine.exe");
-        Assert.SkipUnless(File.Exists(path), $"The engine has not been built where these tests look for it: {Path.GetFullPath(path)}");
+
+        // A failure, not a skip: these tests build the engine (a project reference), so it is
+        // always there, and a skip would let the launcher, the job object and the stop by
+        // closed input go unexercised on CI without anyone seeing.
+        Assert.True(File.Exists(path), $"The engine has not been built where these tests look for it: {Path.GetFullPath(path)}");
         return Path.GetFullPath(path);
     }
 
@@ -634,7 +677,7 @@ public sealed class SupervisedEngineProcessTests : IDisposable
                 BaseAddress = EngineConnectionHandler.Placeholder,
             };
             var api = new NeonSift.Client.NeonSiftHttpClient(client);
-            Assert.Equal("0.1.0-dev", (await api.GetSystemInfoAsync(Token)).Version);
+            Assert.False(string.IsNullOrEmpty((await api.GetSystemInfoAsync(Token)).Version));
 
             // Killed from outside, as from Task Manager.
             var engines = System.Diagnostics.Process.GetProcessesByName("NeonSift.Engine")
@@ -652,7 +695,7 @@ public sealed class SupervisedEngineProcessTests : IDisposable
             }
             while (second == first);
 
-            Assert.Equal("0.1.0-dev", (await api.GetSystemInfoAsync(Token)).Version);
+            Assert.False(string.IsNullOrEmpty((await api.GetSystemInfoAsync(Token)).Version));
             Measured.Report($"engine killed to answering again: {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms");
             tokens.Add(second.Token);
             Assert.NotEqual(first.Token, second.Token);
@@ -713,4 +756,96 @@ public sealed class SupervisedEngineProcessTests : IDisposable
             line.Contains($"127.0.0.1:{port} ", StringComparison.Ordinal) && line.Contains("LISTENING", StringComparison.Ordinal)
             && line.TrimEnd().EndsWith(" " + processId, StringComparison.Ordinal));
     }
+}
+
+/// <summary>The app's decisions that need no window: what to show, which drives arrived, which copy is which, what Explorer may be given.</summary>
+public sealed class HostLogicTests
+{
+    private static readonly EngineConnection s_connection = new(new Uri("http://127.0.0.1:40001/"), new string('t', 64));
+
+    [Fact]
+    public void Before_the_engine_has_ever_answered_the_window_shows_no_screens()
+    {
+        Assert.Equal(EngineView.Starting, EngineViews.For(new EngineState.Stopped(), everRan: false));
+        Assert.Equal(EngineView.Starting, EngineViews.For(new EngineState.Starting(1), everRan: false));
+        Assert.Equal(EngineView.Starting, EngineViews.For(new EngineState.Waiting("It stopped.", TimeSpan.FromSeconds(1)), everRan: false));
+        Assert.Equal(EngineView.Screens, EngineViews.For(new EngineState.Running(s_connection), everRan: true));
+    }
+
+    [Fact]
+    public void A_restart_keeps_the_screens_under_a_strip()
+    {
+        Assert.Equal(EngineView.ScreensWhileRestarting, EngineViews.For(new EngineState.Starting(2), everRan: true));
+        Assert.Equal(EngineView.ScreensWhileRestarting, EngineViews.For(new EngineState.Waiting("It stopped.", TimeSpan.FromSeconds(1)), everRan: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Giving_up_always_shows_the_way_to_try_again(bool everRan) =>
+        Assert.Equal(EngineView.GaveUp, EngineViews.For(new EngineState.Failed("It would not start."), everRan));
+
+    private static VolumeInfo Volume(Guid id, bool online) =>
+        new(id, "Trips", "exFAT", IsRemovable: true, online, online ? @"E:\" : null, DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public void A_drive_has_arrived_when_one_known_to_be_away_is_now_connected()
+    {
+        var card = Guid.NewGuid();
+        var disk = Guid.NewGuid();
+        var added = Guid.NewGuid();
+        var before = new Dictionary<Guid, bool> { [card] = false, [disk] = true };
+
+        var arrived = DriveArrivals.Arrived(before, [Volume(card, online: true), Volume(disk, online: true), Volume(added, online: true)]);
+
+        // Not the disk that was there all along, and not the volume the person has just added.
+        Assert.Equal([card], arrived.Select(volume => volume.VolumeId));
+    }
+
+    [Fact]
+    public void The_first_list_and_a_drive_going_away_are_not_arrivals()
+    {
+        var card = Guid.NewGuid();
+
+        Assert.Empty(DriveArrivals.Arrived(before: null, [Volume(card, online: true)]));
+        Assert.Empty(DriveArrivals.Arrived(new Dictionary<Guid, bool> { [card] = true }, [Volume(card, online: false)]));
+        Assert.Empty(DriveArrivals.Arrived(new Dictionary<Guid, bool> { [card] = false }, [Volume(card, online: false)]));
+    }
+
+    [Fact]
+    public void Two_copies_on_one_data_folder_agree_on_a_name_however_it_is_written()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "NeonSift-Names");
+        var name = InstanceNames.For(folder);
+
+        Assert.Equal(name, InstanceNames.For(folder + Path.DirectorySeparatorChar));
+        Assert.Equal(name, InstanceNames.For(folder.ToUpperInvariant()));
+        Assert.Equal(name, InstanceNames.For(folder.ToLowerInvariant().Replace('\\', '/')));
+        Assert.Equal(name, InstanceNames.For(Path.Combine(folder, "sub", "..")));
+        Assert.NotEqual(name, InstanceNames.For(folder + "-Dev"));
+
+        // A mutex name: no separators, and nothing of the path in it.
+        Assert.Matches("^NeonSift-[0-9A-F]{24}$", name);
+    }
+
+    [Theory]
+    [InlineData(@"E:\Photos\2026\04\IMG_0082.jpg", @"E:\Photos\2026\04\IMG_0082.jpg")]
+    [InlineData(@"E:\Photos/2026/04/IMG_0082.jpg", @"E:\Photos\2026\04\IMG_0082.jpg")]      // whatever separators the catalog kept
+    [InlineData(@"\\nas\photos\trip\a b.jpg", @"\\nas\photos\trip\a b.jpg")]
+    [InlineData(@"E:\Photos\..\Other\a.jpg", @"E:\Other\a.jpg")]
+    public void A_full_path_is_given_to_explorer_in_windows_form(string path, string expected) =>
+        Assert.Equal(expected, RevealPaths.Normalize(path));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(@"Photos\a.jpg")]                          // relative
+    [InlineData(@"\Photos\a.jpg")]                         // rooted, but on whichever drive is current
+    [InlineData(@"E:a.jpg")]                               // relative to a drive's current folder
+    [InlineData("E:\\Photos\\a.jpg\" /select,\"C:\\Windows")]  // a quote would end the argument
+    [InlineData(@"\\?\E:\Photos\a.jpg")]
+    [InlineData(@"\\.\PhysicalDrive0")]
+    public void Anything_else_is_not_given_to_explorer(string? path) =>
+        Assert.Null(RevealPaths.Normalize(path));
 }

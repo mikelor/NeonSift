@@ -300,7 +300,13 @@ As built in sprint 9 (`NeonSift.EngineHost`, used by the app):
   in 10 s. As a backstop the engine is in a Windows job object that ends it if the app dies
   without saying anything, so an engine is never left behind holding the catalog.
 * **One at a time.** A second launch on the same data folder brings the first window
-  forward and exits (a named mutex per data folder).
+  forward and exits (a named mutex per data folder; the window is found by its class and
+  title, so an Explorer window open on a folder called NeonSift is not mistaken for it).
+* **Faults in the supervision itself** (anything that is not one of the failures above)
+  count as a failed start: logged, retried, and shown with *Try again* if they keep
+  happening. A listener that throws on a state change is logged and the rest still hear.
+* **WebView2's profile** is kept in `webview` under the data folder, not beside
+  `NeonSift.exe`, so the app's folder can be somewhere it cannot write.
 
 ### 7. Solution layout
 
@@ -1031,7 +1037,8 @@ As built in sprint 9 (the Windows app):
   to run. While the engine starts the window says so; if it cannot be started the window
   says why, with *Try again*. If the engine stops later, a strip across the top says it is
   being started again and the screen reloads when it is back (a search in progress is not
-  kept).
+  kept). If it cannot be brought back, the window is the reason, *Try again* and where the
+  log is, the same as at a failed start.
 * **Choose a folder…** on Folders opens the Windows folder picker in place of the text box.
 * **Show in Explorer** in the viewer opens the photo's folder with the file selected. Not
   offered when the file is missing or its volume is not connected.

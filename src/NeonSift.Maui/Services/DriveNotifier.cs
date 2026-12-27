@@ -3,6 +3,7 @@ using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using NeonSift.Client;
 using NeonSift.Contracts;
+using NeonSift.EngineHost;
 
 namespace NeonSift.Maui.Services;
 
@@ -19,6 +20,7 @@ internal sealed partial class DriveNotifier(INeonSiftClient client, TimeProvider
     private readonly CancellationTokenSource _stopping = new();
     private Dictionary<Guid, bool>? _online;
     private bool _registered;
+    private bool _saidLookFailed;
 
     public void Start() => _ = Task.Run(() => WatchAsync(_stopping.Token));
 
@@ -37,6 +39,16 @@ internal sealed partial class DriveNotifier(INeonSiftClient client, TimeProvider
                 {
                     // The engine is starting or restarting; the next look tries again.
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Anything else (an answer that could not be read, say) is one look
+                    // lost, not the end of looking: said once in the log, and tried again.
+                    if (!_saidLookFailed)
+                    {
+                        _saidLookFailed = true;
+                        LogLookFailed(ex);
+                    }
+                }
             }
             while (await timer.WaitForNextTickAsync(stopping).ConfigureAwait(false));
         }
@@ -46,13 +58,9 @@ internal sealed partial class DriveNotifier(INeonSiftClient client, TimeProvider
         }
     }
 
-    /// <summary>The volumes that have just come online, given the latest list. The first list only sets the baseline.</summary>
-    internal static List<VolumeInfo> Arrived(Dictionary<Guid, bool>? before, IReadOnlyList<VolumeInfo> now) =>
-        before is null ? [] : [.. now.Where(volume => volume.IsOnline && before.TryGetValue(volume.VolumeId, out var was) && !was)];
-
     private void Compare(IReadOnlyList<VolumeInfo> volumes)
     {
-        var arrived = Arrived(_online, volumes);
+        var arrived = DriveArrivals.Arrived(_online, volumes);
         _online = volumes.ToDictionary(volume => volume.VolumeId, volume => volume.IsOnline);
 
         if (arrived.Count > 0 && !SingleInstance.IsInFront())
@@ -88,13 +96,17 @@ internal sealed partial class DriveNotifier(INeonSiftClient client, TimeProvider
 
     public void Dispose()
     {
+        // Cancelled and left for the collector: the watch may still be on this token for a
+        // moment, and disposing it under the watch would throw there.
         _stopping.Cancel();
-        _stopping.Dispose();
         if (_registered)
         {
             AppNotificationManager.Default.Unregister();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Looking for newly connected drives failed; it will be tried again, and this is said once")]
+    private partial void LogLookFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A notification about a connected drive could not be shown")]
     private partial void LogNotNotified(Exception exception);

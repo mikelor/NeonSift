@@ -85,7 +85,7 @@ public sealed partial class EngineSupervisor(
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _loop ??= Task.Run(() => RunAsync(_closing.Token));
+            _loop ??= Task.Run(() => RunGuardedAsync(_closing.Token));
         }
     }
 
@@ -101,7 +101,7 @@ public sealed partial class EngineSupervisor(
             }
 
             _running = NewWait();
-            _loop = Task.Run(() => RunAsync(_closing.Token));
+            _loop = Task.Run(() => RunGuardedAsync(_closing.Token));
         }
     }
 
@@ -126,6 +126,24 @@ public sealed partial class EngineSupervisor(
         catch (TimeoutException)
         {
             throw new EngineUnavailableException("The engine is still starting.");
+        }
+    }
+
+    /// <summary>
+    /// The loop, with a floor under it: whatever goes wrong in the supervision itself is
+    /// logged and shown as a failure the person can retry, never a loop that has quietly
+    /// ended while the window still says "starting".
+    /// </summary>
+    private async Task RunGuardedAsync(CancellationToken closing)
+    {
+        try
+        {
+            await RunAsync(closing).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !closing.IsCancellationRequested)
+        {
+            LogFault(ex);
+            Set(new EngineState.Failed($"NeonSift could not look after its engine: {ex.Message}"));
         }
     }
 
@@ -157,6 +175,13 @@ public sealed partial class EngineSupervisor(
             catch (OperationCanceledException) when (closing.IsCancellationRequested)
             {
                 reason = "";
+            }
+            catch (Exception ex)
+            {
+                // Not a failure anyone planned for. It counts as this start having failed,
+                // so it is retried, and shown if it keeps happening.
+                LogFault(ex);
+                reason = $"The engine could not be started or watched: {ex.Message}";
             }
             finally
             {
@@ -332,7 +357,19 @@ public sealed partial class EngineSupervisor(
             }
         }
 
-        Changed?.Invoke(state);
+        // One screen failing to take the news must not stop the others hearing it, nor
+        // end the loop that is looking after the engine.
+        foreach (var listener in Changed?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((Action<EngineState>)listener)(state);
+            }
+            catch (Exception ex)
+            {
+                LogListenerFailed(ex);
+            }
+        }
     }
 
     private static TaskCompletionSource<EngineConnection> NewWait()
@@ -373,6 +410,12 @@ public sealed partial class EngineSupervisor(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Reason} (failure {Failures} in a row)")]
     private partial void LogStopped(string reason, int failures);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Looking after the engine failed in a way that was not expected")]
+    private partial void LogFault(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Something told of the engine's state failed while being told")]
+    private partial void LogListenerFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The engine did not stop within {Seconds:F0} s of being asked and was ended")]
     private partial void LogHadToEnd(double seconds);

@@ -52,8 +52,11 @@
     <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
     <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
          build of the app runs the engine from where this builds it (AppPaths); a published
-         app carries the native engine in its own "engine" folder (scripts/publish-app.ps1). -->
+         app carries the native engine in its own "engine" folder (scripts/publish-app.ps1).
+         Not when publishing: that would build the engine again as a self-contained app over
+         its ordinary build output, and the published app does not use that engine anyway. -->
     <ProjectReference Include="..\NeonSift.Engine\NeonSift.Engine.csproj" ReferenceOutputAssembly="false" Private="false"
+                      Condition="'$(_IsPublishing)' != 'true'"
                       SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;TargetFramework" />
   </ItemGroup>
 
