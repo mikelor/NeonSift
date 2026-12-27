@@ -18,6 +18,12 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
 
     public INeonSiftClient CreateNeonSiftClient() => new NeonSiftHttpClient(CreateClient());
 
+    /// <summary>The token the engine is started with; null (the default) leaves the API open, as a hand-started engine is.</summary>
+    public string? Token { get; init; }
+
+    /// <summary>Further settings for the engine, as configuration keys.</summary>
+    public Dictionary<string, string> Settings { get; } = [];
+
     /// <summary>The real volume probe behind a switch, to play a drive being unplugged.</summary>
     internal SwitchableProbe Probe { get; } = new();
 
@@ -28,6 +34,15 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Engine:DataDirectory", _data.Path);
         builder.UseSetting("Engine:VolumePollSeconds", "0.1");
+        if (Token is not null)
+        {
+            builder.UseSetting(NeonSift.Contracts.EngineToken.ConfigurationKey, Token);
+        }
+
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
         builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IVolumeProbe>(Probe)));
     }
 

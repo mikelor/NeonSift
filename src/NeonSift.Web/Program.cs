@@ -1,4 +1,5 @@
 using NeonSift.Client;
+using NeonSift.Contracts;
 using NeonSift.UI;
 using NeonSift.UI.Services;
 using NeonSift.Web;
@@ -14,12 +15,17 @@ builder.Services.AddRazorComponents()
 // "engine" is resolved by Aspire service discovery during development.
 var engine = new Uri("https+http://engine");
 
+// This launch's secret, from whoever started the engine and this host. It stays on this
+// side: pages are rendered here and thumbnails are fetched here, so no browser is sent it.
+var token = builder.Configuration[EngineToken.ConfigurationKey];
+
 // The browser cannot reach the engine, so thumbnails are addressed on this host ("thumbs/",
 // relative to the page's base) and forwarded.
 builder.Services.AddHttpClient<INeonSiftClient, NeonSiftHttpClient>(
     (http, _) =>
     {
         http.BaseAddress = engine;
+        EngineToken.Apply(http, token);
         return new NeonSiftHttpClient(http, thumbnailBase: "thumbs/");
     });
 // No retries on this one. The engine answers "not made yet, come back in five seconds" for a
@@ -29,7 +35,11 @@ builder.Services.AddHttpClient<INeonSiftClient, NeonSiftHttpClient>(
 // opt one client out of the handler the service defaults add to all of them; if it changes,
 // this line stops compiling and is revisited, which is the outcome wanted.
 #pragma warning disable EXTEXP0001
-builder.Services.AddHttpClient(ThumbnailForwarder.EngineClient, http => http.BaseAddress = engine)
+builder.Services.AddHttpClient(ThumbnailForwarder.EngineClient, http =>
+    {
+        http.BaseAddress = engine;
+        EngineToken.Apply(http, token);
+    })
     .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
 

@@ -1,0 +1,79 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The NeonSift app: one window showing NeonSift.UI in a BlazorWebView, and the engine
+       started and looked after beside it (design 6.4, 9). Windows only until the Android
+       companion in sprint 11. -->
+  <PropertyGroup>
+    <!-- One target, set here over the net11.0 that Directory.Build.props gives every project.
+         When Android is added this becomes TargetFrameworks, and spike #25 found that a
+         single TargetFramework inherited from above then breaks restore: clear it first. -->
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>NeonSift.Maui</RootNamespace>
+    <AssemblyName>NeonSift</AssemblyName>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <!-- MAUI's CSS handling off, so Blazor's static assets carry the UI's stylesheet. -->
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+
+    <ApplicationTitle>NeonSift</ApplicationTitle>
+    <ApplicationId>app.neonsift</ApplicationId>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- Unpackaged: a folder that runs, no MSIX. How v0.1 is installed is decided in design 11. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The Windows App SDK is carried with the app (nothing to install first), and that
+         needs an architecture even for a plain build: the machine's own unless one is given. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+
+    <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#1a1a1b" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
+    <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
+    <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
+    <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
+    <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
+         build of the app runs the engine from where this builds it (AppPaths); a published
+         app carries the native engine in its own "engine" folder (scripts/publish-app.ps1). -->
+    <ProjectReference Include="..\NeonSift.Engine\NeonSift.Engine.csproj" ReferenceOutputAssembly="false" Private="false"
+                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;TargetFramework" />
+  </ItemGroup>
+
+  <!-- The Windows App SDK brings its whole Windows AI surface (its own ONNX Runtime, DirectML,
+       text, imaging and search projections): about 53 MB the app never loads, since all
+       inference is the engine's, in its own process and folder. Left out of the published
+       folder; the app was run without them (sprint 9). -->
+  <Target Name="DropWindowsAiFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_WindowsAiFile Include="@(ResolvedFileToPublish)"
+                      Condition="'%(Filename)%(Extension)' == 'onnxruntime.dll'
+                              or '%(Filename)%(Extension)' == 'DirectML.dll'
+                              or '%(Filename)%(Extension)' == 'Microsoft.ML.OnnxRuntime.dll'
+                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.AI'))
+                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Asg.'))
+                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Search'))
+                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.SemanticSearch'))
+                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.SemanticSearch'))" />
+      <ResolvedFileToPublish Remove="@(_WindowsAiFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

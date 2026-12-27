@@ -85,6 +85,23 @@
                     <dd>@(_detail.Folder.Length == 0 ? "Top level" : _detail.Folder)</dd>
                 }
             </dl>
+
+            @if (HostContext?.Shell is not null && _detail is not null && _asset is { IsMissing: false })
+            {
+                @if (_asset.IsVolumeOnline)
+                {
+                    <button type="button" class="ns-button ns-reveal" @onclick="RevealAsync">Show in Explorer</button>
+                }
+                else
+                {
+                    <p class="ns-muted">Connect @VolumeName to show this file in Explorer.</p>
+                }
+
+                @if (_revealProblem is not null)
+                {
+                    <p class="ns-error" role="alert">@_revealProblem</p>
+                }
+            }
         }
     </aside>
 </div>
@@ -97,6 +114,11 @@
     private IReadOnlyList<AssetInfo>? _loadedFrom;
     private bool _notFound;
     private string? _error;
+    private string? _revealProblem;
+
+    /// <summary>Supplied by the host. An app on the person's desktop brings a shell; a browser does not.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
 
     /// <summary>The photo's position in the catalog, newest first.</summary>
     [Parameter, EditorRequired]
@@ -122,6 +144,33 @@
 
     [Parameter]
     public EventCallback OnClose { get; set; }
+
+    /// <summary>
+    /// The file's place on this computer is put together here, from where its volume is
+    /// mounted and the folder and name the catalog holds: the engine hands out no full path,
+    /// and only an app on the engine's own machine has a shell to ask.
+    /// </summary>
+    private async Task RevealAsync()
+    {
+        if (HostContext?.Shell is not { } shell || _asset is not { } asset || _detail is not { } detail)
+        {
+            return;
+        }
+
+        _revealProblem = null;
+        try
+        {
+            var volumes = await Client.GetVolumesAsync();
+            var mount = volumes.FirstOrDefault(volume => volume.VolumeId == asset.VolumeId && volume.IsOnline)?.MountPath;
+            _revealProblem = mount is null
+                ? $"Connect {VolumeName} to show this file in Explorer."
+                : await shell.RevealAsync(System.IO.Path.Combine(mount, detail.Folder, asset.FileName));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _revealProblem = $"The engine is not answering: {ex.Message}";
+        }
+    }
 
     private string VolumeName => _detail is { VolumeLabel.Length: > 0 } detail ? $"the volume “{detail.VolumeLabel}”" : "its volume";
 
@@ -173,6 +222,7 @@
 
             _notFound = _asset is null;
             _detail = null;
+            _revealProblem = null;
             StateHasChanged();
 
             if (_asset is { } asset)

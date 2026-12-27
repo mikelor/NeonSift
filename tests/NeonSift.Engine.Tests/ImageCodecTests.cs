@@ -10,6 +10,8 @@ namespace NeonSift.Engine.Tests;
 /// Tests that measure the whole process, so they run while no other test does. The leak
 /// test below reads the process's private memory, and the tests that load the real model
 /// (hundreds of megabytes, on the CPU and on the NPU) would otherwise show up in it.
+/// Tests that hold a step to the clock belong here as well (the NPU's second start, the
+/// supervised engine's recovery): among a few hundred others they were seen to run long.
 /// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class ProcessWideMeasurements

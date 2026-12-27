@@ -193,6 +193,7 @@ public sealed class QnnHtpBackendLogicTests : IDisposable
 }
 
 /// <summary>The real model on the real NPU. Skipped where either is missing, which includes CI.</summary>
+[Collection(ProcessWideMeasurements.Name)]
 public sealed class QnnHtpBackendTests : IDisposable
 {
     private readonly TempFolder _data = new("neonsift-npu");
@@ -233,11 +234,14 @@ public sealed class QnnHtpBackendTests : IDisposable
         var red = new float[768];
         var blue = new float[768];
         string cache;
+        TimeSpan compiling;
+        var began = System.Diagnostics.Stopwatch.GetTimestamp();
         await using (var first = Create().Embedder)
         {
             Assert.Equal(("qnn-htp", 768), (first.BackendId, first.Dimensions));
 
             await first.EmbedImageAsync(Solid(220, 20, 20), red, Token);
+            compiling = System.Diagnostics.Stopwatch.GetElapsedTime(began);
             await first.EmbedImageAsync(Solid(20, 20, 220), blue, Token);
             var redWords = await first.EmbedTextAsync("a plain red background", Token);
             var blueWords = await first.EmbedTextAsync("a plain blue background", Token);
@@ -263,10 +267,14 @@ public sealed class QnnHtpBackendTests : IDisposable
         }
 
         var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
-        Measured.Report($"second start to first embedding: {elapsed.TotalMilliseconds:F0} ms");
+        Measured.Report($"first start to first embedding: {compiling.TotalMilliseconds:F0} ms; second start: {elapsed.TotalMilliseconds:F0} ms");
         Assert.True(TensorPrimitives.Dot<float>(red, again) > 0.9999f);
         Assert.Equal(written, Directory.GetFiles(cache, "*", SearchOption.AllDirectories).ToDictionary(file => file, File.GetLastWriteTimeUtc));
-        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"Loading the compiled image encoder took {elapsed.TotalMilliseconds:F0} ms; compiling takes about four seconds.");
+
+        // Sooner than the start that compiled, measured in this same run: a fixed limit
+        // was missed now and then on a busy machine, with nothing wrong. That nothing was
+        // compiled again is what the unchanged files above show.
+        Assert.True(elapsed < compiling, $"Loading the compiled image encoder took {elapsed.TotalMilliseconds:F0} ms; the start that compiled it took {compiling.TotalMilliseconds:F0} ms.");
     }
 
     [Fact]

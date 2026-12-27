@@ -27,6 +27,8 @@ if (!OperatingSystem.IsWindowsVersionAtLeast(10))
         "The NeonSift engine identifies storage volumes and decodes images through Windows APIs.");
 }
 
+builder.Services.AddHostedService<StopWhenInputCloses>();
+
 builder.Services.AddSingleton<IVolumeProbe, WindowsVolumeProbe>();
 builder.Services.AddSingleton<VolumeCatalog>();
 builder.Services.AddHostedService<VolumeMonitor>();
@@ -68,7 +70,13 @@ var app = builder.Build();
 // startup instead of failing the first request.
 app.Services.GetRequiredService<CatalogDatabase>();
 
-app.MapDefaultEndpoints();
+app.UseTokenGate();
+app.AnnounceAddress();
+
+// In every environment: the installed engine runs as Production, and the app that started
+// it has only /health to ask whether it is up. It answers "Healthy" and nothing about the
+// library, on loopback.
+app.MapDefaultEndpoints(outsideDevelopment: true);
 
 var api = app.MapGroup("/api/v1");
 api.MapSystemEndpoints();
