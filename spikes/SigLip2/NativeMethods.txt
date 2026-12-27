@@ -1,0 +1,15 @@
+CoInitializeEx
+CoCreateInstance
+CLSID_WICImagingFactory
+IWICImagingFactory
+IWICBitmapDecoder
+IWICBitmapFrameDecode
+IWICBitmapSource
+IWICBitmapScaler
+IWICFormatConverter
+GUID_WICPixelFormat24bppBGR
+WICDecodeOptions
+WICBitmapInterpolationMode
+WICBitmapDitherType
+WICBitmapPaletteType
+GENERIC_ACCESS_RIGHTS

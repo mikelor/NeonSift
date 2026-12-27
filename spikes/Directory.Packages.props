@@ -1,0 +1,6 @@
+<Project>
+  <!-- Spikes pin their own package versions so each records exactly what it was run against. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>
