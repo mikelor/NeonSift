@@ -37,3 +37,13 @@ WINCODEC_ERR_COMPONENTNOTFOUND
 VARENUM
 STREAM_SEEK
 CoDecrementMTAUsage
+GetSystemPowerStatus
+PdhOpenQuery
+PdhAddEnglishCounter
+PdhCollectQueryData
+PdhGetFormattedCounterArray
+PdhCloseQuery
+PDH_FMT
+PDH_MORE_DATA
+PDH_CSTATUS_VALID_DATA
+PDH_CSTATUS_NEW_DATA

@@ -4,6 +4,7 @@ using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
+using NeonSift.Engine.Power;
 using NeonSift.Engine.Search;
 using NeonSift.Engine.Volumes;
 
@@ -45,11 +46,13 @@ internal sealed class IngestionHarness : IAsyncDisposable
             new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance), [Backend], configuration, NullLogger<Embedder>.Instance,
             FakeModel.Tokenizer);
 
+        Throttle = new EmbedThrottle(Power, configuration, PowerClock, NullLogger<EmbedThrottle>.Instance);
+
         List<IPipelineStage> stages = [new HashStage(Database, Hasher, NullLogger<HashStage>.Instance)];
         if (_thumbnails)
         {
             stages.Add(new ThumbnailStage(Database, Codec, Thumbnails, NullLogger<ThumbnailStage>.Instance));
-            stages.Add(new EmbedStage(Database, Embedder, Codec, Thumbnails, NullLogger<EmbedStage>.Instance));
+            stages.Add(new EmbedStage(Database, Embedder, Codec, Thumbnails, Throttle, NullLogger<EmbedStage>.Instance));
         }
 
         Index?.Dispose();
@@ -64,6 +67,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
             stages,
             Hub,
             Embedder,
+            Throttle,
             TimeProvider.System,
             configuration,
             NullLogger<IngestionService>.Instance);
@@ -89,6 +93,20 @@ internal sealed class IngestionHarness : IAsyncDisposable
     }
 
     public FakeBackend Backend { get; } = new();
+
+    /// <summary>What the machine says about its power and heat. Change it with <see cref="SetPower"/>.</summary>
+    public FakePower Power { get; } = new();
+
+    public ManualClock PowerClock { get; } = new();
+
+    public EmbedThrottle Throttle { get; private set; } = null!;
+
+    /// <summary>Changes the machine's power state and lets enough time pass for the engine to look again.</summary>
+    public void SetPower(PowerSource source, int? passiveLimitPercent = 100)
+    {
+        Power.Reading = new PowerReading(source, passiveLimitPercent);
+        PowerClock.Advance(TimeSpan.FromSeconds(3));
+    }
 
     /// <summary>Where this engine looks for its model.</summary>
     public string ModelsDirectory => Path.Combine(_data.Path, "models");
@@ -257,4 +275,23 @@ internal sealed class SwitchableProbe : IVolumeProbe
 
     public IReadOnlyList<VolumeIdentity> GetMounted() =>
         Throws ? throw new IOException("The device is not ready.") : Online ? _inner.GetMounted() : [];
+}
+
+/// <summary>A machine whose power source and temperature a test decides.</summary>
+internal sealed class FakePower : IPowerProbe
+{
+    private int _reads;
+
+    public PowerReading Reading { get; set; } = new(PowerSource.Mains, 100);
+
+    /// <summary>When set, reading the state fails with this.</summary>
+    public Exception? Failure { get; set; }
+
+    public int Reads => Volatile.Read(ref _reads);
+
+    public PowerReading Read()
+    {
+        Interlocked.Increment(ref _reads);
+        return Failure is { } failure ? throw failure : Reading;
+    }
 }

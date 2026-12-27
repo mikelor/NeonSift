@@ -199,6 +199,58 @@ public sealed class EmbedderTests : IDisposable
         Assert.True(embedder.IsReady, embedder.Problem);
         Assert.Equal("fake", embedder.BackendId);
         Assert.Equal(0, fake.Loads);                       // nothing is loaded until it is needed
+        Assert.Equal("npu: no NPU in this machine", embedder.BackendNote);      // and it says what it passed over
+    }
+
+    [Fact]
+    public async Task Auto_falls_back_when_the_first_backend_will_not_load_the_model_and_says_so()
+    {
+        InstallModel();
+        var npu = new NamedBackend("npu") { LoadFailure = new InferenceException("The NPU could not load image.bin: graph not supported") };
+        var fake = new FakeBackend();
+        await using var embedder = Create("auto", npu, fake);
+
+        Assert.Equal(("npu", null), (embedder.BackendId, embedder.BackendNote));    // it looked usable
+
+        var vector = new float[FakeBackend.DefaultDimensions];
+        await embedder.EmbedImageAsync(new PixelBuffer(4, 4, new byte[48]), vector, Token);
+        await embedder.EmbedImageAsync(new PixelBuffer(4, 4, new byte[48]), vector, Token);
+
+        Assert.Equal("fake", embedder.BackendId);
+        Assert.Equal("npu: The NPU could not load image.bin: graph not supported", embedder.BackendNote);
+        Assert.Equal((1, 1), (npu.Loads, fake.Loads));     // tried once, not again for every photo
+        Assert.True(embedder.IsReady, embedder.Problem);
+    }
+
+    [Fact]
+    public async Task A_backend_asked_for_by_name_that_will_not_load_is_the_problem_not_a_reason_to_use_another()
+    {
+        InstallModel();
+        var npu = new NamedBackend("npu") { LoadFailure = new InferenceException("graph not supported") };
+        var fake = new FakeBackend();
+        await using var embedder = Create("npu", npu, fake);
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await embedder.EmbedImageAsync(new PixelBuffer(4, 4, new byte[48]), new float[FakeBackend.DefaultDimensions], Token));
+
+        Assert.Contains("graph not supported", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(("npu", 0, null), (embedder.BackendId, fake.Loads, embedder.BackendNote));
+    }
+
+    [Fact]
+    public async Task When_the_last_backend_will_not_load_either_the_failure_is_its_own()
+    {
+        InstallModel();
+        var npu = new NamedBackend("npu") { LoadFailure = new InferenceException("graph not supported") };
+        var other = new NamedBackend("other") { LoadFailure = new InferenceException("out of memory") };
+        await using var embedder = Create("auto", npu, other);
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await embedder.EmbedImageAsync(new PixelBuffer(4, 4, new byte[48]), new float[FakeBackend.DefaultDimensions], Token));
+
+        Assert.Contains("out of memory", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("other", embedder.BackendId);
+        Assert.Contains("npu: graph not supported", embedder.BackendNote, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -307,10 +359,18 @@ public sealed class EmbedderTests : IDisposable
 
         public BackendAvailability Availability { get; set; } = BackendAvailability.Available;
 
+        /// <summary>What loading the model fails with. Without one, loading is a mistake in the test.</summary>
+        public Exception? LoadFailure { get; set; }
+
+        public int Loads { get; private set; }
+
         public BackendAvailability Probe() => Availability;
 
-        public ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("not expected to be loaded");
+        public ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken cancellationToken)
+        {
+            Loads++;
+            throw LoadFailure ?? new InvalidOperationException("not expected to be loaded");
+        }
     }
 }
 

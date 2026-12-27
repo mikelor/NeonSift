@@ -64,6 +64,35 @@ public sealed class SystemInfoCardTests : BunitContext
     }
 
     [Fact]
+    public void Names_the_backend_in_words_and_says_why_a_better_one_is_not_in_use()
+    {
+        var info = new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "cpu", ["jpeg"], DateTimeOffset.UtcNow,
+            BackendNote: "qnn-htp: ONNX Runtime found no NPU through the QNN provider.");
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() =>
+        {
+            Assert.Contains("CPU (cpu)", card.Markup, StringComparison.Ordinal);
+            Assert.Contains("Not in use: qnn-htp: ONNX Runtime found no NPU", card.Markup, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void The_npu_in_use_needs_no_note()
+    {
+        var info = new SystemInfo("1.2.3", "Windows 11", "Arm64", ".NET 11", true, "qnn-htp", ["jpeg"], DateTimeOffset.UtcNow);
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() => Assert.Contains("Snapdragon NPU (qnn-htp)", card.Markup, StringComparison.Ordinal));
+        Assert.DoesNotContain("Not in use", card.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Shows_an_error_when_the_engine_is_unreachable()
     {
         Services.AddSingleton<INeonSiftClient>(

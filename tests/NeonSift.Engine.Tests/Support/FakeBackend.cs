@@ -198,3 +198,25 @@ internal static class RealModel
         return null;
     }
 }
+
+/// <summary>
+/// Measurements a test makes on real hardware (how close two backends are, how long a load
+/// took). They go to the test's output, and to the file named by <c>NEONSIFT_TEST_REPORT</c>
+/// when that is set, which is how the figures in the design document are collected.
+/// </summary>
+internal static class Measured
+{
+    private static readonly Lock s_gate = new();
+
+    public static void Report(string line)
+    {
+        TestContext.Current.SendDiagnosticMessage(line);
+        if (Environment.GetEnvironmentVariable("NEONSIFT_TEST_REPORT") is { Length: > 0 } path)
+        {
+            lock (s_gate)
+            {
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
+        }
+    }
+}

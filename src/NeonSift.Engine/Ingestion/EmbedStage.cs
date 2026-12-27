@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Media;
+using NeonSift.Engine.Power;
 
 namespace NeonSift.Engine.Ingestion;
 
@@ -17,7 +19,7 @@ namespace NeonSift.Engine.Ingestion;
 /// </para>
 /// </summary>
 internal sealed partial class EmbedStage(
-    CatalogDatabase database, Embedder embedder, IImageCodec codec, ThumbnailCache cache, ILogger<EmbedStage> logger) : IPipelineStage
+    CatalogDatabase database, Embedder embedder, IImageCodec codec, ThumbnailCache cache, EmbedThrottle throttle, ILogger<EmbedStage> logger) : IPipelineStage
 {
     public const string PreviewUnreadable = EmbeddingStore.FailurePrefix + "preview unreadable";
     public const string InferenceFailed = EmbeddingStore.FailurePrefix + "inference failed";
@@ -51,11 +53,13 @@ internal sealed partial class EmbedStage(
     public bool HoldsBackEarlierStages => false;
 
     public IReadOnlyList<long> FindPending(SqliteConnection connection) =>
-        embedder.IsReady ? EmbeddingStore.ListAwaitingEmbedding(connection) : [];
+        embedder.IsReady && throttle.Current.Pace != EmbedPace.Held ? EmbeddingStore.ListAwaitingEmbedding(connection) : [];
 
     public async ValueTask<long?> ProcessAsync(long assetId, PipelineRun run, CancellationToken cancellationToken)
     {
-        if (!embedder.IsReady)
+        // On battery saver, or with the machine too hot, the photo waits at "browsable" like
+        // one with no model: the run that follows the change picks it up.
+        if (!embedder.IsReady || throttle.Current.Pace == EmbedPace.Held)
         {
             return null;
         }
@@ -86,6 +90,7 @@ internal sealed partial class EmbedStage(
 
         try
         {
+            var started = Stopwatch.GetTimestamp();
             DecodedImage preview;
             try
             {
@@ -170,6 +175,11 @@ internal sealed partial class EmbedStage(
             var embedded = await database.WriteAsync(
                 (connection, transaction) => EmbeddingStore.Save(connection, transaction, hash, modelId, vector), cancellationToken).ConfigureAwait(false);
             run.Counters.AddEmbedded(embedded);
+
+            // On battery, or warm: as long again doing nothing, which halves the load. The
+            // whole step is counted, not the model alone: on the NPU reading and resizing
+            // the picture on the CPU is the larger part of it.
+            await throttle.RestAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             return asset.AssetId;
         }
         finally

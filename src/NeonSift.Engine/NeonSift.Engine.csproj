@@ -11,6 +11,9 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <PackageReference Include="Microsoft.ML.Tokenizers" />
+    <!-- Only its native libraries are used. Its one managed helper reads Assembly.Location,
+         which Native AOT cannot answer (IL3000), so it is not compiled against. -->
+    <PackageReference Include="Qualcomm.ML.OnnxRuntime.QNN" ExcludeAssets="compile" />
     <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="System.Numerics.Tensors" />
@@ -34,6 +37,25 @@
   <Target Name="DropImportLibrariesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The QNN package carries more than the NPU backend uses. Left out of a publish:
+    - Genie.dll (text generation) and QnnGpu.dll (the Adreno GPU backend): 44 MB, never loaded;
+    - its managed helper, which is not compiled against (see the package reference);
+    - on x64, all of it: the Hexagon NPU is reached from an ARM64 process only, and the
+      backend says so without loading anything.
+    What stays is what compiling and running a graph on the NPU needs: the provider, QnnHtp,
+    QnnHtpPrepare, QnnSystem, the stub and skel libraries for both chip generations, and
+    their signature catalogs.
+  -->
+  <Target Name="DropUnusedQnnFilesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'Genie.dll' or '%(Filename)%(Extension)' == 'QnnGpu.dll' or '%(Filename)%(Extension)' == 'Qualcomm.ML.OnnxRuntime.QNN.dll'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'$(RuntimeIdentifier)' == 'win-x64' and ('%(Filename)%(Extension)' == 'onnxruntime_providers_qnn.dll' or '%(Filename)%(Extension)' == 'QnnHtp.dll')" />
     </ItemGroup>
   </Target>
 

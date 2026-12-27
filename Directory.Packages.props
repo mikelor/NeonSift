@@ -24,6 +24,11 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <!-- Inference on CPU (MIT). The same version spike #26 ran, so its numbers still hold. -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <!-- The QNN execution provider for the Hexagon NPU (decision 11.3: bundled, not from Windows ML).
+         The provider is MIT; the Qualcomm AI Runtime libraries it carries come under Qualcomm's own
+         licence (Qualcomm_LICENSE.pdf in the package). 2.9.0 is the version spikes #22 and #26 measured,
+         built for ONNX Runtime 1.32. -->
+    <PackageVersion Include="Qualcomm.ML.OnnxRuntime.QNN" Version="2.9.0" />
     <!-- SentencePiece tokenizer for the text encoder (MIT). -->
     <PackageVersion Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
     <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.382" />

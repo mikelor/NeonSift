@@ -96,7 +96,7 @@ full-resolution RAW development, writing to originals or sidecars.
 |---|---|---|
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7: p95 30 ms on a small library; the measurements are listed under this table |
-| Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
+| Embedding throughput on NPU | Measure first | Sprint 8, X2 Elite, native build, mains power: 89 photos/s end to end on 360 synthetic photos (4.0 s against 25.0 s on the CPU), 3.8 ms in the image encoder per photo. Reading and resizing the picture is now the larger part. The measurements are in 8.2. X Elite not yet measured |
 | Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
@@ -336,6 +336,23 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   is opened before the hash stage. Junctions, symbolic links and system folders are not
   entered. Cloud placeholders (OneDrive Files On-Demand) are counted but never read, because
   reading one downloads it.
+* **Battery and heat** (`Power/`, sprint 8). Embedding is the one thing the engine does at
+  full power for minutes to hours, so it alone is held back; scanning, thumbnails and search
+  are not. `EmbedThrottle` reads the machine's state at most every two seconds:
+  battery saver on, or Windows limiting the processor to half or less for heat, and
+  embedding stops (photos wait at browsable, nothing is recorded against them, the status
+  says `paused` with `battery saver` or `heat`); on battery, or with any thermal limit, each
+  photo is followed by a rest as long as the whole step took (reading and resizing the
+  picture as well as the model), which halves the load on any backend, and
+  the `processing` status says why. `PowerWatcher` looks every five seconds while nothing
+  is running, and starts a run for the photos left waiting once embedding is let go.
+  `Engine:Throttle = off` turns all of it off. The power source comes from
+  `GetSystemPowerStatus`; heat from the "Thermal Zone Information" performance counters
+  ("% Passive Limit" of zones that report a temperature), which need neither elevation nor
+  WMI. On the X2 Elite the counters are readable (one zone that reports no temperature is
+  ignored), but the machine never got hot enough in testing for Windows to limit the
+  processor, so the heat path is proven by tests with a stand-in probe and not yet by a
+  real hot machine.
 * **One bad file never stops a run.** A file that cannot be read is marked failed with the
   stage and error type (no path) and tried again on the next run. A walk that breaks off
   (drive unplugged) keeps what it found and marks nothing missing.
@@ -417,7 +434,7 @@ public interface IEmbeddingSession : IAsyncDisposable
 }
 ```
 
-* **Selection.** `Engine:Backend = auto | qnn | cpu`. `auto` probes in priority order
+* **Selection.** `Engine:Backend = auto | qnn-htp | cpu`. `auto` probes in priority order
   (NPU, then GPU, then CPU) and falls back if session creation fails. The active backend is
   reported by `GET /system` and shown in the UI. A backend asked for by name is used or
   reported as the problem; it is never quietly swapped for another.
@@ -471,7 +488,118 @@ As built in sprint 6 (CPU only; the NPU backend is sprint 8):
 * Tests that need the real model (tokenizer ids, CPU inference) are skipped where it is not
   installed, which includes CI; everything else runs against a fake backend.
 
-QNN backend sketch:
+As built in sprint 8 (the NPU backend):
+
+* **`QnnHtpBackend`** (`Inference/Backends`, id `qnn-htp`) runs both encoders on the Hexagon
+  NPU through ONNX Runtime's QNN execution provider, from the bundled
+  `Qualcomm.ML.OnnxRuntime.QNN` package (decision 11.3). Only the package's native
+  libraries are used; its managed helper reads `Assembly.Location`, which Native AOT cannot
+  answer, so the provider is registered by its literal name. The NPU device is named
+  outright with `AppendExecutionProvider(env, devices, options)`, and
+  `session.disable_cpu_ep_fallback` is always on: the whole graph runs on the NPU or the
+  session fails. It uses the same float export as the CPU; the NPU runs it as FP16.
+* **`OrtSession`** is what the CPU and NPU backends share: one inference at a time, each
+  encoder loaded when first needed, normalizing, releasing native memory. A backend only
+  says how each encoder's session is made.
+* **Probe.** Not ARM64, provider library not beside the engine, or no NPU device listed by
+  `GetEpDevices()` after registering it: each is a reason in words. Probing loads no model
+  and writes nothing.
+* **Compiled models** (`ContextCache`) live in `npu-cache` inside the data directory:
+  `{model}-{hash}/{image|text}/context.onnx` and the binary the provider writes beside it
+  (181 MB and 541 MB for this model). The hash covers the model's id, version and encoder
+  file sizes and when each was last written, the ONNX Runtime version, the provider and
+  `QnnHtp.dll` versions, and the processor, so any of them changing compiles again. (The
+  manifest gives sizes, not contents; the time written is what catches a file replaced by
+  another of the same size.) A compiled model is written into a
+  folder of its own and renamed when complete, so a write cut short is never loaded; one
+  the provider refuses is deleted and compiled again, never a reason to fall back. Folders
+  of other models or versions are removed when a model is loaded, on the understanding
+  that one engine owns its data folder.
+* **Selection and fallback** (`Embedder`). `auto` lists the backends that can run here and
+  have their files, NPU first, and uses the first. The NPU backend loads both encoders
+  before it hands out a session, so a model the NPU refuses, in either half, is known while
+  there is still a choice: `auto` then moves to the CPU, logs it, and reports it. It also
+  means no search ever waits on a compile. The price is paid once per machine: the first
+  run waits for the text encoder too (about 4.5 s more), and the text encoder is in memory
+  whether or not anyone searches. `GET /system` carries
+  `backendNote` (each backend passed over, with its reason), which the Engine page shows
+  under the backend's name. A backend asked for by name is the whole list. On the CPU
+  the text encoder is still loaded at the first search; if it fails then, search says so
+  (503) and embedding goes on, since by then photos have been embedded with that backend.
+  Falling back happens while loading and never after: a backend that loaded and later
+  fails to run (a driver reset, say) is not swapped for another behind the user's back.
+  Photos fail as they would for any inference error, and when nothing has yet worked
+  embedding stops with the reason shown, until the engine is restarted.
+* **One vector space for both backends.** The NPU and CPU run the same weights and give
+  vectors that are close but not equal. `CrossBackendRecallTests` holds them to it on the
+  real hardware (figures below), and that is what lets a library be embedded partly on one
+  and partly on the other, and queried from either, under one model version. A backend
+  that fails that test would need a model version of its own.
+* **`Engine:Npu:PerformanceMode`** sets the provider's `htp_performance_mode`
+  (`burst` by default, the fastest of those measured below). A value the NPU does not know
+  is refused by name; the provider on its own would only warn and carry on.
+
+Measured in sprint 8 on the X2 Elite (12 cores, 64 GB), ONNX Runtime 1.32 with the QNN
+provider 2.9, SigLIP2 base float, `burst` mode unless said otherwise:
+
+* **Whole pipeline, native build, on mains power**, 360 **synthetic** 1600 × 1200 JPEGs on
+  the internal SSD, scan to all searchable: **3.8 s on the NPU** with the compiled model
+  already cached (95 photos/s; three runs, 3.7 to 3.9 s) against **25.0 s on the CPU**
+  (14 photos/s) the same day. Since both encoders are loaded before the first photo
+  (changed in review), it is 4.0 to 4.1 s from the cache (89 photos/s), and the first run
+  on a machine, which compiles both (4.2 s and 4.5 s), takes 11.8 s in all.
+* **One photo** (`NpuEmbeddingBenchmarks`, taken **on battery**): image encoder 3.8 ms,
+  against about 67 ms on the CPU; the whole of `EmbedImage` is 10.0 ms, so reading and
+  resizing the cached preview (6.2 ms) is now most of the cost, as 5.2 predicted. Text
+  encoder 2.0 ms against about 20 ms.
+* **Performance modes**, image encoder / text encoder, on battery: `burst` 3.8 / 2.0 ms,
+  `sustained_high_performance` 4.4 / 2.5 ms, `balanced` 5.9 / 2.8 ms, `power_saver`
+  7.0 / 3.1 ms. Power drawn in each mode was not measured, so `burst` is the default on
+  speed alone, and on battery the engine halves the load by resting (8.1) and leaves the
+  mode alone.
+* **Start with the cache**: image encoder ready in 0.3 to 0.45 s, text encoder in 0.2 to
+  0.3 s. Once the model is loaded the first search takes 50 to 90 ms, later ones 3 to 4 ms;
+  a search that is the first thing an engine is asked waits for the load (0.55 s measured
+  when it loaded the text encoder alone). 60 different text queries over
+  HTTP on the same machine: p50 2.8 ms, p95 4.2 ms (CPU, sprint 7: 21 and 30 ms).
+* **Compiling** takes about 4 s for the image encoder and 5 s for the text encoder, once
+  per machine and model. It is also where the memory goes: peak working set 1.7 GB while
+  the image encoder compiles and 3.4 GB while the text encoder does. From the cache it is
+  about 1.1 GB at peak while embedding with both encoders loaded (580 MB with the image
+  encoder alone, before the change above; most of it is the compiled model mapped from
+  disk: 136 MB was private with both loaded and idle), and 75 MB after a start with
+  nothing to embed.
+* **Closeness to the CPU** (`CrossBackendRecallTests`, 48 synthetic scenes and 12
+  queries): cosine between a picture's NPU and CPU vectors 0.9997 on average, 0.9988 at
+  worst; for text 0.9998 and 0.9997; a score never differs by more than 0.0043, a tenth of
+  the 0.05 threshold. Top-5 results against the all-CPU answer: 97% all on the NPU, 95%
+  with pictures from the NPU and the query from the CPU, 98% the other way round, 96% over
+  a library embedded half on each. The test fails below
+  0.995 cosine, above a score error of 0.02, or below 90% recall.
+* **Float or quantized.** Spike #26 had the quantized `w8a16` export at 3.0 ms per image
+  against 3.8 ms for float, with cosine to the float CPU reference of 0.997 on average and
+  a worst score error of 0.027, half the threshold. With 6 ms of every 10 spent outside
+  the model, 0.8 ms buys nothing that would pay for that; the float export stays, and one
+  model file serves both backends. The quantized export was not run through the engine.
+* **Publish size.** The `win-arm64` engine goes from about 45 MB to 281 MB without
+  symbols: `QnnHtpPrepare.dll`, which compiles models on the machine, is 194 MB of it.
+  `Genie.dll` and `QnnGpu.dll` are left out of the publish. The `win-x64` engine carries
+  none of it and stays at 46 MB; run on a Snapdragon PC it says the NPU needs the ARM64
+  build and uses the CPU.
+
+Known and not chased further:
+
+* Loading from the cache logs "compiled model is supported but suboptimal. Consider
+  recompiling" from ONNX Runtime, even for a model compiled seconds earlier by the same
+  libraries. Cached and freshly compiled sessions measure the same, so it is taken as the
+  provider's stock answer and not as a reason to compile at every start.
+* The embed stage still runs two photos at a time, as tuned for the CPU. On the NPU the
+  model is 4 ms of a 10 ms step, so more workers preparing pictures might go faster; not
+  measured.
+* Not measured: the Snapdragon X Elite (no machine), a library of real photos on the NPU,
+  power drawn per performance mode.
+
+QNN backend sketch (as planned in sprint 2; the code above is what was built):
 
 ```csharp
 internal sealed class QnnHtpBackend : IEmbeddingBackend
@@ -524,11 +652,13 @@ under 200 ms. The cache is keyed by model hash and QNN version and lives in the 
 folder. `OrtModelCompilationOptions.CompileModel` is not used: it failed on the quantized
 encoder.
 
-**How the QNN provider is obtained** is an open decision (11.3): bundle
-`Qualcomm.ML.OnnxRuntime.QNN`, or use Windows ML's `ExecutionProviderCatalog`, which downloads
-and registers the right vendor provider per machine (QNN, NvTensorRtRtx, OpenVINO, VitisAI).
-The second option is attractive for the vNext multi-vendor story. Because of the interface
-above, either choice stays inside `Backends/`.
+**How the QNN provider is obtained** was open decision 11.3, decided 2026-12-27: the
+`Qualcomm.ML.OnnxRuntime.QNN` package is bundled. It pairs with the ONNX Runtime the CPU
+backend already uses, works offline, and is what the spikes measured. Windows ML's
+`ExecutionProviderCatalog` (which downloads and registers the right vendor provider per
+machine: QNN, NvTensorRtRtx, OpenVINO, VitisAI) stays attractive for the vNext multi-vendor
+story; it brings its own, older ONNX Runtime, so adopting it means moving the CPU backend
+onto it too. Because of the interface above, either choice stays inside `Backends/`.
 
 #### 8.3 Vector index
 
@@ -796,8 +926,10 @@ public closed record IngestionStatus;
 public sealed record Idle(long Assets, long Browsable, long Searchable) : IngestionStatus;
 public sealed record Scanning(string VolumeLabel, int FilesDiscovered) : IngestionStatus;
 public sealed record Processing(int Hashed, int Thumbnailed, int Embedded, int Remaining,
-                                double AssetsPerSecond, string Backend) : IngestionStatus;
-public sealed record Paused(string Reason) : IngestionStatus;      // battery, thermal, user
+                                double AssetsPerSecond, string Backend,
+                                string? EmbeddingHeldBack = null)   // "on battery", "heat"
+    : IngestionStatus;
+public sealed record Paused(string Reason) : IngestionStatus;      // "battery saver", "heat"
 public sealed record Faulted(string Stage, string Reason) : IngestionStatus;
 
 public sealed record SearchRequest(
@@ -826,7 +958,11 @@ Why not a C# 15 union: spike #24 (`spikes/UnionJson`) showed the source generato
 unions with no discriminator, and cannot tell apart cases that are all JSON objects. The
 built-in structural classifier refuses this set outright because `Faulted` recognises every
 property of `Paused`. A closed record with explicit discriminators round-trips under Native
-AOT as `{"kind":"paused","reason":"thermal"}` and still gives the UI an exhaustive `switch`.
+AOT as `{"kind":"paused","reason":"heat"}` and still gives the UI an exhaustive `switch`.
+
+Sprint 8 added two optional fields, both absent from older engines and ignored by older
+clients: `SystemInfo.BackendNote` (why a backend that was preferred is not the one in use)
+and `Processing.EmbeddingHeldBack` (why embedding is running slower than it could).
 
 **Browse paging (sprint 5).** The grid needs "rows 4,000 to 4,020" when the scroll bar is
 dragged, so paging is by position (`skip`/`take`, at most 500), not by cursor. The order is
@@ -884,7 +1020,11 @@ As built in sprint 5 (browse):
   checks the connection is loopback and passes it down as `HostContext`); other devices see
   why instead. The Windows app replaces the text box with a folder picker in sprint 9.
 * **Status strip** along the bottom, fed by one SSE subscription per screen session
-  (`LibraryWatcher`), which also tells the grid and the folder list when to reload.
+  (`LibraryWatcher`), which also tells the grid and the folder list when to reload. It says
+  when embedding is going slowly on battery or for heat, and when it is waiting for battery
+  saver to be turned off or the machine to cool.
+* **Engine** names the backend in use ("Snapdragon NPU", "CPU") and, under it, any backend
+  that was preferred but could not be used, with the reason.
 * The look is deliberately quiet so the photos carry the colour: neutral dark greys, one
   accent, system fonts only. Nothing is fetched from the network.
 
@@ -943,15 +1083,28 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
    factored into a library that can run in-process on Android.
-3. **QNN acquisition.** Bundle `Qualcomm.ML.OnnxRuntime.QNN` (pinned, works offline, larger
-   installer) or use Windows ML's provider catalog (smaller, multi-vendor for free, requires
-   Windows 11 24H2+ and a WinRT dependency in the AOT engine).
+3. ~~**QNN acquisition.**~~ **Decided 2026-12-27:** bundle `Qualcomm.ML.OnnxRuntime.QNN`
+   (pinned, works offline, larger installer). Windows ML's provider catalog (smaller,
+   multi-vendor for free, requires Windows 11 24H2+, a WinRT dependency in the AOT engine and
+   its own older ONNX Runtime) is the route to look at again for other vendors; see 8.2.
 4. **Removable volume identity.** Is it acceptable to write a tiny marker file to a volume
    (opt-in) to identify it reliably? It conflicts with "never write to user media" but solves
    the reformatted-card and cross-machine cases.
 5. **Engine lifetime.** Does the engine keep indexing after the app window closes (tray /
    startup task), or stop with the app? Affects supervision and installer design.
 6. **x64 as a supported product target** or only a development convenience.
+7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
+   made by the NPU and by the CPU from the same model files are stored under one model id
+   and version, although they are not bit-identical. This is the stated exception to "vectors
+   that change need a new id or version", and it rests on a measurement, not on principle:
+   `CrossBackendRecallTests` (8.2) fails if the two drift apart. That test needs an NPU and
+   the model, so CI cannot run it; it is run on the reference machine before a change to a
+   backend, the runtime or the model is merged. **Still open:** nothing stops a manifest
+   from naming different files for two backends (a quantized export for the NPU, say) under
+   one id and version, which would mix vectors the test never compared. A model's identity
+   is its id and version only; making it cover the files is the same gap as "a manifest can
+   reuse an id and version with different files" from the sprint 6 review, and is to be
+   closed together with it, with the schema change that needs.
 
 ### 12. What changed from v1.0 and why
 
