@@ -113,6 +113,91 @@ public sealed class CatalogDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Browsing_is_newest_first_by_capture_time_falling_back_to_first_seen_and_reads_the_index()
+    {
+        await using var database = Open();
+        await database.WriteAsync(
+            (connection, transaction) => Execute(
+                connection,
+                transaction,
+                """
+                INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('00000000-0000-0000-0000-000000000001', 'Label', 0, 'now');
+                INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, CapturedAt) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'old.jpg',     1, 'then', 'jpeg', 1, '2026-12-01T00:00:00', '2019-05-01T10:00:00'),
+                    ('00000000-0000-0000-0000-000000000001', 'undated.png', 1, 'then', 'png',  1, '2026-12-02T00:00:00', NULL),
+                    ('00000000-0000-0000-0000-000000000001', 'new.jpg',     1, 'then', 'jpeg', 1, '2026-12-01T00:00:00', '2026-06-01T10:00:00'),
+                    ('00000000-0000-0000-0000-000000000001', 'twin.jpg',    1, 'then', 'jpeg', 1, '2026-12-01T00:00:00', '2026-06-01T10:00:00');
+                """),
+            TestContext.Current.CancellationToken);
+
+        var names = database.Read(connection => AssetStore.List(connection, 0, 10)).Select(asset => asset.RelativePath);
+        var paged = database.Read(connection => AssetStore.List(connection, 1, 2)).Select(asset => asset.RelativePath);
+
+        // Equal times fall back to the identifier, so the order is the same on every request.
+        Assert.Equal(["undated.png", "twin.jpg", "new.jpg", "old.jpg"], names);
+        Assert.Equal(["twin.jpg", "new.jpg"], paged);
+
+        // The same ORDER BY as AssetStore.List: it must walk the index, not sort the table.
+        var plan = database.Read(connection =>
+        {
+            using var command = connection.Command(
+                "EXPLAIN QUERY PLAN SELECT AssetId FROM Assets ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT 100 OFFSET 50000;");
+            using var reader = command.ExecuteReader();
+            var steps = new List<string>();
+            while (reader.Read())
+            {
+                steps.Add(reader.GetString(3));
+            }
+
+            return string.Join(" | ", steps);
+        });
+        Assert.Contains("IX_Assets_Browse", plan, StringComparison.Ordinal);
+        Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Photos_are_counted_under_their_own_folder_only()
+    {
+        var volume = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var other = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        await using var database = Open();
+        await database.WriteAsync(
+            (connection, transaction) => Execute(
+                connection,
+                transaction,
+                """
+                INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'One', 0, 'now'),
+                    ('00000000-0000-0000-0000-000000000002', 'Two', 0, 'now');
+                INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'top.jpg',            1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a\1.jpg',           1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a\deep\er\2.jpg', 1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a b\3.jpg',         1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a.jpg',              1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'ab\4.jpg',          1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a]\5.jpg',          1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'Été\6.jpg',         1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'Été 2\7.jpg',       1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000002', 'a\8.jpg',           1, 'then', 'jpeg', 1, 'now');
+                """),
+            TestContext.Current.CancellationToken);
+
+        long Under(Guid id, string folder) => database.Read(connection => AssetStore.CountUnder(connection, id, folder));
+
+        Assert.Equal(9, Under(volume, ""));             // the whole volume, and only this volume
+        Assert.Equal(2, Under(volume, "a"));            // not "a b", "ab", "a]" or the file "a.jpg"
+        Assert.Equal(1, Under(volume, "a b"));
+        Assert.Equal(1, Under(volume, "ab"));
+        Assert.Equal(1, Under(volume, "a]"));
+        Assert.Equal(1, Under(volume, @"a\deep"));
+        Assert.Equal(1, Under(volume, "Été"));
+        Assert.Equal(1, Under(volume, "Été 2"));
+        Assert.Equal(0, Under(volume, "missing"));
+        Assert.Equal(1, Under(other, "a"));
+    }
+
+    [Fact]
     public void Migrations_must_be_numbered_without_gaps()
     {
         var gap = new Migration(s_latest + 2, "gap", "SELECT 1;");

@@ -50,7 +50,7 @@ public sealed class ApiTests : IAsyncDisposable
         Assert.True(root.IsOnline);
 
         var roots = await client.GetRootsAsync(Token);
-        Assert.Equal(root, Assert.Single(roots));
+        Assert.Equal(root with { Photos = 12 }, Assert.Single(roots));
 
         var volume = Assert.Single(await client.GetVolumesAsync(Token));
         Assert.Equal(root.VolumeId, volume.VolumeId);
@@ -220,6 +220,86 @@ public sealed class ApiTests : IAsyncDisposable
         {
             await Task.Delay(50, timeout.Token);
         }
+    }
+
+    [Fact]
+    public async Task A_photo_is_described_with_its_volume_folder_and_size_but_never_an_absolute_path()
+    {
+        var file = TestImages.WriteJpeg(_photos.Combine(@"2024\Trip\photo.jpg"), TestImages.Quadrants(640, 480));
+        TestImages.WriteJpeg(_photos.Combine("other.jpg"), TestImages.Quadrants(320, 240));
+        var client = await ScanPhotosAsync(expectedBrowsable: 2);
+        var asset = (await client.GetAssetsAsync(cancellationToken: Token)).Items.Single(item => item.FileName == "photo.jpg");
+
+        var detail = await client.GetAssetAsync(asset.AssetId, Token);
+
+        Assert.NotNull(detail);
+        Assert.Equal(asset, detail.Asset);
+        Assert.Equal(new FileInfo(file).Length, detail.FileSizeBytes);
+        Assert.EndsWith(@"2024\Trip", detail.Folder, StringComparison.Ordinal);
+        Assert.False(Path.IsPathRooted(detail.Folder));
+        Assert.Equal(Assert.Single(await client.GetVolumesAsync(Token)).Label, detail.VolumeLabel);
+
+        Assert.Null(await client.GetAssetAsync(asset.AssetId + 1000, Token));
+        Assert.Equal(2, Assert.Single(await client.GetRootsAsync(Token)).Photos);
+    }
+
+    [Fact]
+    public async Task A_thumbnail_lost_while_its_volume_is_away_is_not_found_and_is_made_when_the_volume_returns()
+    {
+        TestImages.WriteJpeg(_photos.Combine("photo.jpg"), TestImages.Quadrants(640, 480));
+        var client = await ScanPhotosAsync(expectedBrowsable: 1);
+        var key = Assert.Single((await client.GetAssetsAsync(cancellationToken: Token)).Items).ThumbnailKey!;
+        var http = _factory.CreateClient();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        _factory.Probe.Online = false;
+        while (Assert.Single((await client.GetAssetsAsync(cancellationToken: timeout.Token)).Items).IsVolumeOnline)
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+
+        Directory.Delete(Path.Combine(_factory.DataDirectory, "thumbs"), recursive: true);
+
+        // Nothing can make it while the original is out of reach, so "come back shortly" would
+        // never come true: every request, not only the first, is answered "not found".
+        for (var i = 0; i < 3; i++)
+        {
+            using var lost = await http.GetAsync($"/api/v1/thumbs/{key}", Token);
+            Assert.Equal(HttpStatusCode.NotFound, lost.StatusCode);
+            Assert.Null(lost.Headers.RetryAfter);
+        }
+
+        _factory.Probe.Online = true;
+        HttpResponseMessage again;
+        while ((again = await http.GetAsync($"/api/v1/thumbs/{key}", timeout.Token)).StatusCode != HttpStatusCode.OK)
+        {
+            again.Dispose();
+            await Task.Delay(50, timeout.Token);
+        }
+
+        again.Dispose();
+    }
+
+    [Fact]
+    public async Task Paging_reaches_the_end_of_the_catalog_and_stops()
+    {
+        for (var i = 0; i < 7; i++)
+        {
+            _photos.WriteFile($"{i}.jpg", seed: i);
+        }
+
+        var client = _factory.CreateNeonSiftClient();
+        await client.AddRootAsync(_photos.Path, Token);
+        await WaitForAsync(client, idle => idle.Assets == 7);
+
+        var all = await client.GetAssetsAsync(cancellationToken: Token);
+        var last = await client.GetAssetsAsync(skip: 5, take: 5, Token);
+        var past = await client.GetAssetsAsync(skip: 50, take: 5, Token);
+
+        Assert.Equal(all.Items.Skip(5).Select(asset => asset.AssetId), last.Items.Select(asset => asset.AssetId));
+        Assert.Equal((7L, 5), (last.Total, last.Skip));
+        Assert.Equal((7L, 0), (past.Total, past.Items.Count));
     }
 
     [Fact]

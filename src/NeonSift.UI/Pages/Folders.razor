@@ -1,0 +1,220 @@
+@page "/folders"
+@implements IDisposable
+@inject INeonSiftClient Client
+@inject LibraryWatcher Watcher
+
+<PageTitle>Folders · NeonSift</PageTitle>
+
+<main class="ns-main">
+    <h1>Folders</h1>
+    <p class="ns-muted">NeonSift catalogs the photos in these folders. It only reads them: nothing is changed, moved or sent anywhere.</p>
+
+    <section class="ns-section" aria-label="Watched folders">
+        @if (_loadError is not null)
+        {
+            <p class="ns-error" role="alert">The engine is not answering: @_loadError</p>
+        }
+        else if (_roots is null)
+        {
+            <p class="ns-muted">Loading…</p>
+        }
+        else if (_roots.Count == 0)
+        {
+            <p>No folders yet.</p>
+        }
+        else
+        {
+            <ul class="ns-folders">
+                @foreach (var root in _roots)
+                {
+                    <li @key="root.RootId">
+                        <span class="ns-folder-path">@Describe(root)</span>
+                        <span class="ns-folder-meta">
+                            @root.Photos.ToString("N0") @(root.Photos == 1 ? "photo" : "photos"),
+                            @if (root.IsOnline)
+                            {
+                                <span class="ns-state-online">connected</span>
+                            }
+                            else
+                            {
+                                <span class="ns-state-offline">not connected@(LastSeen(root))</span>
+                            }
+                        </span>
+                        <span class="ns-folder-actions">
+                            @if (_confirming == root.RootId)
+                            {
+                                <button type="button" class="ns-button ns-button-danger" @onclick="() => RemoveAsync(root)">Remove from catalog</button>
+                                <button type="button" class="ns-button" @onclick="() => _confirming = null">Keep</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="ns-button" @onclick="() => _confirming = root.RootId">Remove</button>
+                            }
+                        </span>
+                        @if (_confirming == root.RootId)
+                        {
+                            <span class="ns-folder-meta">Its @root.Photos.ToString("N0") photos leave the catalog. The files themselves are not touched.</span>
+                        }
+                    </li>
+                }
+            </ul>
+            <button type="button" class="ns-button" disabled="@IsScanning" @onclick="ScanAsync">@(IsScanning ? "Scanning…" : "Scan for changes")</button>
+        }
+    </section>
+
+    <section class="ns-section" aria-labelledby="ns-add-heading">
+        <h2 id="ns-add-heading">Add a folder</h2>
+        @if (Host.IsOnEngineMachine)
+        {
+            <form @onsubmit="AddAsync">
+                <p><label for="ns-path">Path of a folder on this computer, or on a drive or network share connected to it.</label></p>
+                <div class="ns-field">
+                    <input id="ns-path" type="text" @bind="_path" @bind:event="oninput" placeholder="D:\Photos" autocomplete="off" spellcheck="false" aria-describedby="ns-add-error" />
+                    <button type="submit" class="ns-button ns-button-primary" disabled="@(_adding || string.IsNullOrWhiteSpace(_path))">@(_adding ? "Adding…" : "Add folder")</button>
+                </div>
+                <p id="ns-add-error" class="ns-error" role="alert">@_addError</p>
+            </form>
+        }
+        else
+        {
+            <p>Folders are added from the computer NeonSift runs on, because a folder is named by its path on that computer. Open NeonSift there to add one.</p>
+        }
+    </section>
+</main>
+
+@code {
+    private IReadOnlyList<RootInfo>? _roots;
+    private string? _loadError;
+    private string _path = string.Empty;
+    private string? _addError;
+    private bool _adding;
+    private long? _confirming;
+
+    /// <summary>Supplied by the host; without it the form is not offered.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    private HostContext Host => HostContext ?? Services.HostContext.Unknown;
+
+    private bool IsScanning => Watcher is { IsConnected: true, Status: Scanning or Processing };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Watcher.ContentChanged += OnChanged;
+            Watcher.StatusChanged += OnStatus;
+            Watcher.Start();
+        }
+    }
+
+    // Counts and connected marks follow the engine without a reload.
+    // LoadAsync reports an unreachable engine on the page, so nothing escapes this callback.
+    private void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private void OnStatus() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _roots = await Client.GetRootsAsync();
+            _loadError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _loadError = ex.Message;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        // Checked here as well as hidden above: this runs on the host, so it is the rule, not decoration.
+        if (!Host.IsOnEngineMachine || _adding || string.IsNullOrWhiteSpace(_path))
+        {
+            return;
+        }
+
+        _adding = true;
+        _addError = null;
+        try
+        {
+            await Client.AddRootAsync(_path.Trim());
+            _path = string.Empty;
+            await LoadAsync();
+        }
+        catch (NeonSiftApiException ex)
+        {
+            _addError = Explain(ex.Error);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _addError = $"The engine is not answering: {ex.Message}";
+        }
+        finally
+        {
+            _adding = false;
+        }
+    }
+
+    private async Task RemoveAsync(RootInfo root)
+    {
+        _confirming = null;
+        try
+        {
+            await Client.RemoveRootAsync(root.RootId);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _loadError = ex.Message;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ScanAsync()
+    {
+        try
+        {
+            await Client.StartScanAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Shown on the page. Left unhandled, it would end the whole screen session.
+            _loadError = ex.Message;
+        }
+    }
+
+    /// <summary>The engine's reasons, worded for the person who typed the path.</summary>
+    internal static string Explain(ApiError error) => error.Code switch
+    {
+        "invalid_path" => $"That folder cannot be used. {error.Message}",
+        "volume_unreadable" => "The drive that holds that folder cannot be read. Check that it is connected and try again.",
+        "local_only" => "Folders can only be added from the computer NeonSift runs on.",
+        _ => error.Message,
+    };
+
+    private static string Describe(RootInfo root)
+    {
+        var volume = root.VolumeLabel.Length == 0 ? "Unnamed volume" : root.VolumeLabel;
+        return root.RelativePath.Length == 0 ? $"{volume} (whole volume)" : $"{volume} › {root.RelativePath}";
+    }
+
+    private string LastSeen(RootInfo root) =>
+        Watcher.Volumes.FirstOrDefault(v => v.VolumeId == root.VolumeId) is { } volume
+            ? $", last seen {volume.LastSeenUtc.ToLocalTime():d MMM yyyy}"
+            : string.Empty;
+
+    public void Dispose()
+    {
+        Watcher.ContentChanged -= OnChanged;
+        Watcher.StatusChanged -= OnStatus;
+    }
+}

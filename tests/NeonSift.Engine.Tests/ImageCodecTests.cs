@@ -415,6 +415,43 @@ public sealed class MetadataTests : IDisposable
         Assert.Equal(200, ExifText.Clean(new string('x', 5000))!.Length);
     }
 
+    [Fact]
+    public void Text_outside_ascii_is_read_as_utf8_or_latin1_never_the_machines_code_page()
+    {
+        Assert.Equal("Caméra Ünïcode", ExifText.Decode("Caméra Ünïcode\0"u8));
+        Assert.Equal("カメラ", ExifText.Decode("カメラ"u8));
+        Assert.Equal("Caméra", ExifText.Decode([(byte)'C', (byte)'a', (byte)'m', 0xE9, (byte)'r', (byte)'a', 0]));
+        Assert.Equal("Plain", ExifText.Decode("Plain\0left over"u8));
+        Assert.Null(ExifText.Decode([]));
+        Assert.Equal(200, ExifText.Decode(Enumerable.Repeat((byte)'x', 100_000).ToArray())!.Length);
+    }
+
+    [Fact]
+    public void Long_utf8_text_cut_inside_a_character_is_still_read_as_utf8()
+    {
+        // 1,599 one-byte characters, then two-byte ones: the 1,600-byte cut lands inside "é".
+        var text = new string('a', 1599) + new string('é', 50);
+        var threeByte = new string('a', 1598) + new string('カ', 50);        // cut after two of three bytes
+
+        Assert.Equal(new string('a', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(new string('a', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(threeByte)));
+        Assert.Equal(new string('é', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(new string('é', 5000))));
+        Assert.DoesNotContain('Ã', ExifText.Decode(System.Text.Encoding.UTF8.GetBytes("x" + new string('é', 5000)))!);
+    }
+
+    [Fact]
+    public void A_camera_name_with_accents_survives_the_trip_through_the_decoder()
+    {
+        // The test writer stores text as Latin-1, as older cameras and editors do.
+        var path = Write(TestImages.Exif(make: "Société Générale d'Optique", model: "Zoëtrope 3", lens: "Größe 50mm"));
+
+        var metadata = s_codec.Decode(path, "jpeg", 384).Metadata;
+
+        Assert.Equal("Société Générale d'Optique", metadata.CameraMake);
+        Assert.Equal("Zoëtrope 3", metadata.CameraModel);
+        Assert.Equal("Größe 50mm", metadata.LensModel);
+    }
+
     public static TheoryData<string, byte[]> BrokenExif => new()
     {
         { "directory offset past the end", TestImages.RawExif(0xFFFF_FFF0) },

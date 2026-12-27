@@ -21,5 +21,6 @@
     <Project Path="tests/NeonSift.Benchmarks/NeonSift.Benchmarks.csproj" />
     <Project Path="tests/NeonSift.Engine.Tests/NeonSift.Engine.Tests.csproj" />
     <Project Path="tests/NeonSift.UI.Tests/NeonSift.UI.Tests.csproj" />
+    <Project Path="tests/NeonSift.Web.Tests/NeonSift.Web.Tests.csproj" />
   </Folder>
 </Solution>

@@ -25,6 +25,49 @@ internal static class ExifText
         return text.Length <= MaxTextLength ? text : text[..MaxTextLength];
     }
 
+    private static readonly System.Text.UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Turns the bytes of an EXIF "ASCII" field into text. The standard says seven-bit ASCII;
+    /// cameras and editors also write UTF-8 and Latin-1 there. UTF-8 is tried first because
+    /// text in another encoding almost never happens to be valid UTF-8; what is not, is read
+    /// as Latin-1. The machine's own code page is never used, so the same file gives the same
+    /// text everywhere.
+    /// </summary>
+    public static string? Decode(ReadOnlySpan<byte> bytes)
+    {
+        // Far more than any field we keep; stops a missing terminator running away.
+        if (bytes.Length > MaxTextLength * 8)
+        {
+            bytes = bytes[..(MaxTextLength * 8)];
+
+            // The cut may fall inside a multi-byte character, which would make valid UTF-8
+            // look invalid and send the whole text down the Latin-1 path. Drop the
+            // character the cut touched: any trailing continuation bytes, then their lead.
+            var end = bytes.Length;
+            while (end > 0 && (bytes[end - 1] & 0xC0) == 0x80)
+            {
+                end--;
+            }
+
+            if (end > 0 && bytes[end - 1] >= 0xC0)
+            {
+                end--;
+            }
+
+            bytes = bytes[..end];
+        }
+
+        try
+        {
+            return Clean(s_strictUtf8.GetString(bytes));
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return Clean(System.Text.Encoding.Latin1.GetString(bytes));
+        }
+    }
+
     /// <summary>
     /// EXIF stores capture time as camera wall-clock text, and since EXIF 2.31 optionally the
     /// offset from UTC next to it. The result is always the wall-clock time, with the offset

@@ -1,0 +1,48 @@
+@inject INeonSiftClient Client
+
+<div class="ns-row" role="presentation">
+    @foreach (var cell in Row.Cells)
+    {
+        var asset = cell.Asset;
+        var mark = PhotoText.Mark(asset);
+        <button type="button"
+                class="ns-cell @(mark is null ? null : $"ns-cell-{mark.Kind}")"
+                role="listitem"
+                data-index="@cell.Index"
+                aria-label="@PhotoText.Label(asset)"
+                title="@(mark?.Explanation ?? asset.FileName)"
+                @key="asset.AssetId"
+                @onclick="() => OnOpen.InvokeAsync(cell.Index)"
+                @onkeydown="e => OnKey.InvokeAsync((cell.Index, e.Key))">
+            @if (asset.ThumbnailKey is { } key)
+            {
+                <img src="@Client.GetThumbnailUrl(key)" alt="" loading="lazy" decoding="async" draggable="false" />
+            }
+            else
+            {
+                <span class="ns-blank">@asset.FileName</span>
+            }
+            @if (cell.MonthLabel is { } month)
+            {
+                <span class="ns-month">@month</span>
+            }
+            @if (mark is not null)
+            {
+                <span class="ns-mark ns-mark-@mark.Kind">@mark.Text</span>
+            }
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public GridRow Row { get; set; } = null!;
+
+    /// <summary>Raised with the photo's position in the catalog.</summary>
+    [Parameter]
+    public EventCallback<int> OnOpen { get; set; }
+
+    /// <summary>Raised with the focused photo's position and the key pressed on it.</summary>
+    [Parameter]
+    public EventCallback<(int Index, string Key)> OnKey { get; set; }
+}

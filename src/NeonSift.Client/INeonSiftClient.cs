@@ -36,13 +36,26 @@ public interface INeonSiftClient
     /// <summary>A page of the catalog, newest first. The engine caps <paramref name="take"/> at 500.</summary>
     Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default);
 
+    /// <summary>One photo with the detail the inspector shows, or null when there is no such photo.</summary>
+    Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The address an <c>&lt;img&gt;</c> can load a thumbnail from. UI code never builds engine
+    /// addresses itself: where the picture comes from depends on the host (the web host serves
+    /// it from its own origin; a host on the engine's machine may point straight at the engine).
+    /// </summary>
+    /// <param name="key">A <see cref="AssetInfo.ThumbnailKey"/> or <see cref="AssetInfo.PreviewKey"/>.</param>
+    string GetThumbnailUrl(string key);
+
     Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The current ingestion status, then every change. Reconnects by itself when the
     /// connection drops; ends only when <paramref name="cancellationToken"/> is cancelled.
+    /// A null item means the connection to the engine was lost and is being retried; the
+    /// next status means it is back.
     /// </summary>
-    IAsyncEnumerable<IngestionStatus> WatchIngestionAsync(CancellationToken cancellationToken = default);
+    IAsyncEnumerable<IngestionStatus?> WatchIngestionAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>The engine answered a request with an error it could explain.</summary>

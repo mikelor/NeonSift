@@ -1,0 +1,160 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using NeonSift.Client;
+using NeonSift.Contracts;
+
+namespace NeonSift.UI.Tests;
+
+/// <summary>An engine client over a small library held in memory, with a status stream tests feed by hand.</summary>
+internal sealed class LibraryClient : FakeNeonSiftClient
+{
+    private static readonly Guid s_volume = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    public List<AssetInfo> Assets { get; } = [];
+
+    public List<RootInfo> Roots { get; } = [];
+
+    public List<VolumeInfo> Volumes { get; } = [];
+
+    public Dictionary<long, AssetDetail> Details { get; } = [];
+
+    /// <summary>What the status stream yields; null means the connection dropped.</summary>
+    public Channel<IngestionStatus?> Statuses { get; } = Channel.CreateUnbounded<IngestionStatus?>();
+
+    /// <summary>Every page asked for, as (skip, take).</summary>
+    public List<(int Skip, int Take)> Pages { get; } = [];
+
+    public List<string> Added { get; } = [];
+
+    public List<long> Removed { get; } = [];
+
+    public int ScansStarted { get; private set; }
+
+    public int ScansCancelled { get; private set; }
+
+    /// <summary>When set, adding a folder is refused with this.</summary>
+    public ApiError? AddError { get; set; }
+
+    /// <summary>When set, listing folders fails as if the engine were down.</summary>
+    public bool Unreachable { get; set; }
+
+    /// <summary>When set, the next look at the volumes fails with this, once.</summary>
+    public Exception? NextVolumesFailure { get; set; }
+
+    /// <summary>When set, listing photos fails with this until cleared.</summary>
+    public Exception? AssetsFailure { get; set; }
+
+    /// <summary>When set, starting a scan fails with this.</summary>
+    public Exception? ScanFailure { get; set; }
+
+    public int VolumeLooks { get; private set; }
+
+    /// <summary>A photo with only what a test cares about filled in.</summary>
+    public static AssetInfo Photo(
+        long id,
+        DateTime? capturedAt = null,
+        bool thumbnail = true,
+        bool online = true,
+        bool missing = false,
+        string? failure = null,
+        int? offsetMinutes = null) =>
+        new(
+            id,
+            s_volume,
+            $"IMG_{id:D4}.jpg",
+            "jpeg",
+            thumbnail ? $"{id:x32}_grid" : null,
+            thumbnail ? $"{id:x32}_preview" : null,
+            online,
+            missing,
+            capturedAt,
+            offsetMinutes,
+            4000,
+            3000,
+            "Maker",
+            "Maker Model 7",
+            null,
+            null,
+            null,
+            failure);
+
+    public static RootInfo Root(long id, string path, bool online = true, long photos = 0) =>
+        new(id, s_volume, "Pictures", path, online, photos);
+
+    public static VolumeInfo Volume(bool online, DateTimeOffset lastSeen) =>
+        new(s_volume, "Pictures", "NTFS", false, online, @"E:\", lastSeen);
+
+    public override Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default)
+    {
+        Pages.Add((skip, take));
+        if (AssetsFailure is { } failure)
+        {
+            return Task.FromException<AssetPage>(failure);
+        }
+
+        return Task.FromResult(new AssetPage([.. Assets.Skip(skip).Take(take)], Assets.Count, skip));
+    }
+
+    public override Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Details.GetValueOrDefault(assetId));
+
+    public override Task<IReadOnlyList<RootInfo>> GetRootsAsync(CancellationToken cancellationToken = default) =>
+        Unreachable
+            ? Task.FromException<IReadOnlyList<RootInfo>>(new HttpRequestException("connection refused"))
+            : Task.FromResult<IReadOnlyList<RootInfo>>([.. Roots]);
+
+    public override Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default)
+    {
+        VolumeLooks++;
+        if (NextVolumesFailure is { } failure)
+        {
+            NextVolumesFailure = null;
+            return Task.FromException<IReadOnlyList<VolumeInfo>>(failure);
+        }
+
+        lock (Volumes)
+        {
+            return Task.FromResult<IReadOnlyList<VolumeInfo>>([.. Volumes]);
+        }
+    }
+
+    public override Task<RootInfo> AddRootAsync(string path, CancellationToken cancellationToken = default)
+    {
+        Added.Add(path);
+        if (AddError is { } error)
+        {
+            return Task.FromException<RootInfo>(new NeonSiftApiException(error));
+        }
+
+        var root = Root(Roots.Count + 1, path.TrimStart('D', ':', '\\'));
+        Roots.Add(root);
+        return Task.FromResult(root);
+    }
+
+    public override Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default)
+    {
+        Removed.Add(rootId);
+        return Task.FromResult(Roots.RemoveAll(root => root.RootId == rootId) > 0);
+    }
+
+    public override Task StartScanAsync(CancellationToken cancellationToken = default)
+    {
+        ScansStarted++;
+        return ScanFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+    }
+
+    public override Task CancelScanAsync(CancellationToken cancellationToken = default)
+    {
+        ScansCancelled++;
+        return Task.CompletedTask;
+    }
+
+    public override async IAsyncEnumerable<IngestionStatus?> WatchIngestionAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var status in Statuses.Reader.ReadAllAsync(cancellationToken))
+        {
+            yield return status;
+        }
+    }
+}

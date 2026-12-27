@@ -1,0 +1,253 @@
+@implements IAsyncDisposable
+@inject INeonSiftClient Client
+@inject LibraryWatcher Watcher
+@inject IJSRuntime Js
+
+<div class="ns-grid" role="list" aria-label="Photos, newest first" @ref="_host" style="--ns-cell: @CellCss">
+    @if (_error is not null)
+    {
+        <div class="ns-empty">
+            <h2>The engine is not answering</h2>
+            <p class="ns-muted">@_error</p>
+            <button type="button" class="ns-button" @onclick="ReloadAsync">Try again</button>
+        </div>
+    }
+    else if (_total == 0)
+    {
+        <div class="ns-empty">
+            <h2>No photos yet</h2>
+            <p class="ns-muted">Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded.</p>
+            <a class="ns-button ns-button-primary" href="folders">Add a folder</a>
+        </div>
+    }
+    else if (_total is not null && _columns > 0)
+    {
+        <Virtualize @ref="_virtualize" TItem="GridRow" ItemsProvider="LoadRowsAsync" ItemComparer="GridRowComparer.Instance" ItemSize="_cell" OverscanCount="4">
+            <ItemContent Context="row">
+                <PhotoRow @key="row.Index" Row="row" OnOpen="Open" OnKey="OnKeyAsync" />
+            </ItemContent>
+            <Placeholder>
+                <div class="ns-row ns-row-loading"></div>
+            </Placeholder>
+        </Virtualize>
+    }
+</div>
+
+@if (_open is { } index && _total is { } total)
+{
+    <PhotoViewer Index="index" Total="total" IndexChanged="i => _open = i" OnClose="CloseAsync" />
+}
+
+@code {
+    /// <summary>Photos are drawn as squares about this wide; the grid fits as many as it can.</summary>
+    private const double TargetCell = 176;
+
+    private ElementReference _host;
+    private Virtualize<GridRow>? _virtualize;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _observer;
+    private DotNetObjectReference<PhotoGrid>? _self;
+
+    private long? _total;
+    private int _columns;
+    private float _cell;
+    private int? _open;
+    private string? _error;
+
+    private string CellCss => FormattableString.Invariant($"{_cell:0.###}px");
+
+    protected override async Task OnInitializedAsync() => await LoadTotalAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        Watcher.ContentChanged += OnContentChanged;
+        Watcher.Start();
+
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/NeonSift.UI/neonsift.js");
+            _observer = await _module.InvokeAsync<IJSObjectReference>("observeWidth", _host, _self);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page went away while it was loading.
+        }
+    }
+
+    /// <summary>Called by the browser when the grid's width is known or changes.</summary>
+    [JSInvokable]
+    public async Task OnWidthChanged(double width)
+    {
+        var columns = Math.Max(2, (int)Math.Round(width / TargetCell));
+        var cell = (float)(Math.Floor(width) / columns);
+        if (columns == _columns && Math.Abs(cell - _cell) < 0.01f)
+        {
+            return;
+        }
+
+        var reflow = columns != _columns && _columns > 0;
+        (_columns, _cell) = (columns, cell);
+        if (reflow && _virtualize is not null)
+        {
+            // A different number per row: every row holds different photos now.
+            await _virtualize.RefreshDataAsync();
+        }
+
+        StateHasChanged();
+    }
+
+    private async ValueTask<ItemsProviderResult<GridRow>> LoadRowsAsync(ItemsProviderRequest request)
+    {
+        try
+        {
+            var (rows, total) = await GridPager.LoadRowsAsync(Client, request.StartIndex, request.Count, _columns, request.CancellationToken);
+            _total = total;
+            return new ItemsProviderResult<GridRow>(rows, GridPager.RowCount(total, _columns));
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !request.CancellationToken.IsCancellationRequested))
+        {
+            // The engine is away or too slow. The rows asked for stay as empty frames and the
+            // grid keeps its length; the status strip says why, and the next change the
+            // engine reports reloads them.
+            return new ItemsProviderResult<GridRow>([], GridPager.RowCount(_total ?? 0, _columns));
+        }
+    }
+
+    private async Task LoadTotalAsync()
+    {
+        try
+        {
+            _total = (await Client.GetAssetsAsync(0, 1)).Total;
+            _error = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadTotalAsync();
+        if (_virtualize is not null)
+        {
+            await _virtualize.RefreshDataAsync();
+        }
+    }
+
+    // New photos, new previews, or a volume coming or going. Virtualize keeps its scroll
+    // position across a refresh, so the reader does not lose their place.
+    private void OnContentChanged() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            var hadNone = _total is null or 0;
+            if (_virtualize is not null)
+            {
+                await _virtualize.RefreshDataAsync();
+            }
+
+            if (hadNone || _virtualize is null)
+            {
+                await LoadTotalAsync();
+            }
+
+            StateHasChanged();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The grid went away while the reload was on its way. Engine failures are
+            // handled where the rows and the total are loaded.
+        }
+    });
+
+    private void Open(int index) => _open = index;
+
+    private async Task CloseAsync()
+    {
+        var index = _open;
+        _open = null;
+        if (index is { } i)
+        {
+            await FocusAsync(i);
+        }
+    }
+
+    // Arrow keys move between photos, as in any file browser.
+    private async Task OnKeyAsync((int Index, string Key) pressed)
+    {
+        if (_open is not null || _columns == 0 || _total is not { } total)
+        {
+            return;
+        }
+
+        var step = pressed.Key switch
+        {
+            "ArrowRight" => 1,
+            "ArrowLeft" => -1,
+            "ArrowDown" => _columns,
+            "ArrowUp" => -_columns,
+            "PageDown" => _columns * 4,
+            "PageUp" => -_columns * 4,
+            _ => 0,
+        };
+
+        if (step != 0)
+        {
+            await FocusAsync((int)Math.Clamp(pressed.Index + (long)step, 0, total - 1));
+        }
+    }
+
+    private async Task FocusAsync(int index)
+    {
+        if (_module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!await _module.InvokeAsync<bool>("focusCell", _host, index))
+            {
+                // Not rendered: bring its row into view, let Virtualize catch up, try once more.
+                await _module.InvokeVoidAsync("scrollToRow", _host, index / _columns, _cell);
+                await Task.Delay(120);
+                await _module.InvokeAsync<bool>("focusCell", _host, index);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page went away.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Watcher.ContentChanged -= OnContentChanged;
+        try
+        {
+            if (_observer is not null)
+            {
+                await _observer.InvokeVoidAsync("dispose");
+                await _observer.DisposeAsync();
+            }
+
+            if (_module is not null)
+            {
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser is already gone; there is nothing left to release there.
+        }
+
+        _self?.Dispose();
+    }
+}

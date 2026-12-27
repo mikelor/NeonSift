@@ -1,0 +1,204 @@
+@inject INeonSiftClient Client
+
+<div class="ns-viewer" role="dialog" aria-modal="true" aria-label="Photo" tabindex="-1" @ref="_dialog" @onkeydown="OnKeyDownAsync">
+    <div class="ns-stage">
+        @if (_error is not null)
+        {
+            <p class="ns-stage-note" role="alert">
+                <strong>The engine is not answering</strong>
+                @_error
+                <button type="button" class="ns-button ns-retry" @onclick="RetryAsync">Try again</button>
+            </p>
+        }
+        else if (_asset is null)
+        {
+            <p class="ns-stage-note">@(_notFound ? "This photo is no longer in the catalog." : "Opening…")</p>
+        }
+        else if (_asset.PreviewKey is { } key)
+        {
+            <img src="@Client.GetThumbnailUrl(key)" alt="@_asset.FileName" @key="key" />
+        }
+        else
+        {
+            <p class="ns-stage-note">
+                <strong>No preview for this photo</strong>
+                @(PhotoText.Mark(_asset)?.Explanation)
+            </p>
+        }
+        <button type="button" class="ns-step ns-step-prev" aria-label="Previous photo" disabled="@(Index <= 0)" @onclick="() => StepAsync(-1)">‹</button>
+        <button type="button" class="ns-step ns-step-next" aria-label="Next photo" disabled="@(Index >= Total - 1)" @onclick="() => StepAsync(1)">›</button>
+    </div>
+
+    <aside class="ns-inspector" aria-label="Details">
+        <button type="button" class="ns-button ns-button-quiet ns-close" @onclick="OnClose">Close</button>
+        @if (_asset is not null)
+        {
+            <h2>@_asset.FileName</h2>
+            <p class="ns-position">@((Index + 1).ToString("N0")) of @Total.ToString("N0")</p>
+
+            @if (_asset.IsMissing)
+            {
+                <p class="ns-notice ns-notice-missing">The file is missing. @VolumeName is connected, but the file is no longer in this folder. If it was moved to a watched folder, the next scan finds it again.</p>
+            }
+            else if (!_asset.IsVolumeOnline)
+            {
+                <p class="ns-notice">This photo is on @VolumeName, which is not connected. Connect it to scan or open the original.</p>
+            }
+
+            <dl class="ns-facts">
+                <dt>Taken</dt>
+                <dd>@PhotoText.CapturedAt(_asset)</dd>
+                @if (_asset is { Width: { } width, Height: { } height })
+                {
+                    <dt>Size</dt>
+                    <dd>@width.ToString("N0") × @height.ToString("N0") (@((width * (double)height / 1e6).ToString("N1")) MP)</dd>
+                }
+                @if (Camera is { } camera)
+                {
+                    <dt>Camera</dt>
+                    <dd>@camera</dd>
+                }
+                @if (_asset.LensModel is { } lens)
+                {
+                    <dt>Lens</dt>
+                    <dd>@lens</dd>
+                }
+                @if (_asset is { Latitude: { } latitude, Longitude: { } longitude })
+                {
+                    <dt>Location</dt>
+                    <dd>@latitude.ToString("F5"), @longitude.ToString("F5")</dd>
+                }
+                <dt>Format</dt>
+                <dd>@PhotoText.Format(_asset.MediaType)</dd>
+                @if (_detail is not null)
+                {
+                    <dt>File size</dt>
+                    <dd>@PhotoText.FileSize(_detail.FileSizeBytes)</dd>
+                    <dt>Volume</dt>
+                    <dd>@(_detail.VolumeLabel.Length == 0 ? "Unnamed volume" : _detail.VolumeLabel)</dd>
+                    <dt>Folder</dt>
+                    <dd>@(_detail.Folder.Length == 0 ? "Top level" : _detail.Folder)</dd>
+                }
+            </dl>
+        }
+    </aside>
+</div>
+
+@code {
+    private ElementReference _dialog;
+    private AssetInfo? _asset;
+    private AssetDetail? _detail;
+    private int _loaded = -1;
+    private bool _notFound;
+    private string? _error;
+
+    /// <summary>The photo's position in the catalog, newest first.</summary>
+    [Parameter, EditorRequired]
+    public int Index { get; set; }
+
+    [Parameter]
+    public EventCallback<int> IndexChanged { get; set; }
+
+    /// <summary>Photos in the catalog.</summary>
+    [Parameter, EditorRequired]
+    public long Total { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private string VolumeName => _detail is { VolumeLabel.Length: > 0 } detail ? $"the volume “{detail.VolumeLabel}”" : "its volume";
+
+    private string? Camera => (_asset?.CameraMake, _asset?.CameraModel) switch
+    {
+        (null, null) => null,
+        ({ } make, null) => make,
+        (null, { } model) => model,
+        // Most cameras repeat the maker's name in the model.
+        ({ } make, { } model) => model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? model : $"{make} {model}",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // A photo is looked up by position once, when it is opened or stepped to. After that
+        // the viewer holds that photo (its details are fetched by id), so a scan adding
+        // photos does not change the picture under the reader; only the next step is by
+        // position again.
+        if (Index != _loaded)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task RetryAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loaded = Index;
+        _error = null;
+        try
+        {
+            // The preview shows as soon as the photo is known; the inspector's extras follow.
+            var page = await Client.GetAssetsAsync(Index, 1);
+            if (_loaded != Index)
+            {
+                return;
+            }
+
+            _asset = page.Items.Count > 0 ? page.Items[0] : null;
+            _notFound = _asset is null;
+            _detail = null;
+            StateHasChanged();
+
+            if (_asset is { } asset)
+            {
+                var detail = await Client.GetAssetAsync(asset.AssetId);
+                if (_loaded == Index)
+                {
+                    _detail = detail;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Said on screen, with a way to try again; never left at "Opening…".
+            _asset = null;
+            _detail = null;
+            _notFound = false;
+            _error = ex.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // So the arrow keys and Escape work without a click first.
+            await _dialog.FocusAsync();
+        }
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                await StepAsync(-1);
+                break;
+            case "ArrowRight":
+                await StepAsync(1);
+                break;
+            case "Escape":
+                await OnClose.InvokeAsync();
+                break;
+        }
+    }
+
+    private async Task StepAsync(int by)
+    {
+        var next = Index + by;
+        if (next >= 0 && next < Total)
+        {
+            await IndexChanged.InvokeAsync(next);
+        }
+    }
+}

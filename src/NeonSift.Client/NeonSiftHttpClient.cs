@@ -7,7 +7,13 @@ using NeonSift.Contracts;
 namespace NeonSift.Client;
 
 /// <summary>Talks to the engine's HTTP API. The <see cref="HttpClient"/> supplies the base address.</summary>
-public sealed class NeonSiftHttpClient(HttpClient http) : INeonSiftClient
+/// <param name="http">Supplies the engine's base address.</param>
+/// <param name="thumbnailBase">
+/// Where a browser loads thumbnails from, ending in a slash. Leave null when the browser can
+/// reach the engine itself; a host that forwards thumbnails passes its own path, for example
+/// <c>thumbs/</c>.
+/// </param>
+public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = null) : INeonSiftClient
 {
     private static readonly TimeSpan s_firstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxRetryDelay = TimeSpan.FromSeconds(15);
@@ -79,17 +85,41 @@ public sealed class NeonSiftHttpClient(HttpClient http) : INeonSiftClient
             cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty page.");
 
+    public async Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets/{assetId}"), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AssetDetail, cancellationToken).ConfigureAwait(false);
+    }
+
+    public string GetThumbnailUrl(string key)
+    {
+        // Keys are hex digits, an underscore and a size name; escaping is for anything else
+        // that might be passed by mistake.
+        var escaped = Uri.EscapeDataString(key);
+        return thumbnailBase is not null
+            ? thumbnailBase + escaped
+            : new Uri(http.BaseAddress ?? throw new InvalidOperationException("The engine address is not set."), $"api/v1/thumbs/{escaped}").ToString();
+    }
+
     public async Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/ingestion/status", NeonSiftJsonContext.Default.IngestionStatus, cancellationToken)
             .ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty ingestion status.");
 
-    public async IAsyncEnumerable<IngestionStatus> WatchIngestionAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<IngestionStatus?> WatchIngestionAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var delay = s_firstRetryDelay;
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            var lost = false;
             var events = ReadEventsAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
             try
             {
@@ -105,6 +135,7 @@ public sealed class NeonSiftHttpClient(HttpClient http) : INeonSiftClient
                     catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException && !cancellationToken.IsCancellationRequested)
                     {
                         // The engine is restarting or the network dropped. Connect again below.
+                        lost = true;
                         break;
                     }
 
@@ -115,6 +146,11 @@ public sealed class NeonSiftHttpClient(HttpClient http) : INeonSiftClient
             finally
             {
                 await events.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (lost)
+            {
+                yield return null;
             }
 
             try

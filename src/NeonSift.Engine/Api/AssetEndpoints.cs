@@ -16,6 +16,7 @@ internal static class AssetEndpoints
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/assets", ListAssetsAsync).WithName("ListAssets");
+        routes.MapGet("/assets/{assetId:long}", GetAssetAsync).WithName("GetAsset");
         routes.MapGet("/thumbs/{key}", GetThumbnailAsync).WithName("GetThumbnail");
         return routes;
     }
@@ -27,9 +28,34 @@ internal static class AssetEndpoints
         take = Math.Clamp(take, 1, MaxPageSize);
 
         var mounts = await volumes.GetMountsAsync(cancellationToken);
-        var (rows, total) = database.Read(connection => (AssetStore.List(connection, skip, take), AssetStore.Count(connection).Assets));
+        var (rows, total) = database.Read(connection => (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection)));
 
         return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))], total, skip));
+    }
+
+    private static async Task<Results<Ok<AssetDetail>, NotFound>> GetAssetAsync(
+        long assetId, CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken)
+    {
+        var mounts = await volumes.GetMountsAsync(cancellationToken);
+        var found = database.Read(connection =>
+        {
+            var row = AssetStore.GetListing(connection, assetId);
+            var label = row is null ? null : VolumeStore.ListVolumes(connection).FirstOrDefault(v => v.VolumeId == row.VolumeId)?.Label;
+            return (row, label);
+        });
+
+        if (found.row is not { } asset)
+        {
+            return TypedResults.NotFound();
+        }
+
+        // The folder is relative to the volume: enough to find the file once the volume is
+        // connected, without telling a client where on the engine's machine it is mounted.
+        return TypedResults.Ok(new AssetDetail(
+            ToInfo(asset, mounts.ContainsKey(asset.VolumeId)),
+            found.label ?? string.Empty,
+            Path.GetDirectoryName(asset.RelativePath) ?? string.Empty,
+            asset.FileSizeBytes));
     }
 
     /// <summary>
@@ -42,6 +68,7 @@ internal static class AssetEndpoints
         HttpContext http,
         ThumbnailCache cache,
         CatalogDatabase database,
+        VolumeCatalog volumes,
         IngestionService ingestion,
         CancellationToken cancellationToken)
     {
@@ -60,15 +87,25 @@ internal static class AssetEndpoints
 
         // No file. If the catalog says this content has a thumbnail, the cache has lost it
         // (cleared by hand, disk trouble): make it again and tell the client to come back.
-        var owners = await database.WriteAsync(
+        var (holders, requeued) = await database.WriteAsync(
             (connection, transaction) => AssetStore.RequeueThumbnails(connection, transaction, contentHash),
             cancellationToken);
-        if (owners == 0)
+
+        // "Come back shortly" is only true if an original is within reach. When every copy is
+        // on a volume that is not connected, there is nothing to wait for: the thumbnail is
+        // made when the volume returns, and until then the honest answer is that there is none.
+        var mounts = await volumes.GetMountsAsync(cancellationToken);
+        if (!holders.Exists(mounts.ContainsKey))
         {
             return TypedResults.NotFound();
         }
 
-        ingestion.RequestScan();
+        // Only the request that queued it starts a scan; retries while it is being made do not.
+        if (requeued > 0)
+        {
+            ingestion.RequestScan();
+        }
+
         http.Response.Headers.RetryAfter = "5";
         return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }

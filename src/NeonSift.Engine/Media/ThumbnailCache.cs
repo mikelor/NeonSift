@@ -73,6 +73,60 @@ internal sealed class ThumbnailCache(CatalogOptions options)
     }
 
     /// <summary>
+    /// Removes temporary files a crash or power cut left between "written" and "renamed".
+    /// Only names this class produces (<c>*.jpg.{32 hex}.tmp</c>) and only ones old enough
+    /// that no worker can still be writing them.
+    /// </summary>
+    /// <returns>How many were removed.</returns>
+    public int SweepAbandoned(TimeSpan olderThan, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(Root))
+        {
+            return 0;
+        }
+
+        var removed = 0;
+        foreach (var path in Directory.EnumerateFiles(Root, "*.jpg.*.tmp", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsTemporaryName(Path.GetFileName(path)))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (utcNow - File.GetLastWriteTimeUtc(path) >= olderThan)
+                {
+                    File.Delete(path);
+                    removed++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // In use after all, or already gone. The next start looks again.
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>True for <c>{key}.jpg.{32 hex digits}.tmp</c>, the only temporary name <see cref="Store"/> makes.</summary>
+    private static bool IsTemporaryName(ReadOnlySpan<char> name)
+    {
+        const string Middle = ".jpg.";
+        const string End = ".tmp";
+        var middle = name.IndexOf(Middle, StringComparison.Ordinal);
+        if (middle < 0 || !name.EndsWith(End, StringComparison.Ordinal) || !TryParseKey(name[..middle], out _, out _))
+        {
+            return false;
+        }
+
+        var unique = name[(middle + Middle.Length)..^End.Length];
+        return unique.Length == 32 && !unique.ContainsAnyExcept("0123456789abcdef");
+    }
+
+    /// <summary>
     /// Writes a thumbnail so that readers only ever see a whole file: to a temporary name
     /// first, then renamed into place. A file that is already there is left alone: the name
     /// comes from the content, so it holds the same picture, and never replacing it means a
