@@ -36,8 +36,8 @@ public sealed class SystemInfoCardTests : BunitContext
             Assert.Contains("Engine unreachable: connection refused", card.Markup, StringComparison.Ordinal));
     }
 
-    private sealed class StubClient(Func<Task<SystemInfo>> result) : INeonSiftClient
+    private sealed class StubClient(Func<Task<SystemInfo>> result) : FakeNeonSiftClient
     {
-        public Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) => result();
+        public override Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) => result();
     }
 }

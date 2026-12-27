@@ -1,0 +1,339 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using NeonSift.Contracts;
+using NeonSift.Engine.Data;
+using NeonSift.Engine.Volumes;
+
+namespace NeonSift.Engine.Ingestion;
+
+/// <summary>
+/// Runs the ingestion pipeline: walks the watched folders and pushes assets through the
+/// stages, each with its own bounded queue and workers so slow I/O in one does not block
+/// another. Progress lives in the catalog, so a run that is cancelled, crashes or loses its
+/// drive is picked up by the next run from where it stopped.
+/// </summary>
+internal sealed partial class IngestionService(
+    CatalogDatabase database,
+    VolumeCatalog volumes,
+    Scanner scanner,
+    IEnumerable<IPipelineStage> stages,
+    IngestionStatusHub hub,
+    TimeProvider time,
+    IConfiguration configuration,
+    ILogger<IngestionService> logger) : BackgroundService
+{
+    public const string ScanOnStartupKey = "Engine:ScanOnStartup";
+
+    private const int QueueCapacity = 256;
+    private static readonly TimeSpan s_statusInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly IPipelineStage[] _stages = [.. stages];
+    private readonly SemaphoreSlim _oneRun = new(1, 1);
+
+    // One slot: a request made while a run is in progress means "run once more afterwards";
+    // further requests add nothing and TryWrite turns them away.
+    private readonly Channel<bool> _requests = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+
+    private CancellationTokenSource? _currentRun;
+    private int _pendingRequests;
+
+    /// <summary>The result of the most recent run, or null before the first one ends.</summary>
+    public IngestionRunResult? LastRun { get; private set; }
+
+    /// <summary>True from the moment a run is requested until the pipeline is idle again.</summary>
+    public bool IsBusy => Volatile.Read(ref _pendingRequests) > 0;
+
+    /// <summary>Asks for a scan of every watched folder. Returns at once.</summary>
+    public void RequestScan()
+    {
+        if (_requests.Writer.TryWrite(true))
+        {
+            Interlocked.Increment(ref _pendingRequests);
+        }
+    }
+
+    /// <summary>Stops the run in progress, if any. What it has stored stays stored.</summary>
+    public void CancelCurrentRun()
+    {
+        try
+        {
+            Volatile.Read(ref _currentRun)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The run ended between the read and the cancel; nothing left to stop.
+        }
+    }
+
+    /// <summary>The live status while a run is in progress; fresh catalog totals otherwise.</summary>
+    public IngestionStatus GetStatus()
+    {
+        if (_oneRun.CurrentCount > 0 && hub.Current is Idle)
+        {
+            hub.Publish(ReadIdle());
+        }
+
+        return hub.Current;
+    }
+
+    /// <summary>Runs the pipeline once, from walking the watched folders to an empty queue.</summary>
+    public async Task<IngestionRunResult> RunOnceAsync(CancellationToken cancellationToken)
+    {
+        await _oneRun.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Volatile.Write(ref _currentRun, run);
+
+        var counters = new IngestionCounters();
+        var started = Stopwatch.GetTimestamp();
+        var offlineRoots = 0;
+        var cancelled = false;
+
+        try
+        {
+            using var reporting = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+            var reporter = ReportAsync(counters, started, reporting.Token);
+            try
+            {
+                offlineRoots = await RunPipelineAsync(counters, run).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (run.IsCancellationRequested)
+            {
+                cancelled = true;
+            }
+            finally
+            {
+                await reporting.CancelAsync().ConfigureAwait(false);
+                await reporter.ConfigureAwait(false);
+            }
+
+            var result = new IngestionRunResult(
+                counters.Discovered, counters.Unchanged, counters.Added, counters.Changed, counters.Restored, counters.Missing,
+                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Failed, offlineRoots, cancelled,
+                Stopwatch.GetElapsedTime(started));
+
+            LastRun = result;
+            LogRunFinished(result);
+            hub.Publish(ReadIdle());
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            hub.Publish(new Faulted("ingestion", ex.GetType().Name));
+            throw;
+        }
+        finally
+        {
+            Volatile.Write(ref _currentRun, null);
+            _oneRun.Release();
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        hub.Publish(ReadIdle());
+
+        var scanOnStartup = !string.Equals(configuration[ScanOnStartupKey], "false", StringComparison.OrdinalIgnoreCase);
+        if (scanOnStartup && database.Read(connection => VolumeStore.ListRoots(connection)).Count > 0)
+        {
+            RequestScan();
+        }
+
+        try
+        {
+            await foreach (var _ in _requests.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    await RunOnceAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Reported through the status as Faulted. The service stays up so the
+                    // next request can try again.
+                    LogRunFailed(ex);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _pendingRequests);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal shutdown.
+        }
+    }
+
+    public override void Dispose()
+    {
+        _oneRun.Dispose();
+        base.Dispose();
+    }
+
+    /// <returns>The number of watched folders skipped because their volume is offline.</returns>
+    private async Task<int> RunPipelineAsync(IngestionCounters counters, CancellationTokenSource run)
+    {
+        var cancellationToken = run.Token;
+        var mounts = await volumes.RefreshMountsAsync(cancellationToken).ConfigureAwait(false);
+        var knownVolumes = database.Read(connection => VolumeStore.ListVolumes(connection)).ToDictionary(v => v.VolumeId);
+        var roots = database.Read(connection => VolumeStore.ListRoots(connection));
+        var context = new PipelineRun(mounts, counters);
+        var offlineRoots = roots.Count(root => !mounts.ContainsKey(root.VolumeId));
+
+        var queues = _stages.Select(_ => Channel.CreateBounded<long>(QueueCapacity)).ToArray();
+        var tasks = new List<Task>();
+
+        // Feeds the first stage: what earlier runs left, then everything the walk finds.
+        var feedFirst = Guarded(run, async () =>
+        {
+            var first = queues.Length > 0 ? queues[0].Writer : null;
+
+            async ValueTask EmitAsync(long assetId, CancellationToken token)
+            {
+                if (first is not null)
+                {
+                    counters.AddQueued();
+                    await first.WriteAsync(assetId, token).ConfigureAwait(false);
+                }
+            }
+
+            if (first is not null)
+            {
+                foreach (var assetId in database.Read(_stages[0].FindPending))
+                {
+                    await EmitAsync(assetId, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            foreach (var root in roots)
+            {
+                if (!mounts.TryGetValue(root.VolumeId, out var mountPath))
+                {
+                    // Offline: its assets stay as they are. Nothing is marked missing.
+                    continue;
+                }
+
+                counters.ScanningVolume = knownVolumes.TryGetValue(root.VolumeId, out var volume) ? volume.Label : string.Empty;
+                await scanner.ScanRootAsync(root.VolumeId, mountPath, root.RelativePath, counters, EmitAsync, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            counters.ScanningVolume = null;
+        });
+        tasks.Add(feedFirst);
+
+        var upstream = feedFirst;
+        for (var i = 0; i < _stages.Length; i++)
+        {
+            var stage = _stages[i];
+            var input = queues[i];
+            var output = i + 1 < queues.Length ? queues[i + 1].Writer : null;
+            var isFirst = i == 0;
+
+            // Later stages also pick up what earlier runs left for them.
+            var feed = isFirst
+                ? Task.CompletedTask
+                : Guarded(run, async () =>
+                {
+                    foreach (var assetId in database.Read(stage.FindPending))
+                    {
+                        await input.Writer.WriteAsync(assetId, cancellationToken).ConfigureAwait(false);
+                    }
+                });
+
+            // The queue closes when nothing can add to it any more, whatever the reason.
+            var producers = Task.WhenAll(upstream, feed);
+            var close = producers.ContinueWith(
+                static (_, state) => ((ChannelWriter<long>)state!).TryComplete(),
+                input.Writer, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+            var workers = Task.WhenAll(Enumerable.Range(0, stage.Concurrency).Select(_ => Guarded(run, async () =>
+            {
+                await foreach (var assetId in input.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var next = await stage.ProcessAsync(assetId, context, cancellationToken).ConfigureAwait(false);
+                    if (isFirst)
+                    {
+                        counters.AddProcessed();
+                    }
+
+                    if (next is { } forward && output is not null)
+                    {
+                        await output.WriteAsync(forward, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            })));
+
+            tasks.Add(feed);
+            tasks.Add(close);
+            tasks.Add(workers);
+            upstream = workers;
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return offlineRoots;
+    }
+
+    /// <summary>
+    /// Runs part of the pipeline; if it fails, stops the rest so nothing waits for ever on a
+    /// queue that is no longer read or written.
+    /// </summary>
+    private static async Task Guarded(CancellationTokenSource run, Func<Task> work)
+    {
+        try
+        {
+            await Task.Yield();
+            await work().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await run.CancelAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Publishes progress a few times a second instead of once per file.</summary>
+    private async Task ReportAsync(IngestionCounters counters, long started, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(s_statusInterval, time);
+        try
+        {
+            // The first report comes after one interval, so a run that has nothing to do
+            // goes from idle to idle without flickering through "processing".
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (counters.ScanningVolume is { } label)
+                {
+                    hub.Publish(new Scanning(label, counters.Discovered));
+                }
+                else
+                {
+                    var seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+                    var processed = counters.Processed;
+                    hub.Publish(new Processing(
+                        counters.Hashed, 0, 0,
+                        Math.Max(0, counters.Queued - processed),
+                        seconds > 0 ? Math.Round(processed / seconds, 1) : 0,
+                        "none"));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The run ended; the caller publishes the final status.
+        }
+    }
+
+    private Idle ReadIdle()
+    {
+        var counts = database.Read(AssetStore.Count);
+        return new Idle(counts.Assets, counts.Browsable, counts.Searchable);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion run finished: {Result}")]
+    private partial void LogRunFinished(IngestionRunResult result);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Ingestion run failed")]
+    private partial void LogRunFailed(Exception exception);
+}

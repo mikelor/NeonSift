@@ -23,7 +23,7 @@ Report as Important (fix before merging):
   - downloading a model or an execution provider the way the design document describes;
   - OpenTelemetry export in `src/NeonSift.ServiceDefaults`, which only runs when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the Aspire development loop).
 - The engine listening on anything other than loopback by default, or a LAN endpoint that can be reached without the pairing token (design document, section 6.3).
-- An endpoint that takes a file path from the client, or builds one from client input, instead of looking the file up by an id in the catalog.
+- An endpoint that takes a file path from the client, or builds one from client input, instead of looking the file up by an id in the catalog. The one exception is `POST /api/v1/roots`, which has to be told which folder to watch: it must stay limited to loopback callers, validate through `RootPath.Canonicalize`, and only ever read the folder. A second endpoint that takes a path is still a finding.
 - A secret, key, token or personal path committed. Committed build output (`artifacts/`, `bin/`, `obj/`) or model files that belong outside git (`models/` is ignored for this reason).
 
 **The user's photos**

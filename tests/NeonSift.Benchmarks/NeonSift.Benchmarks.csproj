@@ -6,7 +6,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\NeonSift.Engine\NeonSift.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="System.Numerics.Tensors" />
   </ItemGroup>
 

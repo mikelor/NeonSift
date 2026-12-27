@@ -3,7 +3,21 @@
   <PropertyGroup>
     <PublishAot>true</PublishAot>
     <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <!-- CsWin32 generates pointer-based P/Invoke declarations (no runtime marshalling, AOT-safe). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+    <PackageReference Include="System.IO.Hashing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Data\Migrations\*.sql" />
+    <InternalsVisibleTo Include="NeonSift.Engine.Tests" />
+    <InternalsVisibleTo Include="NeonSift.Benchmarks" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
