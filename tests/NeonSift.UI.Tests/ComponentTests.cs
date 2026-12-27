@@ -236,6 +236,39 @@ public sealed class PhotoViewerTests : UiTestContext
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_engine_that_does_not_answer_is_said_on_screen_with_a_way_to_try_again(bool timeout)
+    {
+        Library.AssetsFailure = timeout ? new TaskCanceledException("The request timed out.") : new HttpRequestException("connection refused");
+
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+
+        viewer.WaitForAssertion(() =>
+            Assert.Contains("The engine is not answering", viewer.Find("[role=alert]").TextContent, StringComparison.Ordinal));
+        Assert.DoesNotContain("Opening", viewer.Markup, StringComparison.Ordinal);
+
+        Library.AssetsFailure = null;
+        viewer.Find(".ns-retry").Click();
+
+        viewer.WaitForAssertion(() => Assert.Equal("IMG_0002.jpg", viewer.Find("h2").TextContent));
+        Assert.Empty(viewer.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public void A_photo_that_is_open_stays_the_same_photo_when_others_arrive_ahead_of_it()
+    {
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+        viewer.WaitForAssertion(() => Assert.Equal("IMG_0002.jpg", viewer.Find("h2").TextContent));
+
+        // A scan adds a newer photo, so position 1 now holds a different one.
+        Library.Assets.Insert(0, LibraryClient.Photo(99));
+        viewer.Render(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 4));
+
+        Assert.Equal("IMG_0002.jpg", viewer.Find("h2").TextContent);
+    }
+
     [Fact]
     public void A_position_past_the_end_says_the_photo_is_gone()
     {
@@ -364,6 +397,19 @@ public sealed class FoldersTests : UiTestContext
     }
 
     [Fact]
+    public void A_scan_or_a_removal_the_engine_does_not_answer_is_reported_and_the_page_lives_on()
+    {
+        Library.Roots.Add(LibraryClient.Root(1, "Photos"));
+        var page = RenderFolders(onEngineMachine: true);
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".ns-folders li")));
+
+        Library.ScanFailure = new HttpRequestException("connection refused");
+        page.FindAll("button").Single(button => button.TextContent.StartsWith("Scan", StringComparison.Ordinal)).Click();
+
+        page.WaitForAssertion(() => Assert.Contains("The engine is not answering: connection refused", page.Find("[role=alert]").TextContent, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_engine_that_does_not_answer_is_reported_not_shown_as_an_empty_list()
     {
         Library.Unreachable = true;
@@ -409,6 +455,57 @@ public sealed class PhotoGridTests : UiTestContext
 
 public sealed class LibraryWatcherTests
 {
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Xunit.TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task A_volume_coming_or_going_tells_the_grid_and_a_failed_look_does_not_end_the_watch()
+    {
+        var client = new LibraryClient();
+        await using var watcher = new LibraryWatcher(client, TimeProvider.System, TimeSpan.FromMilliseconds(20));
+        var content = 0;
+        watcher.ContentChanged += () => Interlocked.Increment(ref content);
+        watcher.Start();
+
+        // The first look, at an empty catalog, is not news.
+        await UntilAsync(() => client.VolumeLooks >= 2);
+        Assert.Equal(0, content);
+
+        // The first volume appearing is.
+        lock (client.Volumes)
+        {
+            client.Volumes.Add(LibraryClient.Volume(online: true, DateTimeOffset.UtcNow));
+        }
+
+        await UntilAsync(() => Volatile.Read(ref content) == 1);
+        Assert.True(Assert.Single(watcher.Volumes).IsOnline);
+
+        // A look that times out, then one that cannot connect: the watch carries on with the last answer.
+        var looks = client.VolumeLooks;
+        client.NextVolumesFailure = new TaskCanceledException("The request timed out.");
+        await UntilAsync(() => client.VolumeLooks >= looks + 2);
+        client.NextVolumesFailure = new HttpRequestException("connection refused");
+        await UntilAsync(() => client.VolumeLooks >= looks + 4);
+        Assert.Equal(1, Volatile.Read(ref content));
+        Assert.Single(watcher.Volumes);
+
+        // Unplugged: the grid is told, so its offline marks appear.
+        lock (client.Volumes)
+        {
+            client.Volumes[0] = LibraryClient.Volume(online: false, DateTimeOffset.UtcNow);
+        }
+
+        await UntilAsync(() => Volatile.Read(ref content) == 2);
+        Assert.False(Assert.Single(watcher.Volumes).IsOnline);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);

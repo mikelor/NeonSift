@@ -31,6 +31,8 @@ public sealed class GridPagerTests : IDisposable
     [InlineData(5, 5, 1)]
     [InlineData(6, 5, 2)]
     [InlineData(100_000, 9, 11_112)]
+    [InlineData(10, 0, 0)]              // before the width is known: no rows, not a division by zero
+    [InlineData(10, -1, 0)]
     public void Rows_needed_round_up(long total, int columns, int expected) =>
         Assert.Equal(expected, GridPager.RowCount(total, columns));
 

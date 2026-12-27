@@ -23,9 +23,7 @@
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
 
-    // The web host runs beside the engine, so a browser on this machine is on the engine's
-    // machine. Decided here, from the connection, and handed to the interactive components
-    // as a protected parameter: a page cannot claim it for itself.
-    private bool IsOnEngineMachine =>
-        HttpContext?.Connection.RemoteIpAddress is not { } remote || System.Net.IPAddress.IsLoopback(remote);
+    // Decided here, from the connection, and handed to the interactive components as a
+    // parameter: a page cannot claim it for itself.
+    private bool IsOnEngineMachine => HostLocality.IsOnEngineMachine(HttpContext?.Connection.RemoteIpAddress);
 }

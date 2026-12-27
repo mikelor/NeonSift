@@ -156,6 +156,48 @@ public sealed class CatalogDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Photos_are_counted_under_their_own_folder_only()
+    {
+        var volume = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var other = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        await using var database = Open();
+        await database.WriteAsync(
+            (connection, transaction) => Execute(
+                connection,
+                transaction,
+                """
+                INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'One', 0, 'now'),
+                    ('00000000-0000-0000-0000-000000000002', 'Two', 0, 'now');
+                INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc) VALUES
+                    ('00000000-0000-0000-0000-000000000001', 'top.jpg',            1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a\1.jpg',           1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a\deep\er\2.jpg', 1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a b\3.jpg',         1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a.jpg',              1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'ab\4.jpg',          1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'a]\5.jpg',          1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'Été\6.jpg',         1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000001', 'Été 2\7.jpg',       1, 'then', 'jpeg', 1, 'now'),
+                    ('00000000-0000-0000-0000-000000000002', 'a\8.jpg',           1, 'then', 'jpeg', 1, 'now');
+                """),
+            TestContext.Current.CancellationToken);
+
+        long Under(Guid id, string folder) => database.Read(connection => AssetStore.CountUnder(connection, id, folder));
+
+        Assert.Equal(9, Under(volume, ""));             // the whole volume, and only this volume
+        Assert.Equal(2, Under(volume, "a"));            // not "a b", "ab", "a]" or the file "a.jpg"
+        Assert.Equal(1, Under(volume, "a b"));
+        Assert.Equal(1, Under(volume, "ab"));
+        Assert.Equal(1, Under(volume, "a]"));
+        Assert.Equal(1, Under(volume, @"a\deep"));
+        Assert.Equal(1, Under(volume, "Été"));
+        Assert.Equal(1, Under(volume, "Été 2"));
+        Assert.Equal(0, Under(volume, "missing"));
+        Assert.Equal(1, Under(other, "a"));
+    }
+
+    [Fact]
     public void Migrations_must_be_numbered_without_gaps()
     {
         var gap = new Migration(s_latest + 2, "gap", "SELECT 1;");

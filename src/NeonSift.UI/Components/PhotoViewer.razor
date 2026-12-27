@@ -2,7 +2,15 @@
 
 <div class="ns-viewer" role="dialog" aria-modal="true" aria-label="Photo" tabindex="-1" @ref="_dialog" @onkeydown="OnKeyDownAsync">
     <div class="ns-stage">
-        @if (_asset is null)
+        @if (_error is not null)
+        {
+            <p class="ns-stage-note" role="alert">
+                <strong>The engine is not answering</strong>
+                @_error
+                <button type="button" class="ns-button ns-retry" @onclick="RetryAsync">Try again</button>
+            </p>
+        }
+        else if (_asset is null)
         {
             <p class="ns-stage-note">@(_notFound ? "This photo is no longer in the catalog." : "Opening…")</p>
         }
@@ -82,6 +90,7 @@
     private AssetDetail? _detail;
     private int _loaded = -1;
     private bool _notFound;
+    private string? _error;
 
     /// <summary>The photo's position in the catalog, newest first.</summary>
     [Parameter, EditorRequired]
@@ -110,12 +119,22 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Index == _loaded)
+        // A photo is looked up by position once, when it is opened or stepped to. After that
+        // the viewer holds that photo (its details are fetched by id), so a scan adding
+        // photos does not change the picture under the reader; only the next step is by
+        // position again.
+        if (Index != _loaded)
         {
-            return;
+            await LoadAsync();
         }
+    }
 
+    private Task RetryAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
         _loaded = Index;
+        _error = null;
         try
         {
             // The preview shows as soon as the photo is known; the inspector's extras follow.
@@ -139,10 +158,13 @@
                 }
             }
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            // Said on screen, with a way to try again; never left at "Opening…".
             _asset = null;
+            _detail = null;
             _notFound = false;
+            _error = ex.Message;
         }
     }
 

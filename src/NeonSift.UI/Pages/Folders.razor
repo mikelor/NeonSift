@@ -111,6 +111,7 @@
     }
 
     // Counts and connected marks follow the engine without a reload.
+    // LoadAsync reports an unreachable engine on the page, so nothing escapes this callback.
     private void OnChanged() => _ = InvokeAsync(async () =>
     {
         await LoadAsync();
@@ -152,7 +153,7 @@
         {
             _addError = Explain(ex.Error);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             _addError = $"The engine is not answering: {ex.Message}";
         }
@@ -169,7 +170,7 @@
         {
             await Client.RemoveRootAsync(root.RootId);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             _loadError = ex.Message;
             return;
@@ -178,7 +179,18 @@
         await LoadAsync();
     }
 
-    private Task ScanAsync() => Client.StartScanAsync();
+    private async Task ScanAsync()
+    {
+        try
+        {
+            await Client.StartScanAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Shown on the page. Left unhandled, it would end the whole screen session.
+            _loadError = ex.Message;
+        }
+    }
 
     /// <summary>The engine's reasons, worded for the person who typed the path.</summary>
     internal static string Explain(ApiError error) => error.Code switch

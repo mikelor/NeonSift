@@ -32,7 +32,8 @@ public static class GridPager
     public const int MaxPage = 500;
 
     /// <summary>How many rows a catalog of <paramref name="total"/> photos needs.</summary>
-    public static int RowCount(long total, int columns) => (int)Math.Min(int.MaxValue, (total + columns - 1) / columns);
+    public static int RowCount(long total, int columns) =>
+        columns <= 0 || total <= 0 ? 0 : (int)Math.Min(int.MaxValue, (total + columns - 1) / columns);
 
     /// <summary>Loads whole rows. The last row may be short.</summary>
     /// <returns>The rows, and the catalog's total as of this load.</returns>

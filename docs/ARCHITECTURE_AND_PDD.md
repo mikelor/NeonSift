@@ -202,6 +202,14 @@ The engine exposes a private photo library, so the defaults are closed:
 * TLS on the LAN listener with a self-signed certificate pinned at pairing time.
 * Blazor Web reaches the engine over loopback and proxies thumbnails, so browsers never see
   the engine token.
+* **The web host also listens on loopback only** until the LAN work in sprint 10
+  (`localhost:7320` and `localhost:5320` in development). That matters because a browser
+  that can reach the web host can see thumbnails, start a scan and remove a folder from the
+  catalog (never files); pairing has to be in place before it listens anywhere else.
+  Naming a folder path is held tighter still: the web host offers and accepts the
+  add-folder form only on a connection that comes from loopback (`HostLocality`), and
+  refuses when the address is unknown. It reads the connection, not a forwarded header, so
+  the web host must not be put behind a reverse proxy or port forward on the same machine.
 * No endpoint ever returns or accepts an absolute file-system path from a remote client.
   One endpoint accepts a path at all: `POST /api/v1/roots`, because the engine has to be told
   which folder to watch. It answers loopback callers only, accepts only a plain absolute path

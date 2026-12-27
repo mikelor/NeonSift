@@ -40,6 +40,22 @@ internal static class ExifText
         if (bytes.Length > MaxTextLength * 8)
         {
             bytes = bytes[..(MaxTextLength * 8)];
+
+            // The cut may fall inside a multi-byte character, which would make valid UTF-8
+            // look invalid and send the whole text down the Latin-1 path. Drop the
+            // character the cut touched: any trailing continuation bytes, then their lead.
+            var end = bytes.Length;
+            while (end > 0 && (bytes[end - 1] & 0xC0) == 0x80)
+            {
+                end--;
+            }
+
+            if (end > 0 && bytes[end - 1] >= 0xC0)
+            {
+                end--;
+            }
+
+            bytes = bytes[..end];
         }
 
         try

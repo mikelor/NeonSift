@@ -395,6 +395,10 @@ public sealed class ThumbnailStageTests
         var accepted = ThumbnailCache.TryParseKey(key, out var hash, out var size);
 
         Assert.Equal(expected, accepted);
+
+        // The web host checks keys with its own copy of the rule before forwarding them;
+        // the two must never disagree.
+        Assert.Equal(expected, NeonSift.Contracts.ThumbnailKeys.IsWellFormed(key));
         if (accepted)
         {
             Assert.Equal(key, ThumbnailCache.Key(hash, size));

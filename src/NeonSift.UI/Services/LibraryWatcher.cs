@@ -8,17 +8,34 @@ namespace NeonSift.UI.Services;
 /// which volumes are online. The status bar, the grid and the folder list all listen here,
 /// so there is one connection to the engine however many of them are on screen.
 /// </summary>
-public sealed class LibraryWatcher(INeonSiftClient client, TimeProvider time) : IAsyncDisposable
+public sealed class LibraryWatcher : IAsyncDisposable
 {
-    private static readonly TimeSpan s_volumePoll = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_contentInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan s_retryDelay = TimeSpan.FromSeconds(2);
+
+    private readonly INeonSiftClient client;
+    private readonly TimeProvider time;
+    private readonly TimeSpan _volumePoll;
+
+    public LibraryWatcher(INeonSiftClient client, TimeProvider time)
+        : this(client, time, TimeSpan.FromSeconds(5))
+    {
+    }
+
+    /// <summary>For tests, which cannot wait five seconds between looks at the volumes.</summary>
+    internal LibraryWatcher(INeonSiftClient client, TimeProvider time, TimeSpan volumePoll)
+    {
+        this.client = client;
+        this.time = time;
+        _volumePoll = volumePoll;
+    }
 
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _gate = new();
     private Task? _running;
     private DateTimeOffset _lastContentChange = DateTimeOffset.MinValue;
     private (long Assets, long Browsable, int Thumbnailed) _seen;
-    private string _volumeState = string.Empty;
+    private string? _volumeState;
 
     /// <summary>The latest status, or null before the first one arrives.</summary>
     public IngestionStatus? Status { get; private set; }
@@ -49,23 +66,61 @@ public sealed class LibraryWatcher(INeonSiftClient client, TimeProvider time) : 
 
     private async Task WatchStatusAsync()
     {
-        try
+        // The client reconnects by itself, so this loop normally runs once. It is a loop so
+        // that a failure the client does not absorb (a timeout, a malformed event) shows as
+        // "not connected" and is tried again, instead of ending the watch for the session.
+        while (!_stop.IsCancellationRequested)
         {
-            await foreach (var status in client.WatchIngestionAsync(_stop.Token).ConfigureAwait(false))
+            try
             {
-                IsConnected = status is not null;
-                if (status is not null)
+                await foreach (var status in client.WatchIngestionAsync(_stop.Token).ConfigureAwait(false))
                 {
-                    Status = status;
-                    NoteContent(status);
+                    IsConnected = status is not null;
+                    if (status is not null)
+                    {
+                        Status = status;
+                        NoteContent(status);
+                    }
+
+                    StatusChanged?.Invoke();
                 }
 
+                return;     // the stream ended on its own: nothing more will come
+            }
+            catch (Exception ex) when (IsEngineTrouble(ex))
+            {
+                IsConnected = false;
                 StatusChanged?.Invoke();
             }
+            catch (OperationCanceledException)
+            {
+                return;     // the screen went away
+            }
+
+            if (!await PauseAsync(s_retryDelay).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+    }
+
+    // A timeout surfaces as a cancellation that nobody here asked for; it is the engine being
+    // slow, not the screen closing, and must not end a watch.
+    private bool IsEngineTrouble(Exception ex) =>
+        ex is HttpRequestException or IOException or System.Text.Json.JsonException
+        || (ex is OperationCanceledException && !_stop.IsCancellationRequested);
+
+    /// <summary>Waits; false when the screen went away meanwhile.</summary>
+    private async Task<bool> PauseAsync(TimeSpan delay)
+    {
+        try
+        {
+            await Task.Delay(delay, time, _stop.Token).ConfigureAwait(false);
+            return true;
         }
         catch (OperationCanceledException)
         {
-            // The screen went away.
+            return false;
         }
     }
 
@@ -98,37 +153,36 @@ public sealed class LibraryWatcher(INeonSiftClient client, TimeProvider time) : 
 
     private async Task WatchVolumesAsync()
     {
-        try
+        do
         {
-            while (true)
+            try
             {
-                try
+                var volumes = await client.GetVolumesAsync(_stop.Token).ConfigureAwait(false);
+                var state = string.Join('|', volumes.Select(v => $"{v.VolumeId}:{v.IsOnline}"));
+                Volumes = volumes;
+                if (state != _volumeState)
                 {
-                    var volumes = await client.GetVolumesAsync(_stop.Token).ConfigureAwait(false);
-                    var state = string.Join('|', volumes.Select(v => $"{v.VolumeId}:{v.IsOnline}"));
-                    Volumes = volumes;
-                    if (state != _volumeState)
+                    // The first look only records what is there; every change after it,
+                    // including the first volume appearing in an empty catalog, is news.
+                    var first = _volumeState is null;
+                    _volumeState = state;
+                    if (!first)
                     {
-                        var first = _volumeState.Length == 0;
-                        _volumeState = state;
-                        if (!first)
-                        {
-                            ContentChanged?.Invoke();
-                        }
+                        ContentChanged?.Invoke();
                     }
                 }
-                catch (HttpRequestException)
-                {
-                    // The engine is away; the status stream reports that. Keep the last answer.
-                }
-
-                await Task.Delay(s_volumePoll, time, _stop.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsEngineTrouble(ex))
+            {
+                // The engine is away or slow; the status stream reports that. Keep the last
+                // answer and look again next time.
+            }
+            catch (OperationCanceledException)
+            {
+                return;     // the screen went away
             }
         }
-        catch (OperationCanceledException)
-        {
-            // The screen went away.
-        }
+        while (await PauseAsync(_volumePoll).ConfigureAwait(false));
     }
 
     public async ValueTask DisposeAsync()
@@ -136,7 +190,14 @@ public sealed class LibraryWatcher(INeonSiftClient client, TimeProvider time) : 
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_running is not null)
         {
-            await _running.ConfigureAwait(false);
+            try
+            {
+                await _running.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopping is what was asked for.
+            }
         }
 
         _stop.Dispose();

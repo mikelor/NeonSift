@@ -38,6 +38,17 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     /// <summary>When set, listing folders fails as if the engine were down.</summary>
     public bool Unreachable { get; set; }
 
+    /// <summary>When set, the next look at the volumes fails with this, once.</summary>
+    public Exception? NextVolumesFailure { get; set; }
+
+    /// <summary>When set, listing photos fails with this until cleared.</summary>
+    public Exception? AssetsFailure { get; set; }
+
+    /// <summary>When set, starting a scan fails with this.</summary>
+    public Exception? ScanFailure { get; set; }
+
+    public int VolumeLooks { get; private set; }
+
     /// <summary>A photo with only what a test cares about filled in.</summary>
     public static AssetInfo Photo(
         long id,
@@ -76,6 +87,11 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     public override Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {
         Pages.Add((skip, take));
+        if (AssetsFailure is { } failure)
+        {
+            return Task.FromException<AssetPage>(failure);
+        }
+
         return Task.FromResult(new AssetPage([.. Assets.Skip(skip).Take(take)], Assets.Count, skip));
     }
 
@@ -87,8 +103,20 @@ internal sealed class LibraryClient : FakeNeonSiftClient
             ? Task.FromException<IReadOnlyList<RootInfo>>(new HttpRequestException("connection refused"))
             : Task.FromResult<IReadOnlyList<RootInfo>>([.. Roots]);
 
-    public override Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<VolumeInfo>>([.. Volumes]);
+    public override Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default)
+    {
+        VolumeLooks++;
+        if (NextVolumesFailure is { } failure)
+        {
+            NextVolumesFailure = null;
+            return Task.FromException<IReadOnlyList<VolumeInfo>>(failure);
+        }
+
+        lock (Volumes)
+        {
+            return Task.FromResult<IReadOnlyList<VolumeInfo>>([.. Volumes]);
+        }
+    }
 
     public override Task<RootInfo> AddRootAsync(string path, CancellationToken cancellationToken = default)
     {
@@ -112,7 +140,7 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     public override Task StartScanAsync(CancellationToken cancellationToken = default)
     {
         ScansStarted++;
-        return Task.CompletedTask;
+        return ScanFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
     public override Task CancelScanAsync(CancellationToken cancellationToken = default)

@@ -427,6 +427,19 @@ public sealed class MetadataTests : IDisposable
     }
 
     [Fact]
+    public void Long_utf8_text_cut_inside_a_character_is_still_read_as_utf8()
+    {
+        // 1,599 one-byte characters, then two-byte ones: the 1,600-byte cut lands inside "é".
+        var text = new string('a', 1599) + new string('é', 50);
+        var threeByte = new string('a', 1598) + new string('カ', 50);        // cut after two of three bytes
+
+        Assert.Equal(new string('a', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(new string('a', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(threeByte)));
+        Assert.Equal(new string('é', 200), ExifText.Decode(System.Text.Encoding.UTF8.GetBytes(new string('é', 5000))));
+        Assert.DoesNotContain('Ã', ExifText.Decode(System.Text.Encoding.UTF8.GetBytes("x" + new string('é', 5000)))!);
+    }
+
+    [Fact]
     public void A_camera_name_with_accents_survives_the_trip_through_the_decoder()
     {
         // The test writer stores text as Latin-1, as older cameras and editors do.
