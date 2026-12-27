@@ -16,6 +16,15 @@ internal static class ThumbnailFailure
     /// <summary>The file could not be opened or read (locked, permissions). Tried again every run.</summary>
     public const string Unreadable = "thumbnail: unreadable";
 
+    /// <summary>
+    /// The photo decoded but its thumbnail could not be written to the cache (disk full, cache
+    /// folder removed). Nothing is wrong with the photo; tried again every run.
+    /// </summary>
+    public const string NotStored = "thumbnail: could not be stored";
+
+    public static string DescribeNotStored(Exception ioException) =>
+        $"{NotStored} ({ioException.GetType().Name} 0x{ioException.HResult:X8})";
+
     public static string Describe(ImageDecodeException exception) => exception.Failure switch
     {
         ImageDecodeFailure.CodecNotInstalled => $"{CodecNotInstalled} ({exception.MediaType})",
@@ -27,5 +36,6 @@ internal static class ThumbnailFailure
     public static bool IsWorthRetrying(string? reason, bool codecAvailableNow) =>
         reason is not null &&
         (reason.StartsWith(Unreadable, StringComparison.Ordinal) ||
+         reason.StartsWith(NotStored, StringComparison.Ordinal) ||
          (codecAvailableNow && reason.StartsWith(CodecNotInstalled, StringComparison.Ordinal)));
 }

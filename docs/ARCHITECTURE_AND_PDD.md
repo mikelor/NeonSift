@@ -317,7 +317,9 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   file) is not decoded. It runs on half the cores (at most 8). A file that cannot be decoded
   is failed with `thumbnail: codec not installed`, `thumbnail: cannot decode` or
   `thumbnail: unreadable`; it is tried again when the file changes, when it was unreadable,
-  or when a codec for its format has appeared since. The embedding stage (sprint 6) will read
+  or when a codec for its format has appeared since. A thumbnail the engine could not write
+  to its own cache is `thumbnail: could not be stored`: never the photo's fault, never
+  "missing", and tried again every run. The embedding stage (sprint 6) will read
   the cached preview, so the original is still read only once.
 * Stages after discovery implement `IPipelineStage` and run in registration order; each gets a
   bounded queue and its own workers, and each run first picks up what earlier runs left.

@@ -30,6 +30,9 @@ internal sealed partial class VolumeMonitor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Zero or less switches the watch off: returning volumes are then picked up only by
+        // the next scan someone asks for. Online flags stay right either way, because
+        // VolumeCatalog looks again by itself when its last look is old.
         var seconds = configuration.GetValue(PollSecondsKey, 5.0);
         if (seconds <= 0)
         {
@@ -39,25 +42,34 @@ internal sealed partial class VolumeMonitor(
         try
         {
             // The first look only sets the baseline: the scan at start-up covers what is mounted now.
-            await CheckAsync(stoppingToken).ConfigureAwait(false);
+            await TryCheckAsync(stoppingToken).ConfigureAwait(false);
 
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds), time);
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                try
-                {
-                    await CheckAsync(stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // A drive in a strange state must not end the watch; look again next time.
-                    LogCheckFailed(ex);
-                }
+                await TryCheckAsync(stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Normal shutdown.
+        }
+    }
+
+    /// <summary>
+    /// A look that cannot end the watch. A background service that throws stops the whole
+    /// engine, and a drive or share in a strange state, at start-up as much as later, must
+    /// not do that; the next look tries again.
+    /// </summary>
+    private async Task TryCheckAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CheckAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogCheckFailed(ex);
         }
     }
 

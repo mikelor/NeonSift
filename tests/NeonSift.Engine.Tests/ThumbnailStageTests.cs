@@ -272,6 +272,89 @@ public sealed class ThumbnailStageTests
     }
 
     [Fact]
+    public async Task A_probe_that_throws_at_start_up_does_not_end_the_watch()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var settings = new Dictionary<string, string?> { [VolumeMonitor.PollSecondsKey] = "0.05" };
+        using var monitor = new VolumeMonitor(
+            harness.Volumes, harness.Database, harness.Service, TimeProvider.System,
+            new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), NullLogger<VolumeMonitor>.Instance);
+
+        // Offline and failing at the first look, as an unreachable share is at start-up.
+        harness.Probe.Online = false;
+        harness.Probe.Throws = true;
+        await monitor.StartAsync(Token);
+        await Task.Delay(200, Token);
+
+        Assert.False(monitor.ExecuteTask!.IsCompleted);
+
+        // Once the drive answers again the watch carries on: offline first, then back.
+        harness.Probe.Throws = false;
+        await Task.Delay(200, Token);
+        harness.Probe.Online = true;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!harness.Service.IsBusy)
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+
+        await monitor.StopAsync(Token);
+    }
+
+    [Fact]
+    public async Task A_volume_the_catalog_has_only_just_learned_of_is_not_taken_for_a_returning_one()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        await harness.Database.WriteAsync(
+            (connection, transaction) =>
+            {
+                foreach (var table in (string[])["Assets", "Roots", "Volumes"])
+                {
+                    using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = $"DELETE FROM {table};";
+                    command.ExecuteNonQuery();
+                }
+
+                return 0;
+            },
+            Token);
+        var monitor = new VolumeMonitor(
+            harness.Volumes, harness.Database, harness.Service, TimeProvider.System,
+            new ConfigurationBuilder().Build(), NullLogger<VolumeMonitor>.Instance);
+        await monitor.CheckAsync(Token);
+
+        // Adding the first folder on a volume starts its own scan; the watch must not add another.
+        await harness.AddRootAsync(harness.Photos.Path, Token);
+        await monitor.CheckAsync(Token);
+
+        Assert.False(harness.Service.IsBusy);
+        Assert.Single(await harness.Volumes.GetMountsAsync(Token));
+    }
+
+    [Fact]
+    public async Task A_thumbnail_that_cannot_be_stored_is_not_blamed_on_the_photo_and_is_tried_again()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "photo.jpg");
+
+        // A file where the cache folder should be: every write to the cache fails.
+        File.WriteAllText(harness.Thumbnails.Root, "in the way");
+        var blocked = await harness.RunAsync(Token);
+
+        var asset = harness.Asset("photo.jpg")!;
+        Assert.Equal((1, 0, false), (blocked.Failed, blocked.Missing, asset.IsMissing));
+        Assert.StartsWith(ThumbnailFailure.NotStored, asset.FailureReason, StringComparison.Ordinal);
+
+        File.Delete(harness.Thumbnails.Root);
+        var cleared = await harness.RunAsync(Token);
+
+        Assert.Equal(1, cleared.Thumbnailed);
+        Assert.Equal(PipelineState.Thumbnailed, harness.Asset("photo.jpg")!.PipelineState);
+    }
+
+    [Fact]
     public async Task A_codec_installed_later_gets_its_files_another_try()
     {
         await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);

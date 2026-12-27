@@ -75,7 +75,7 @@ internal static class AssetEndpoints
 
     private static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline)
     {
-        var browsable = row.ContentHash is not null && row.PipelineState is PipelineState.Thumbnailed or PipelineState.Embedded;
+        var browsable = row.ContentHash is not null && row.PipelineState is (PipelineState.Thumbnailed or PipelineState.Embedded);
 
         DateTime? capturedAt = null;
         if (row.CapturedAt is not null &&

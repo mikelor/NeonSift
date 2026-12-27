@@ -58,10 +58,6 @@ internal sealed partial class ThumbnailStage(
         {
             cancellationToken.ThrowIfCancellationRequested();
             image = codec.Decode(Path.Join(mountPath, asset.RelativePath), asset.MediaType, ThumbnailSize.Preview.LongEdge());
-            foreach (var size in ThumbnailSizes.All)
-            {
-                cache.Store(hash, size, codec.EncodeJpeg(image.Pixels, size.LongEdge()));
-            }
         }
         catch (ImageDecodeException ex)
         {
@@ -92,6 +88,22 @@ internal sealed partial class ThumbnailStage(
             return null;
         }
 
+        // Kept apart from the decode: a failure here is about the engine's own disk, and must
+        // never be read as the photo being missing or unreadable.
+        try
+        {
+            foreach (var size in ThumbnailSizes.All)
+            {
+                cache.Store(hash, size, codec.EncodeJpeg(image.Pixels, size.LongEdge()));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await FailAsync(asset.AssetId, ThumbnailFailure.DescribeNotStored(ex), run, cancellationToken).ConfigureAwait(false);
+            LogNotStored(ex, asset.AssetId);
+            return null;
+        }
+
         var stored = await database.WriteAsync(
             (connection, transaction) => AssetStore.CompleteThumbnail(connection, transaction, asset.AssetId, hash, image),
             cancellationToken).ConfigureAwait(false);
@@ -115,6 +127,9 @@ internal sealed partial class ThumbnailStage(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "No thumbnail for asset {AssetId} ({MediaType}): {Failure}")]
     private partial void LogCannotDecode(long assetId, string mediaType, ImageDecodeFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not write the thumbnail for asset {AssetId} to the cache; it is tried again on the next run")]
+    private partial void LogNotStored(Exception exception, long assetId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read asset {AssetId} for its thumbnail; it is tried again on the next run")]
     private partial void LogUnreadable(Exception exception, long assetId);

@@ -6,14 +6,18 @@ namespace NeonSift.Engine.Volumes;
 internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe, TimeProvider time)
 {
     private static readonly TimeSpan s_sightingInterval = TimeSpan.FromMinutes(10);
-    private IReadOnlyDictionary<Guid, string>? _mounts;
+    private static readonly TimeSpan s_mountsMaxAge = TimeSpan.FromSeconds(10);
+    private MountSnapshot? _mounts;
 
     /// <summary>
-    /// Where known volumes are mounted, as of the last look. <see cref="VolumeMonitor"/> keeps
-    /// this a few seconds fresh, so listing photos does not probe every drive per request.
+    /// Where known volumes are mounted, as of a recent look, so listing photos does not probe
+    /// every drive per request. <see cref="VolumeMonitor"/> normally keeps this a few seconds
+    /// fresh; when it is not running, a look older than ten seconds is repeated here.
     /// </summary>
     public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMountsAsync(CancellationToken cancellationToken) =>
-        Volatile.Read(ref _mounts) ?? await RefreshMountsAsync(cancellationToken).ConfigureAwait(false);
+        Volatile.Read(ref _mounts) is { } snapshot && time.GetUtcNow() - snapshot.Taken <= s_mountsMaxAge
+            ? snapshot.Mounts
+            : await RefreshMountsAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Finds the catalog volume that holds an existing folder, creating it the first time
@@ -112,7 +116,7 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
         }
 
         var mounts = online.ToDictionary(pair => pair.Key, pair => pair.Value.MountPath);
-        Volatile.Write(ref _mounts, mounts);
+        Volatile.Write(ref _mounts, new MountSnapshot(mounts, now));
         return mounts;
     }
 
@@ -122,6 +126,8 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
         var volume = database.Read(connection => VolumeStore.ListVolumes(connection)).FirstOrDefault(v => v.VolumeId == volumeId);
         return volume is not null && probe.Probe(mountPath) is { } mounted && VolumeMatcher.Match(mounted, [volume]) is not null;
     }
+
+    private sealed record MountSnapshot(IReadOnlyDictionary<Guid, string> Mounts, DateTimeOffset Taken);
 
     private static VolumeRecord Seen(VolumeRecord volume, VolumeIdentity mounted, DateTimeOffset now) => volume with
     {
