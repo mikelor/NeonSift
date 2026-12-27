@@ -1,0 +1,102 @@
+@implements IAsyncDisposable
+@inject INeonSiftClient Client
+
+<section class="ns-card" aria-labelledby="ns-ingestion-heading">
+    <h2 id="ns-ingestion-heading">Library</h2>
+
+    @if (_status is null)
+    {
+        <p class="ns-status">Waiting for the engine…</p>
+    }
+    else
+    {
+        <p class="@HeadlineClass(_status)" aria-live="polite">@Headline(_status)</p>
+        <dl class="ns-facts">
+            @foreach (var (label, value) in Facts(_status))
+            {
+                <dt>@label</dt>
+                <dd>@value</dd>
+            }
+        </dl>
+    }
+</section>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private IngestionStatus? _status;
+    private Task? _watching;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Not during prerendering: the stream stays open for as long as the card is on screen.
+        if (firstRender)
+        {
+            _watching = WatchAsync();
+        }
+    }
+
+    private async Task WatchAsync()
+    {
+        try
+        {
+            await foreach (var status in Client.WatchIngestionAsync(_stop.Token))
+            {
+                _status = status;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The card was removed.
+        }
+    }
+
+    // No discard arms: IngestionStatus is a closed hierarchy, so a new case fails the build here.
+    private static string Headline(IngestionStatus status) => status switch
+    {
+        Idle => "Up to date",
+        Scanning scanning => $"Scanning {(scanning.VolumeLabel.Length == 0 ? "volume" : scanning.VolumeLabel)}",
+        Processing => "Processing",
+        Paused paused => $"Paused ({paused.Reason})",
+        Faulted faulted => $"Stopped in {faulted.Stage}: {faulted.Reason}",
+    };
+
+    private static string HeadlineClass(IngestionStatus status) => status switch
+    {
+        Idle => "ns-status ns-status-ok",
+        Scanning => "ns-status",
+        Processing => "ns-status",
+        Paused => "ns-status",
+        Faulted => "ns-status ns-status-error",
+    };
+
+    private static IEnumerable<(string Label, string Value)> Facts(IngestionStatus status) => status switch
+    {
+        Idle idle =>
+        [
+            ("Photos", idle.Assets.ToString("N0")),
+            ("Browsable", idle.Browsable.ToString("N0")),
+            ("Searchable", idle.Searchable.ToString("N0")),
+        ],
+        Scanning scanning => [("Files found", scanning.FilesDiscovered.ToString("N0"))],
+        Processing processing =>
+        [
+            ("Hashed", processing.Hashed.ToString("N0")),
+            ("Remaining", processing.Remaining.ToString("N0")),
+            ("Rate", $"{processing.AssetsPerSecond:N1} / s"),
+        ],
+        Paused => [],
+        Faulted => [],
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        if (_watching is not null)
+        {
+            await _watching;
+        }
+
+        _stop.Dispose();
+    }
+}

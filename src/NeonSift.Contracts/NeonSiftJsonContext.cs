@@ -8,4 +8,10 @@ namespace NeonSift.Contracts;
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(SystemInfo))]
+[JsonSerializable(typeof(AddRootRequest))]
+[JsonSerializable(typeof(RootInfo))]
+[JsonSerializable(typeof(IReadOnlyList<RootInfo>))]
+[JsonSerializable(typeof(IReadOnlyList<VolumeInfo>))]
+[JsonSerializable(typeof(IngestionStatus))]
+[JsonSerializable(typeof(ApiError))]
 public sealed partial class NeonSiftJsonContext : JsonSerializerContext;

@@ -1,0 +1,293 @@
+using Microsoft.Data.Sqlite;
+using NeonSift.Engine.Ingestion;
+
+namespace NeonSift.Engine.Data;
+
+/// <summary>What the scanner needs to know about an asset it has seen before.</summary>
+internal readonly record struct KnownAsset(long AssetId, long FileSizeBytes, string FileModifiedUtc, bool IsMissing);
+
+/// <summary>A supported file found on disk.</summary>
+internal readonly record struct FoundFile(string RelativePath, long FileSizeBytes, string FileModifiedUtc, string MediaType);
+
+/// <summary>The columns pipeline stages work from.</summary>
+internal sealed record AssetRow(
+    long AssetId,
+    Guid VolumeId,
+    string RelativePath,
+    long FileSizeBytes,
+    string FileModifiedUtc,
+    byte[]? ContentHash,
+    string MediaType,
+    PipelineState PipelineState,
+    string? FailureReason,
+    bool IsMissing);
+
+internal enum HashOutcome
+{
+    /// <summary>The hash was recorded on the asset.</summary>
+    Hashed,
+
+    /// <summary>The file is a moved or renamed copy of a known asset; that asset now points at it.</summary>
+    Relinked,
+
+    /// <summary>The row changed while the file was being hashed; a later scan picks it up.</summary>
+    Stale,
+}
+
+internal sealed record CatalogCounts(long Assets, long Missing, long Pending, long Failed, long Browsable, long Searchable);
+
+/// <summary>SQL for the <c>Assets</c> table.</summary>
+internal static class AssetStore
+{
+    private const string RowColumns =
+        "AssetId, VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, ContentHash, MediaType, PipelineState, FailureReason, IsMissing";
+
+    /// <summary>Every asset the catalog holds under a folder, keyed by path relative to the volume.</summary>
+    public static Dictionary<string, KnownAsset> LoadUnder(SqliteConnection connection, Guid volumeId, string relativeRoot)
+    {
+        using var command = connection.Command(
+            "SELECT AssetId, RelativePath, FileSizeBytes, FileModifiedUtc, IsMissing FROM Assets WHERE VolumeId = @volume");
+        command.With("@volume", volumeId.ToDbText());
+
+        if (VolumeStore.PathRange(relativeRoot) is { } range)
+        {
+            command.CommandText += " AND RelativePath >= @from AND RelativePath < @to";
+            command.With("@from", range.From).With("@to", range.To);
+        }
+
+        using var reader = command.ExecuteReader();
+
+        // Windows file names are case-insensitive.
+        var known = new Dictionary<string, KnownAsset>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+        {
+            known[reader.GetString(1)] = new KnownAsset(reader.GetInt64(0), reader.GetInt64(2), reader.GetString(3), reader.GetInt64(4) != 0);
+        }
+
+        return known;
+    }
+
+    /// <summary>
+    /// Records new and changed files. A changed file goes back to the start of the pipeline:
+    /// its hash, and everything derived from it, no longer describe it.
+    /// </summary>
+    /// <returns>The asset ids, in the order of <paramref name="files"/>.</returns>
+    public static long[] Upsert(
+        SqliteConnection connection, SqliteTransaction transaction, Guid volumeId, IReadOnlyList<FoundFile> files, DateTimeOffset now)
+    {
+        using var command = connection.Command(
+            """
+            INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc)
+            VALUES (@volume, @path, @size, @modified, @media, 0, @now)
+            ON CONFLICT (VolumeId, RelativePath) DO UPDATE
+            SET FileSizeBytes = excluded.FileSizeBytes, FileModifiedUtc = excluded.FileModifiedUtc, MediaType = excluded.MediaType,
+                ContentHash = NULL, PipelineState = 0, FailureReason = NULL, IsMissing = 0
+            RETURNING AssetId;
+            """,
+            transaction);
+
+        command.With("@volume", volumeId.ToDbText()).With("@now", now.ToDbText());
+        var path = command.Parameters.Add("@path", SqliteType.Text);
+        var size = command.Parameters.Add("@size", SqliteType.Integer);
+        var modified = command.Parameters.Add("@modified", SqliteType.Text);
+        var media = command.Parameters.Add("@media", SqliteType.Text);
+
+        var ids = new long[files.Count];
+        for (var i = 0; i < files.Count; i++)
+        {
+            path.Value = files[i].RelativePath;
+            size.Value = files[i].FileSizeBytes;
+            modified.Value = files[i].FileModifiedUtc;
+            media.Value = files[i].MediaType;
+            ids[i] = (long)command.ExecuteScalar()!;
+        }
+
+        return ids;
+    }
+
+    /// <summary>Files that were missing and are back, unchanged.</summary>
+    public static void MarkFound(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<long> assetIds)
+    {
+        using var command = connection.Command("UPDATE Assets SET IsMissing = 0 WHERE AssetId = @id;", transaction);
+        var id = command.Parameters.Add("@id", SqliteType.Integer);
+        foreach (var assetId in assetIds)
+        {
+            id.Value = assetId;
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// Marks assets whose file was not found. The path is part of the condition because a
+    /// relink may have pointed the asset at a new file since the scan read it.
+    /// </summary>
+    /// <returns>How many were marked.</returns>
+    public static int MarkMissing(
+        SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<(long AssetId, string RelativePath)> assets)
+    {
+        using var command = connection.Command(
+            "UPDATE Assets SET IsMissing = 1 WHERE AssetId = @id AND RelativePath = @path AND IsMissing = 0;", transaction);
+        var id = command.Parameters.Add("@id", SqliteType.Integer);
+        var path = command.Parameters.Add("@path", SqliteType.Text);
+
+        var marked = 0;
+        foreach (var asset in assets)
+        {
+            id.Value = asset.AssetId;
+            path.Value = asset.RelativePath;
+            marked += command.ExecuteNonQuery();
+        }
+
+        return marked;
+    }
+
+    public static AssetRow? Get(SqliteConnection connection, long assetId, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.Command($"SELECT {RowColumns} FROM Assets WHERE AssetId = @id;", transaction);
+        using var reader = command.With("@id", assetId).ExecuteReader();
+        return reader.Read() ? ReadRow(reader) : null;
+    }
+
+    public static AssetRow? GetByPath(SqliteConnection connection, Guid volumeId, string relativePath)
+    {
+        using var command = connection.Command(
+            $"SELECT {RowColumns} FROM Assets WHERE VolumeId = @volume AND RelativePath = @path;");
+        using var reader = command.With("@volume", volumeId.ToDbText()).With("@path", relativePath).ExecuteReader();
+        return reader.Read() ? ReadRow(reader) : null;
+    }
+
+    /// <summary>Other assets on the same volume with the same content, missing ones first.</summary>
+    public static List<AssetRow> FindByHash(SqliteConnection connection, Guid volumeId, byte[] contentHash, long exceptAssetId)
+    {
+        using var command = connection.Command(
+            $"""
+             SELECT {RowColumns} FROM Assets
+             WHERE ContentHash = @hash AND VolumeId = @volume AND AssetId <> @except
+             ORDER BY IsMissing DESC, AssetId;
+             """);
+        using var reader = command
+            .With("@hash", contentHash).With("@volume", volumeId.ToDbText()).With("@except", exceptAssetId).ExecuteReader();
+
+        var rows = new List<AssetRow>();
+        while (reader.Read())
+        {
+            rows.Add(ReadRow(reader));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Assets waiting for the hash stage: new or changed, or a previous attempt could not read the file.</summary>
+    public static List<long> ListAwaitingHash(SqliteConnection connection)
+    {
+        using var command = connection.Command(
+            """
+            SELECT AssetId FROM Assets
+            WHERE IsMissing = 0 AND (PipelineState = 0 OR (PipelineState = 100 AND ContentHash IS NULL))
+            ORDER BY AssetId;
+            """);
+        using var reader = command.ExecuteReader();
+
+        var ids = new List<long>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt64(0));
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Stores the hash of <paramref name="hashed"/>. When <paramref name="relinkTo"/> is given,
+    /// the file is the new location of that asset: the older row keeps its id (and with it
+    /// everything later stages produced) and takes over the new path, and the row created
+    /// for the new path is dropped.
+    /// </summary>
+    public static HashOutcome CompleteHash(
+        SqliteConnection connection, SqliteTransaction transaction, AssetRow hashed, byte[] contentHash, AssetRow? relinkTo)
+    {
+        using (var update = connection.Command(
+            """
+            UPDATE Assets SET ContentHash = @hash, PipelineState = 1, FailureReason = NULL
+            WHERE AssetId = @id AND RelativePath = @path AND FileSizeBytes = @size AND FileModifiedUtc = @modified AND IsMissing = 0;
+            """,
+            transaction))
+        {
+            var updated = update
+                .With("@hash", contentHash).With("@id", hashed.AssetId).With("@path", hashed.RelativePath)
+                .With("@size", hashed.FileSizeBytes).With("@modified", hashed.FileModifiedUtc).ExecuteNonQuery();
+            if (updated == 0)
+            {
+                return HashOutcome.Stale;
+            }
+        }
+
+        if (relinkTo is null)
+        {
+            return HashOutcome.Hashed;
+        }
+
+        // The candidate was read outside this transaction; make sure it is still the same row.
+        var current = Get(connection, relinkTo.AssetId, transaction);
+        if (current is null || current.RelativePath != relinkTo.RelativePath ||
+            current.ContentHash is null || !current.ContentHash.AsSpan().SequenceEqual(contentHash))
+        {
+            return HashOutcome.Hashed;
+        }
+
+        using (var delete = connection.Command("DELETE FROM Assets WHERE AssetId = @id;", transaction))
+        {
+            delete.With("@id", hashed.AssetId).ExecuteNonQuery();
+        }
+
+        using var relink = connection.Command(
+            """
+            UPDATE Assets
+            SET RelativePath = @path, FileSizeBytes = @size, FileModifiedUtc = @modified, MediaType = @media, IsMissing = 0
+            WHERE AssetId = @id;
+            """,
+            transaction);
+        relink.With("@path", hashed.RelativePath).With("@size", hashed.FileSizeBytes).With("@modified", hashed.FileModifiedUtc)
+            .With("@media", hashed.MediaType).With("@id", relinkTo.AssetId).ExecuteNonQuery();
+
+        return HashOutcome.Relinked;
+    }
+
+    /// <summary>Records that a stage could not process the asset. The run carries on with the next one.</summary>
+    public static void SetFailed(SqliteConnection connection, SqliteTransaction transaction, long assetId, string reason)
+    {
+        using var command = connection.Command(
+            "UPDATE Assets SET PipelineState = 100, FailureReason = @reason WHERE AssetId = @id;", transaction);
+        command.With("@reason", reason).With("@id", assetId).ExecuteNonQuery();
+    }
+
+    public static CatalogCounts Count(SqliteConnection connection)
+    {
+        using var command = connection.Command(
+            """
+            SELECT COUNT(*),
+                   IFNULL(SUM(IsMissing), 0),
+                   IFNULL(SUM(IsMissing = 0 AND PipelineState = 0), 0),
+                   IFNULL(SUM(PipelineState = 100), 0),
+                   IFNULL(SUM(PipelineState IN (2, 3)), 0),
+                   IFNULL(SUM(PipelineState = 3), 0)
+            FROM Assets;
+            """);
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return new CatalogCounts(
+            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5));
+    }
+
+    private static AssetRow ReadRow(SqliteDataReader reader) => new(
+        reader.GetInt64(0),
+        Guid.Parse(reader.GetString(1)),
+        reader.GetString(2),
+        reader.GetInt64(3),
+        reader.GetString(4),
+        reader.IsDBNull(5) ? null : reader.GetFieldValue<byte[]>(5),
+        reader.GetString(6),
+        (PipelineState)reader.GetInt64(7),
+        reader.GetNullableString(8),
+        reader.GetInt64(9) != 0);
+}

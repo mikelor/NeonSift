@@ -9,4 +9,42 @@ namespace NeonSift.Client;
 public interface INeonSiftClient
 {
     Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Every volume the catalog knows, online or not.</summary>
+    Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The folders the engine watches.</summary>
+    Task<IReadOnlyList<RootInfo>> GetRootsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Asks the engine to watch a folder on the engine's machine and scan it. Adding the same
+    /// folder twice returns the existing root.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The engine refused the folder.</exception>
+    Task<RootInfo> AddRootAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>Stops watching a folder and drops its photos from the catalog. Files are not touched.</summary>
+    /// <returns>False when there is no such root.</returns>
+    Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default);
+
+    /// <summary>Asks for a scan of every watched folder. Returns once the request is accepted.</summary>
+    Task StartScanAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Stops the scan in progress. Work already stored is kept.</summary>
+    Task CancelScanAsync(CancellationToken cancellationToken = default);
+
+    Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The current ingestion status, then every change. Reconnects by itself when the
+    /// connection drops; ends only when <paramref name="cancellationToken"/> is cancelled.
+    /// </summary>
+    IAsyncEnumerable<IngestionStatus> WatchIngestionAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>The engine answered a request with an error it could explain.</summary>
+public sealed class NeonSiftApiException(ApiError error) : Exception(error.Message)
+{
+    /// <summary>What the engine said.</summary>
+    public ApiError Error { get; } = error;
 }

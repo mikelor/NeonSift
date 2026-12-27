@@ -1,0 +1,36 @@
+using NeonSift.Client;
+using NeonSift.Contracts;
+
+namespace NeonSift.UI.Tests;
+
+/// <summary>An engine client that does nothing; tests override the calls they care about.</summary>
+internal class FakeNeonSiftClient : INeonSiftClient
+{
+    public virtual Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) =>
+        Task.FromException<SystemInfo>(new HttpRequestException("not configured"));
+
+    public virtual Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<VolumeInfo>>([]);
+
+    public virtual Task<IReadOnlyList<RootInfo>> GetRootsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<RootInfo>>([]);
+
+    public virtual Task<RootInfo> AddRootAsync(string path, CancellationToken cancellationToken = default) =>
+        Task.FromException<RootInfo>(new NeonSiftApiException(new ApiError("invalid_path", "not configured")));
+
+    public virtual Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public virtual Task StartScanAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public virtual Task CancelScanAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public virtual Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IngestionStatus>(new Idle(0, 0, 0));
+
+    public virtual async IAsyncEnumerable<IngestionStatus> WatchIngestionAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+}

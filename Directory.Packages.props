@@ -20,6 +20,12 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Engine">
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.382" />
+    <PackageVersion Include="System.IO.Hashing" Version="11.0.1" />
+  </ItemGroup>
+
   <ItemGroup Label="UI">
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
   </ItemGroup>

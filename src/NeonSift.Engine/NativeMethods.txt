@@ -1,0 +1,5 @@
+GetVolumePathName
+GetVolumeNameForVolumeMountPoint
+GetVolumeInformation
+GetDriveType
+GetDiskFreeSpaceEx

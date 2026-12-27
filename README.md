@@ -8,7 +8,8 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** early development. The scaffold runs end to end; cataloging and search are not built yet.
+> **Status:** early development. The engine catalogs and hashes the folders you point it at, and
+> follows files that are moved or renamed. Thumbnails, browsing and search are not built yet.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ## Prerequisites
@@ -27,6 +28,16 @@ aspire run
 
 This starts the engine and the web host and opens the Aspire dashboard, where you can see both
 resources, their logs, traces and metrics. Open the `web` resource to see the app.
+
+There is no folder picker yet. Tell the engine which folder to watch through its API; the
+**Library** card on the web page then counts up as the folder is scanned:
+
+```powershell
+Invoke-RestMethod http://localhost:5310/api/v1/roots -Method Post -ContentType application/json -Body (@{ path = 'D:\Photos' } | ConvertTo-Json)
+```
+
+NeonSift only reads from watched folders. Its own data (a SQLite catalog) lives in
+`%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
 
 ## Run against an Android phone
 

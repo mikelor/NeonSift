@@ -97,6 +97,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
+| Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded |
 
@@ -201,6 +202,10 @@ The engine exposes a private photo library, so the defaults are closed:
 * Blazor Web reaches the engine over loopback and proxies thumbnails, so browsers never see
   the engine token.
 * No endpoint ever returns or accepts an absolute file-system path from a remote client.
+  One endpoint accepts a path at all: `POST /api/v1/roots`, because the engine has to be told
+  which folder to watch. It answers loopback callers only, accepts only a plain absolute path
+  to an existing folder (no `\\?\` or `\\.\` device paths), and only reads. Responses carry the
+  volume and a path relative to it, plus the volume's mount point (`E:\`).
 
 #### 6.4 Aspire's role
 
@@ -284,6 +289,18 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   where it stopped.
 * `XxHash128` (`System.IO.Hashing`) is the content hash: fast, in-box, no native dependency.
   It is not cryptographic, which is fine for dedup of a user's own files.
+* **Relinking.** When a newly found file hashes to an entry on the same volume whose own file
+  is gone, that entry takes over the new path and keeps its id, so nothing downstream is
+  redone. A copy whose original still exists stays a second entry with the same hash.
+* **Discover and Stat are one pass** over directory listings (`FileSystemEnumerable`); no file
+  is opened before the hash stage. Junctions, symbolic links and system folders are not
+  entered. Cloud placeholders (OneDrive Files On-Demand) are counted but never read, because
+  reading one downloads it.
+* **One bad file never stops a run.** A file that cannot be read is marked failed with the
+  stage and error type (no path) and tried again on the next run. A walk that breaks off
+  (drive unplugged) keeps what it found and marks nothing missing.
+* Stages after discovery implement `IPipelineStage` and run in registration order; each gets a
+  bounded queue and its own workers, and each run first picks up what earlier runs left.
 * Throttling: pause embedding on battery saver or thermal throttling; reduce to a trickle
   while the user is actively searching; resume on AC.
 
@@ -447,9 +464,10 @@ scripts tracked with `PRAGMA user_version`.
 CREATE TABLE Volumes (
     VolumeId       TEXT PRIMARY KEY,     -- GUID minted by NeonSift
     VolumeGuidPath TEXT,                 -- \\?\Volume{...}\ when available
-    SerialNumber   INTEGER,              -- file-system serial, secondary match key
+    SerialNumber   INTEGER,              -- file-system serial
     Label          TEXT NOT NULL,
     FileSystem     TEXT,
+    TotalSizeBytes INTEGER,              -- with serial and label: the cross-machine match key
     IsRemovable    INTEGER NOT NULL,
     LastMountPath  TEXT,
     LastSeenUtc    TEXT NOT NULL
@@ -458,7 +476,7 @@ CREATE TABLE Volumes (
 CREATE TABLE Roots (                     -- folders the user asked us to watch
     RootId       INTEGER PRIMARY KEY,
     VolumeId     TEXT NOT NULL REFERENCES Volumes(VolumeId),
-    RelativePath TEXT NOT NULL,
+    RelativePath TEXT NOT NULL,          -- relative to the volume root; '' is the whole volume
     UNIQUE (VolumeId, RelativePath)
 );
 
@@ -470,7 +488,7 @@ CREATE TABLE Assets (
     FileModifiedUtc TEXT NOT NULL,       -- with size: cheap "unchanged?" check
     ContentHash     BLOB,                -- 16-byte XxHash128; NULL until hashed
     MediaType       TEXT NOT NULL,       -- jpeg, heif, raw:rw2, ...
-    PipelineState   INTEGER NOT NULL,    -- discovered / hashed / thumbnailed / embedded / failed
+    PipelineState   INTEGER NOT NULL,    -- 0 discovered, 1 hashed, 2 thumbnailed, 3 embedded, 100 failed
     FailureReason   TEXT,
     CapturedAtUtc   TEXT,
     CameraMake      TEXT,
@@ -487,7 +505,7 @@ CREATE TABLE Assets (
 );
 CREATE INDEX IX_Assets_CapturedAt ON Assets (CapturedAtUtc DESC);
 CREATE INDEX IX_Assets_Hash       ON Assets (ContentHash);
-CREATE INDEX IX_Assets_Pipeline   ON Assets (PipelineState) WHERE PipelineState < 4;
+CREATE INDEX IX_Assets_Pipeline   ON Assets (PipelineState) WHERE PipelineState < 3 OR PipelineState = 100;
 
 CREATE TABLE Models (
     ModelId    INTEGER PRIMARY KEY,
@@ -511,8 +529,22 @@ keying by content hash means duplicates and moved files are never re-embedded; a
 model lets a new model be indexed in the background while the old one keeps serving searches.
 
 Volume identity is harder than it looks: file-system serials change on reformat and are only
-32 bits on FAT/exFAT cards, and volume GUID paths are per-machine. Matching uses GUID path
-first, then serial + label + size, and asks the user when ambiguous.
+32 bits on FAT/exFAT cards, and volume GUID paths are per-machine. Worse, a GUID path belongs
+to the device slot, so two memory cards used in the same reader share one; it cannot be
+trusted alone. Matching (`VolumeMatcher`) is therefore: GUID path **and** serial equal, the
+same volume in the same place (a relabel is fine); else serial + label + size equal, the same
+volume on another port or machine; else a new volume. When several known volumes fit (cloned
+disks) the most recently seen wins until the UI can ask.
+
+As built in sprint 3 (`Data/Migrations/001_initial.sql` holds `Volumes`, `Roots` and
+`Assets`; `Models` and `Embeddings` come with the embedding stage):
+
+* The database lives in `Engine:DataDirectory`, by default `%LOCALAPPDATA%\NeonSift`; the
+  Aspire AppHost points development runs at `%LOCALAPPDATA%\NeonSift-Dev`. A database from a
+  newer build is refused at startup and left untouched.
+* `Microsoft.Data.Sqlite` 11.0.1 publishes under Native AOT for `win-arm64` with no trim or
+  AOT warnings; `e_sqlite3.dll` (1.7 MB) ships beside the executable.
+* Removing a root deletes the catalog rows only that root covered. Files are never touched.
 
 #### 8.6 Contracts
 
@@ -531,9 +563,9 @@ namespace NeonSift.Contracts;
 [JsonDerivedType(typeof(Faulted), "faulted")]
 public closed record IngestionStatus;
 
-public sealed record Idle(long Browsable, long Searchable) : IngestionStatus;
+public sealed record Idle(long Assets, long Browsable, long Searchable) : IngestionStatus;
 public sealed record Scanning(string VolumeLabel, int FilesDiscovered) : IngestionStatus;
-public sealed record Processing(int Thumbnailed, int Embedded, int Remaining,
+public sealed record Processing(int Hashed, int Thumbnailed, int Embedded, int Remaining,
                                 double AssetsPerSecond, string Backend) : IngestionStatus;
 public sealed record Paused(string Reason) : IngestionStatus;      // battery, thermal, user
 public sealed record Faulted(string Stage, string Reason) : IngestionStatus;
@@ -664,4 +696,5 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Milestones | NPU in sprint 3, UI in sprint 4 | Browse first, CPU search second, NPU third | A usable slice sooner; hardware risk off the critical path. |
 | Hardware specs | Detailed X2 Elite spec sheet | Capability tiers | Spec numbers were not design inputs and included details we could not verify. |
 | Embedding size | 512-d assumed | 768-d (SigLIP2 base) | Spike #26 chose the model; memory tables updated. |
+| Volume matching | GUID path first, then serial + label + size | GUID path and serial together, then serial + label + size | A GUID path belongs to the reader slot, so two cards in one reader share it (sprint 3). |
 | Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

@@ -1,10 +1,9 @@
-using Microsoft.AspNetCore.Mvc.Testing;
 using NeonSift.Client;
+using NeonSift.Engine.Tests.Support;
 
 namespace NeonSift.Engine.Tests;
 
-public sealed class SystemEndpointTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class SystemEndpointTests(EngineFactory factory) : IClassFixture<EngineFactory>
 {
     [Fact]
     public async Task System_endpoint_describes_the_engine_through_the_typed_client()
