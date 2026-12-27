@@ -95,6 +95,28 @@ internal sealed class LibraryClient : FakeNeonSiftClient
         return Task.FromResult(new AssetPage([.. Assets.Skip(skip).Take(take)], Assets.Count, skip));
     }
 
+    /// <summary>Every search asked for, in order.</summary>
+    public List<SearchRequest> Searches { get; } = [];
+
+    /// <summary>When set, answers searches in place of the built-in "everything, in catalog order".</summary>
+    public Func<SearchRequest, CancellationToken, Task<SearchResponse>>? OnSearch { get; set; }
+
+    public override Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default)
+    {
+        Searches.Add(request);
+        if (OnSearch is { } answer)
+        {
+            return answer(request, cancellationToken);
+        }
+
+        var hits = Assets
+            .Where(asset => asset.AssetId != request.SimilarToAssetId)
+            .Take(request.TopK)
+            .Select((asset, i) => new SearchHit(asset, 0.9f - (i * 0.01f)))
+            .ToList();
+        return Task.FromResult(new SearchResponse(hits, Assets.Count, 12.4, "test-model (1)"));
+    }
+
     public override Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Details.GetValueOrDefault(assetId));
 

@@ -4,6 +4,7 @@ using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
+using NeonSift.Engine.Search;
 using NeonSift.Engine.Volumes;
 
 namespace NeonSift.Engine.Tests.Support;
@@ -41,7 +42,8 @@ internal sealed class IngestionHarness : IAsyncDisposable
         Service?.Dispose();
         var configuration = new ConfigurationBuilder().Build();
         Embedder = new Embedder(
-            new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance), [Backend], configuration, NullLogger<Embedder>.Instance);
+            new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance), [Backend], configuration, NullLogger<Embedder>.Instance,
+            FakeModel.Tokenizer);
 
         List<IPipelineStage> stages = [new HashStage(Database, Hasher, NullLogger<HashStage>.Instance)];
         if (_thumbnails)
@@ -49,6 +51,11 @@ internal sealed class IngestionHarness : IAsyncDisposable
             stages.Add(new ThumbnailStage(Database, Codec, Thumbnails, NullLogger<ThumbnailStage>.Instance));
             stages.Add(new EmbedStage(Database, Embedder, Codec, Thumbnails, NullLogger<EmbedStage>.Instance));
         }
+
+        Index?.Dispose();
+        // A clock that stands still: every look at the catalog costs nothing, so none is put off.
+        Index = new SearchIndex(Database, new ManualClock(), NullLogger<SearchIndex>.Instance);
+        Search = new SearchService(Index, Embedder, Database, Volumes, NullLogger<SearchService>.Instance);
 
         Service = new IngestionService(
             Database,
@@ -83,6 +90,9 @@ internal sealed class IngestionHarness : IAsyncDisposable
 
     public FakeBackend Backend { get; } = new();
 
+    /// <summary>Where this engine looks for its model.</summary>
+    public string ModelsDirectory => Path.Combine(_data.Path, "models");
+
     public Embedder Embedder { get; private set; }
 
     public TempFolder Photos { get; } = new("neonsift-photos");
@@ -102,6 +112,11 @@ internal sealed class IngestionHarness : IAsyncDisposable
     public IngestionStatusHub Hub { get; } = new();
 
     public IngestionService Service { get; private set; }
+
+    public SearchIndex Index { get; private set; } = null!;
+
+    /// <summary>Search over this catalog, wired as the engine wires it.</summary>
+    public SearchService Search { get; private set; } = null!;
 
     public RootRecord Root { get; private set; } = null!;
 
@@ -165,6 +180,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Service.Dispose();
+        Index.Dispose();
         await Embedder.DisposeAsync();
         await Database.DisposeAsync();
         Photos.Dispose();

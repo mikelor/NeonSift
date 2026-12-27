@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
@@ -418,6 +419,28 @@ internal static class AssetStore
         using var command = connection.Command($"SELECT {ListingColumns} FROM Assets WHERE AssetId = @id;");
         using var reader = command.With("@id", assetId).ExecuteReader();
         return reader.Read() ? ReadListing(reader) : null;
+    }
+
+    /// <summary>Several assets as the browse API shows them, by id. Ids the catalog no longer has are simply absent.</summary>
+    public static Dictionary<long, AssetListing> GetListings(SqliteConnection connection, IReadOnlyCollection<long> assetIds)
+    {
+        var found = new Dictionary<long, AssetListing>(assetIds.Count);
+        if (assetIds.Count == 0)
+        {
+            return found;
+        }
+
+        // The ids are numbers of ours, written out as numbers: nothing from a request reaches the SQL text.
+        using var command = connection.Command(
+            $"SELECT {ListingColumns} FROM Assets WHERE AssetId IN ({string.Join(',', assetIds.Select(id => id.ToString(CultureInfo.InvariantCulture)))});");
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var listing = ReadListing(reader);
+            found[listing.AssetId] = listing;
+        }
+
+        return found;
     }
 
     /// <summary>How many assets the catalog holds under a watched folder.</summary>

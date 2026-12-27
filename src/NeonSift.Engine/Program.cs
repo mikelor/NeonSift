@@ -6,6 +6,7 @@ using NeonSift.Engine.Inference.Backends;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Media.Wic;
+using NeonSift.Engine.Search;
 using NeonSift.Engine.Volumes;
 
 var builder = WebApplication.CreateSlimBuilder(args);
@@ -38,6 +39,10 @@ builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();   // `auto` take
 builder.Services.AddSingleton<Embedder>();
 builder.Services.AddHostedService<EmbeddingReconciler>();         // before ingestion starts
 
+builder.Services.AddSingleton<SearchIndex>();
+builder.Services.AddSingleton<SearchService>();
+builder.Services.AddHostedService<SearchIndexWarmup>();             // after the reconciler, which decides the model in use
+
 builder.Services.AddSingleton<Scanner>();
 builder.Services.AddSingleton<IFileHasher, XxHash128FileHasher>();
 builder.Services.AddSingleton<IPipelineStage, HashStage>();   // stages run in registration order
@@ -60,6 +65,7 @@ api.MapSystemEndpoints();
 api.MapRootEndpoints();
 api.MapIngestionEndpoints();
 api.MapAssetEndpoints();
+api.MapSearchEndpoints();
 
 app.Run();
 

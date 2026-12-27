@@ -1,8 +1,23 @@
 @page "/"
 
-<PageTitle>Photos · NeonSift</PageTitle>
+<PageTitle>@(_query.IsActive ? $"{_query.Describe()} · NeonSift" : "Photos · NeonSift")</PageTitle>
 
 <main class="ns-main ns-main-wide">
     <h1 class="ns-visually-hidden">Photos</h1>
-    <PhotoGrid />
+    <SearchBar Query="_query" QueryChanged="q => _query = q" />
+    @if (_query.IsActive)
+    {
+        <SearchResults Query="_query" OnFindSimilar="FindSimilar" />
+    }
+    else
+    {
+        <PhotoGrid OnFindSimilar="FindSimilar" />
+    }
 </main>
+
+@code {
+    private SearchQuery _query = SearchQuery.None;
+
+    // Look-alikes of a photo, within whatever dates and volume are already chosen.
+    private void FindSimilar(AssetInfo photo) => _query = _query with { Text = string.Empty, SimilarTo = photo };
+}

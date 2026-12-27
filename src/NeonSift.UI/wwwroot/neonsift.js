@@ -26,6 +26,25 @@ export function focusCell(element, index) {
     return true;
 }
 
+// "/" anywhere on the page puts the cursor in the search box, as on most sites with one.
+// Not while typing somewhere else, and not with a modifier (Ctrl+/ and the like stay free).
+export function focusOnSlash(input) {
+    const onKey = (event) => {
+        if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
+            return;
+        }
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+            return;
+        }
+        event.preventDefault();
+        input.focus();
+        input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return { dispose: () => document.removeEventListener("keydown", onKey) };
+}
+
 // Scroll so a given row is in view; used when the keyboard moves past what is rendered.
 export function scrollToRow(element, row, rowHeight) {
     const top = element.getBoundingClientRect().top + window.scrollY + row * rowHeight;

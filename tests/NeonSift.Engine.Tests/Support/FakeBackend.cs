@@ -15,6 +15,7 @@ internal sealed class FakeBackend : IEmbeddingBackend
 
     private int _images;
     private int _loads;
+    private int _texts;
 
     public string Id => "fake";
 
@@ -27,6 +28,18 @@ internal sealed class FakeBackend : IEmbeddingBackend
     public int Loads => Volatile.Read(ref _loads);
 
     public BackendAvailability Availability { get; set; } = BackendAvailability.Available;
+
+    /// <summary>Texts embedded so far.</summary>
+    public int Texts => Volatile.Read(ref _texts);
+
+    /// <summary>
+    /// What every text embeds to; scaled to length one. The fake has no idea what words mean,
+    /// so a test says which direction a query points in. Null gives the first axis.
+    /// </summary>
+    public float[]? TextAnswer { get; set; }
+
+    /// <summary>Called with the token ids before each text inference; may throw.</summary>
+    public Action<ReadOnlyMemory<int>>? BeforeText { get; set; }
 
     /// <summary>Called with the 1-based image number before each inference; may throw.</summary>
     public Action<int>? BeforeImage { get; set; }
@@ -69,8 +82,20 @@ internal sealed class FakeBackend : IEmbeddingBackend
 
         public ValueTask EmbedTextAsync(ReadOnlyMemory<int> tokenIds, Memory<float> destination, CancellationToken cancellationToken)
         {
-            destination.Span.Clear();
-            destination.Span[0] = 1;
+            Interlocked.Increment(ref owner._texts);
+            owner.BeforeText?.Invoke(tokenIds);
+
+            var vector = destination.Span;
+            vector.Clear();
+            if (owner.TextAnswer is { } answer)
+            {
+                TensorPrimitives.Divide(answer, TensorPrimitives.Norm(answer), vector);
+            }
+            else
+            {
+                vector[0] = 1;
+            }
+
             return ValueTask.CompletedTask;
         }
 
@@ -91,6 +116,23 @@ internal static class FakeModel
         File.WriteAllBytes(Path.Combine(directory, "image.bin"), new byte[3]);
         File.WriteAllBytes(Path.Combine(directory, "text.bin"), new byte[5]);
         File.WriteAllBytes(Path.Combine(directory, "tokenizer.bin"), new byte[7]);
+    }
+
+    /// <summary>Stands in for SentencePiece, which the fake model has no file for: one id per character, padded or cut to length.</summary>
+    public static Func<string, int[]> Tokenizer(string path, TextInput text)
+    {
+        Assert.True(File.Exists(path), "The tokenizer file the manifest names should be there before it is loaded.");
+        return words =>
+        {
+            var ids = new int[text.Length];
+            Array.Fill(ids, text.PadToken);
+            for (var i = 0; i < Math.Min(words.Length, ids.Length); i++)
+            {
+                ids[i] = words[i];
+            }
+
+            return ids;
+        };
     }
 
     public static string Manifest(string version = "1", int dimensions = FakeBackend.DefaultDimensions) =>

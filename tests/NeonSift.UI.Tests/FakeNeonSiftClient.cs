@@ -30,6 +30,9 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult<AssetDetail?>(null);
 
+    public virtual Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new SearchResponse([], 0, 1, "none"));
+
     public virtual string GetThumbnailUrl(string key) => $"thumbs/{key}";
 
     public virtual Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
