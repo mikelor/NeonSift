@@ -11,7 +11,7 @@ public sealed class SystemInfoCardTests : BunitContext
     [Fact]
     public void Shows_engine_details_when_the_engine_answers()
     {
-        var info = new SystemInfo("1.2.3", "Windows 11", "Arm64", ".NET 11", true, "none", DateTimeOffset.UtcNow);
+        var info = new SystemInfo("1.2.3", "Windows 11", "Arm64", ".NET 11", true, "none", ["jpeg", "png"], DateTimeOffset.UtcNow);
         Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
 
         var card = Render<SystemInfoCard>();

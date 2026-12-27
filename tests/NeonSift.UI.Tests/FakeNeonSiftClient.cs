@@ -24,6 +24,9 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual Task CancelScanAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    public virtual Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AssetPage([], 0, skip));
+
     public virtual Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IngestionStatus>(new Idle(0, 0, 0));
 

@@ -7,7 +7,9 @@ namespace NeonSift.Engine.Tests;
 
 public sealed class CatalogDatabaseTests : IDisposable
 {
-    private static readonly Migration s_second = new(2, "002_test", "CREATE TABLE TestOnly (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL);");
+    private static readonly int s_latest = Migrator.Embedded.Count;
+
+    private static readonly Migration s_second = new(s_latest + 1, "next_test", "CREATE TABLE TestOnly (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL);");
 
     private readonly TempFolder _data = new("neonsift-data");
 
@@ -52,7 +54,7 @@ public sealed class CatalogDatabaseTests : IDisposable
 
         await using var upgraded = Open([.. Migrator.Embedded, s_second]);
 
-        Assert.Equal(2, upgraded.SchemaVersion);
+        Assert.Equal(s_latest + 1, upgraded.SchemaVersion);
         Assert.Contains("TestOnly", upgraded.Read(Tables));
         Assert.Equal("1", upgraded.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Volumes;")));
     }
@@ -62,13 +64,13 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         await using (var newer = Open([.. Migrator.Embedded, s_second]))
         {
-            Assert.Equal(2, newer.SchemaVersion);
+            Assert.Equal(s_latest + 1, newer.SchemaVersion);
         }
 
         var ex = Assert.Throws<CatalogVersionException>(() => Open());
 
-        Assert.Equal(2, ex.DatabaseVersion);
-        Assert.Equal(1, ex.SupportedVersion);
+        Assert.Equal(s_latest + 1, ex.DatabaseVersion);
+        Assert.Equal(s_latest, ex.SupportedVersion);
 
         await using var stillThere = Open([.. Migrator.Embedded, s_second]);
         Assert.Contains("TestOnly", stillThere.Read(Tables));
@@ -77,19 +79,43 @@ public sealed class CatalogDatabaseTests : IDisposable
     [Fact]
     public async Task A_migration_that_fails_leaves_the_previous_version()
     {
-        var broken = new Migration(2, "002_broken", "CREATE TABLE Half (Id INTEGER); THIS IS NOT SQL;");
+        var broken = new Migration(s_latest + 1, "next_broken", "CREATE TABLE Half (Id INTEGER); THIS IS NOT SQL;");
 
         Assert.Throws<SqliteException>(() => Open([.. Migrator.Embedded, broken]));
 
         await using var database = Open();
-        Assert.Equal(1, database.SchemaVersion);
+        Assert.Equal(s_latest, database.SchemaVersion);
         Assert.DoesNotContain("Half", database.Read(Tables));
+    }
+
+    [Fact]
+    public async Task A_sprint_3_catalog_keeps_its_capture_times_through_the_offset_migration()
+    {
+        await using (var old = Open([.. Migrator.Embedded.Take(1)]))
+        {
+            await old.WriteAsync(
+                (connection, transaction) => Execute(
+                    connection,
+                    transaction,
+                    """
+                    INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('v', 'Label', 0, 'now');
+                    INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, CapturedAtUtc)
+                    VALUES ('v', 'a.jpg', 1, 'then', 'jpeg', 1, 'now', '2026-06-01T10:00:00');
+                    """),
+                TestContext.Current.CancellationToken);
+        }
+
+        await using var upgraded = Open();
+
+        Assert.Equal(s_latest, upgraded.SchemaVersion);
+        Assert.Equal("2026-06-01T10:00:00", upgraded.Read(connection => Scalar(connection, "SELECT CapturedAt FROM Assets;")));
+        Assert.Equal("1", upgraded.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Assets WHERE CapturedAtOffsetMinutes IS NULL;")));
     }
 
     [Fact]
     public void Migrations_must_be_numbered_without_gaps()
     {
-        var gap = new Migration(3, "003_gap", "SELECT 1;");
+        var gap = new Migration(s_latest + 2, "gap", "SELECT 1;");
 
         Assert.Throws<InvalidOperationException>(() => Open([.. Migrator.Embedded, gap]));
     }

@@ -33,6 +33,9 @@ public interface INeonSiftClient
     /// <summary>Stops the scan in progress. Work already stored is kept.</summary>
     Task CancelScanAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>A page of the catalog, newest first. The engine caps <paramref name="take"/> at 500.</summary>
+    Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default);
+
     Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

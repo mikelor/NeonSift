@@ -14,6 +14,8 @@ internal sealed class IngestionCounters
     private int _processed;
     private int _hashed;
     private int _relinked;
+    private int _thumbnailed;
+    private int _finished;
     private int _failed;
 
     /// <summary>The volume being walked, or null once the walk is over.</summary>
@@ -33,11 +35,16 @@ internal sealed class IngestionCounters
 
     public int CloudOnly => Volatile.Read(ref _cloudOnly);
 
-    /// <summary>Assets handed to the first stage.</summary>
+    /// <summary>Pieces of work put on a stage's queue, over all stages.</summary>
     public int Queued => Volatile.Read(ref _queued);
 
-    /// <summary>Assets the first stage has finished with, whatever the outcome.</summary>
+    /// <summary>Pieces of work a stage has finished with, whatever the outcome.</summary>
     public int Processed => Volatile.Read(ref _processed);
+
+    /// <summary>Assets the last stage has finished with: the pipeline's output.</summary>
+    public int Finished => Volatile.Read(ref _finished);
+
+    public int Thumbnailed => Volatile.Read(ref _thumbnailed);
 
     public int Hashed => Volatile.Read(ref _hashed);
 
@@ -65,6 +72,10 @@ internal sealed class IngestionCounters
 
     public void AddHashed() => Interlocked.Increment(ref _hashed);
 
+    public void AddThumbnailed() => Interlocked.Increment(ref _thumbnailed);
+
+    public void AddFinished() => Interlocked.Increment(ref _finished);
+
     public void AddRelinked() => Interlocked.Increment(ref _relinked);
 
     public void AddFailed() => Interlocked.Increment(ref _failed);
@@ -80,6 +91,7 @@ internal sealed class IngestionCounters
 /// <param name="CloudOnly">Files left alone because reading them would download them.</param>
 /// <param name="Hashed">Files hashed, including the relinked ones.</param>
 /// <param name="Relinked">Moved or renamed files matched to their existing catalog entry.</param>
+/// <param name="Thumbnailed">Files made browsable, including duplicates that shared an existing thumbnail.</param>
 /// <param name="Failed">Files a stage could not process.</param>
 /// <param name="OfflineRoots">Watched folders skipped because their volume is not mounted.</param>
 /// <param name="Cancelled">True when the run was stopped before it finished.</param>
@@ -93,6 +105,7 @@ internal sealed record IngestionRunResult(
     int CloudOnly,
     int Hashed,
     int Relinked,
+    int Thumbnailed,
     int Failed,
     int OfflineRoots,
     bool Cancelled,

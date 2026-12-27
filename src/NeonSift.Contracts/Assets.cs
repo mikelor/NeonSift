@@ -1,0 +1,44 @@
+namespace NeonSift.Contracts;
+
+/// <summary>A photo in the catalog.</summary>
+/// <param name="AssetId">Identifier; stable when the file is moved or renamed.</param>
+/// <param name="VolumeId">The volume that holds the file.</param>
+/// <param name="FileName">The file's name without its folder.</param>
+/// <param name="MediaType">For example <c>jpeg</c>, <c>heif</c> or <c>raw:cr3</c>.</param>
+/// <param name="ThumbnailKey">Grid-size thumbnail: <c>GET /api/v1/thumbs/{key}</c>. Null until the photo is browsable.</param>
+/// <param name="PreviewKey">Screen-size preview, fetched the same way. Null until the photo is browsable.</param>
+/// <param name="IsVolumeOnline">Whether the volume is mounted right now. An offline photo keeps its thumbnail and metadata.</param>
+/// <param name="IsMissing">The volume is there but the file is not. Never set because a volume is offline.</param>
+/// <param name="CapturedAt">When the photo was taken, as the camera's clock showed it (local time where the camera was set).</param>
+/// <param name="CapturedAtOffsetMinutes">
+/// The camera's offset from UTC when the file records one; subtract it from
+/// <paramref name="CapturedAt"/> for UTC. Null means the time zone is unknown.
+/// </param>
+/// <param name="Width">Pixels across, as displayed (after rotation).</param>
+/// <param name="Height">Pixels down, as displayed.</param>
+/// <param name="FailureReason">Why the photo could not be processed, for example <c>thumbnail: codec not installed</c>.</param>
+public sealed record AssetInfo(
+    long AssetId,
+    Guid VolumeId,
+    string FileName,
+    string MediaType,
+    string? ThumbnailKey,
+    string? PreviewKey,
+    bool IsVolumeOnline,
+    bool IsMissing,
+    DateTime? CapturedAt,
+    int? CapturedAtOffsetMinutes,
+    int? Width,
+    int? Height,
+    string? CameraMake,
+    string? CameraModel,
+    string? LensModel,
+    double? Latitude,
+    double? Longitude,
+    string? FailureReason);
+
+/// <summary>One page of the catalog, newest first.</summary>
+/// <param name="Items">The photos on this page.</param>
+/// <param name="Total">Photos in the whole catalog.</param>
+/// <param name="Skip">How many photos precede this page.</param>
+public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip);

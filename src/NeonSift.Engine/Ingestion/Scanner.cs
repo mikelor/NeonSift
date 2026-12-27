@@ -26,6 +26,7 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
         string relativeRoot,
         IngestionCounters counters,
         Func<long, CancellationToken, ValueTask> emit,
+        Func<bool> volumeStillMounted,
         CancellationToken cancellationToken)
     {
         var directory = Path.Join(mountPath, relativeRoot);
@@ -134,6 +135,14 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
 
         await FlushAsync(volumeId, upserts, emit, cancellationToken).ConfigureAwait(false);
 
+        // An unplugged drive can look exactly like an emptied folder ("path not found", or a
+        // listing that just ends). Files are only missing if the volume is still there.
+        if (!volumeStillMounted())
+        {
+            LogVolumeWentAway(relativeRoot);
+            return false;
+        }
+
         var missing = known
             .Where(pair => !pair.Value.IsMissing && !IsUnder(pair.Key, unlisted))
             .Select(pair => (pair.Value.AssetId, pair.Key))
@@ -224,6 +233,9 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Folder '{RelativeFolder}' cannot be listed; its catalog entries are left as they are")]
     private partial void LogFolderNotListed(string relativeFolder);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The volume holding '{RelativeRoot}' went away during the walk; nothing is marked missing")]
+    private partial void LogVolumeWentAway(string relativeRoot);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Walking watched folder '{RelativeRoot}' stopped early")]
     private partial void LogWalkFailed(Exception exception, string relativeRoot);

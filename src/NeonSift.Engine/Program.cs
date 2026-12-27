@@ -2,6 +2,8 @@ using NeonSift.Contracts;
 using NeonSift.Engine.Api;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Ingestion;
+using NeonSift.Engine.Media;
+using NeonSift.Engine.Media.Wic;
 using NeonSift.Engine.Volumes;
 
 var builder = WebApplication.CreateSlimBuilder(args);
@@ -15,17 +17,23 @@ builder.Services.AddSingleton(services => CatalogOptions.FromConfiguration(servi
 builder.Services.AddSingleton<CatalogDatabase>();
 builder.Services.AddSingleton(TimeProvider.System);
 
-if (!OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
+if (!OperatingSystem.IsWindowsVersionAtLeast(10))
 {
-    throw new PlatformNotSupportedException("The NeonSift engine identifies storage volumes through Windows APIs.");
+    throw new PlatformNotSupportedException(
+        "The NeonSift engine identifies storage volumes and decodes images through Windows APIs.");
 }
 
 builder.Services.AddSingleton<IVolumeProbe, WindowsVolumeProbe>();
 builder.Services.AddSingleton<VolumeCatalog>();
+builder.Services.AddHostedService<VolumeMonitor>();
+
+builder.Services.AddSingleton<IImageCodec, WicImageCodec>();
+builder.Services.AddSingleton<ThumbnailCache>();
 
 builder.Services.AddSingleton<Scanner>();
 builder.Services.AddSingleton<IFileHasher, XxHash128FileHasher>();
 builder.Services.AddSingleton<IPipelineStage, HashStage>();   // stages run in registration order
+builder.Services.AddSingleton<IPipelineStage, ThumbnailStage>();
 builder.Services.AddSingleton<IngestionStatusHub>();
 builder.Services.AddSingleton<IngestionService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IngestionService>());
@@ -42,6 +50,7 @@ var api = app.MapGroup("/api/v1");
 api.MapSystemEndpoints();
 api.MapRootEndpoints();
 api.MapIngestionEndpoints();
+api.MapAssetEndpoints();
 
 app.Run();
 

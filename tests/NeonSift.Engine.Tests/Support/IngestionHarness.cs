@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Ingestion;
+using NeonSift.Engine.Media;
 using NeonSift.Engine.Volumes;
 
 namespace NeonSift.Engine.Tests.Support;
@@ -15,15 +16,24 @@ internal sealed class IngestionHarness : IAsyncDisposable
 {
     private readonly TempFolder _data = new("neonsift-data");
 
-    private IngestionHarness()
+    private IngestionHarness(bool thumbnails)
     {
-        Database = new CatalogDatabase(new CatalogOptions(_data.Path), NullLogger<CatalogDatabase>.Instance);
+        var options = new CatalogOptions(_data.Path);
+        Database = new CatalogDatabase(options, NullLogger<CatalogDatabase>.Instance);
         Volumes = new VolumeCatalog(Database, Probe, TimeProvider.System);
+        Thumbnails = new ThumbnailCache(options);
+
+        List<IPipelineStage> stages = [new HashStage(Database, Hasher, NullLogger<HashStage>.Instance)];
+        if (thumbnails)
+        {
+            stages.Add(new ThumbnailStage(Database, Codec, Thumbnails, NullLogger<ThumbnailStage>.Instance));
+        }
+
         Service = new IngestionService(
             Database,
             Volumes,
             new Scanner(Database, TimeProvider.System, NullLogger<Scanner>.Instance),
-            [new HashStage(Database, Hasher, NullLogger<HashStage>.Instance)],
+            stages,
             Hub,
             TimeProvider.System,
             new ConfigurationBuilder().Build(),
@@ -38,6 +48,10 @@ internal sealed class IngestionHarness : IAsyncDisposable
 
     public CountingHasher Hasher { get; } = new();
 
+    public CountingCodec Codec { get; } = new();
+
+    public ThumbnailCache Thumbnails { get; }
+
     public VolumeCatalog Volumes { get; }
 
     public IngestionStatusHub Hub { get; } = new();
@@ -47,9 +61,10 @@ internal sealed class IngestionHarness : IAsyncDisposable
     public RootRecord Root { get; private set; } = null!;
 
     /// <summary>A harness whose photo folder is already a watched root.</summary>
-    public static async Task<IngestionHarness> CreateAsync(CancellationToken cancellationToken)
+    /// <param name="thumbnails">Adds the thumbnail stage; without it the pipeline stops after hashing.</param>
+    public static async Task<IngestionHarness> CreateAsync(CancellationToken cancellationToken, bool thumbnails = false)
     {
-        var harness = new IngestionHarness();
+        var harness = new IngestionHarness(thumbnails);
         harness.Root = await harness.AddRootAsync(harness.Photos.Path, cancellationToken);
         return harness;
     }
@@ -72,6 +87,14 @@ internal sealed class IngestionHarness : IAsyncDisposable
         AssetStore.GetByPath(connection, Root.VolumeId, Path.Combine(Root.RelativePath, relativeToPhotos)));
 
     public CatalogCounts Counts() => Database.Read(AssetStore.Count);
+
+    /// <summary>The whole catalog as the browse API lists it.</summary>
+    public List<AssetListing> Listing() => Database.Read(connection => AssetStore.List(connection, 0, 1000));
+
+    /// <summary>Every file in the thumbnail cache.</summary>
+    public string[] CachedFiles() => Directory.Exists(Thumbnails.Root)
+        ? Directory.GetFiles(Thumbnails.Root, "*", SearchOption.AllDirectories)
+        : [];
 
     public async ValueTask DisposeAsync()
     {
@@ -104,6 +127,30 @@ internal sealed class CountingHasher : IFileHasher
     }
 }
 
+/// <summary>The real codec, counting decodes, with a hook that runs before each one.</summary>
+internal sealed class CountingCodec : IImageCodec
+{
+    private int _decodes;
+
+    public int Decodes => Volatile.Read(ref _decodes);
+
+    /// <summary>Called with the 1-based decode number before the file is opened.</summary>
+    public Action<int>? BeforeDecode { get; set; }
+
+    public IReadOnlySet<string> DecodableMediaTypes => TestImages.Codec.DecodableMediaTypes;
+
+    public void Reset() => Volatile.Write(ref _decodes, 0);
+
+    public DecodedImage Decode(string path, string mediaType, int maxLongEdge)
+    {
+        var call = Interlocked.Increment(ref _decodes);
+        BeforeDecode?.Invoke(call);
+        return TestImages.Codec.Decode(path, mediaType, maxLongEdge);
+    }
+
+    public byte[] EncodeJpeg(PixelBuffer image, int maxLongEdge) => TestImages.Codec.EncodeJpeg(image, maxLongEdge);
+}
+
 /// <summary>The real Windows probe, which a test can switch off to play an unplugged drive.</summary>
 internal sealed class SwitchableProbe : IVolumeProbe
 {
@@ -113,7 +160,18 @@ internal sealed class SwitchableProbe : IVolumeProbe
 
     public bool Online { get; set; } = true;
 
-    public VolumeIdentity? Probe(string path) => Online ? _inner.Probe(path) : null;
+    /// <summary>
+    /// The drive is listed when a run starts and gone by the time anything looks at it
+    /// again: unplugged mid-run.
+    /// </summary>
+    public bool GoneAfterListing { get; set; }
 
-    public IReadOnlyList<VolumeIdentity> GetMounted() => Online ? _inner.GetMounted() : [];
+    /// <summary>Every look fails, as a drive or share in a bad state can make it.</summary>
+    public bool Throws { get; set; }
+
+    public VolumeIdentity? Probe(string path) =>
+        Throws ? throw new IOException("The device is not ready.") : Online && !GoneAfterListing ? _inner.Probe(path) : null;
+
+    public IReadOnlyList<VolumeIdentity> GetMounted() =>
+        Throws ? throw new IOException("The device is not ready.") : Online ? _inner.GetMounted() : [];
 }

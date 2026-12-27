@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using NeonSift.Contracts;
+using NeonSift.Engine.Media;
 
 namespace NeonSift.Engine.Api;
 
@@ -25,12 +26,13 @@ internal static class SystemEndpoints
         return routes;
     }
 
-    private static SystemInfo GetSystemInfo() => new(
+    private static SystemInfo GetSystemInfo(IImageCodec codec) => new(
         Version: s_version,
         OperatingSystem: RuntimeInformation.OSDescription,
         Architecture: RuntimeInformation.ProcessArchitecture.ToString(),
         Runtime: RuntimeInformation.FrameworkDescription,
         IsNativeAot: s_isNativeAot,
         Backend: "none",
+        Decoders: [.. codec.DecodableMediaTypes.Order(StringComparer.Ordinal)],
         StartedAtUtc: Process.GetCurrentProcess().StartTime.ToUniversalTime());
 }

@@ -5,6 +5,20 @@ namespace NeonSift.Engine.Volumes;
 /// <summary>Maps folders to catalog volumes, and catalog volumes to where they are mounted now.</summary>
 internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe, TimeProvider time)
 {
+    private static readonly TimeSpan s_sightingInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan s_mountsMaxAge = TimeSpan.FromSeconds(10);
+    private MountSnapshot? _mounts;
+
+    /// <summary>
+    /// Where known volumes are mounted, as of a recent look, so listing photos does not probe
+    /// every drive per request. <see cref="VolumeMonitor"/> normally keeps this a few seconds
+    /// fresh; when it is not running, a look older than ten seconds is repeated here.
+    /// </summary>
+    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMountsAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref _mounts) is { } snapshot && time.GetUtcNow() - snapshot.Taken <= s_mountsMaxAge
+            ? snapshot.Mounts
+            : await RefreshMountsAsync(cancellationToken).ConfigureAwait(false);
+
     /// <summary>
     /// Finds the catalog volume that holds an existing folder, creating it the first time
     /// the volume is seen.
@@ -72,25 +86,48 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
             }
         }
 
-        if (online.Count > 0)
+        // Record the sighting, but not on every poll: only when something about the volume
+        // changed (it moved to another letter, was relabelled) or the last record is stale.
+        var now = time.GetUtcNow();
+        var updates = new List<VolumeRecord>();
+        foreach (var volume in known)
         {
-            var now = time.GetUtcNow();
+            if (online.TryGetValue(volume.VolumeId, out var mounted))
+            {
+                var seen = Seen(volume, mounted, now);
+                if (seen with { LastSeenUtc = volume.LastSeenUtc } != volume || now - volume.LastSeenUtc > s_sightingInterval)
+                {
+                    updates.Add(seen);
+                }
+            }
+        }
+
+        if (updates.Count > 0)
+        {
             await database.WriteAsync(
                 (connection, transaction) =>
                 {
-                    foreach (var volume in known)
+                    foreach (var update in updates)
                     {
-                        if (online.TryGetValue(volume.VolumeId, out var mounted))
-                        {
-                            VolumeStore.UpdateVolume(connection, transaction, Seen(volume, mounted, now));
-                        }
+                        VolumeStore.UpdateVolume(connection, transaction, update);
                     }
                 },
                 cancellationToken).ConfigureAwait(false);
         }
 
-        return online.ToDictionary(pair => pair.Key, pair => pair.Value.MountPath);
+        var mounts = online.ToDictionary(pair => pair.Key, pair => pair.Value.MountPath);
+        Volatile.Write(ref _mounts, new MountSnapshot(mounts, now));
+        return mounts;
     }
+
+    /// <summary>Whether a known volume is still what is mounted at a path. One probe; nothing is stored.</summary>
+    public bool IsStillMounted(Guid volumeId, string mountPath)
+    {
+        var volume = database.Read(connection => VolumeStore.ListVolumes(connection)).FirstOrDefault(v => v.VolumeId == volumeId);
+        return volume is not null && probe.Probe(mountPath) is { } mounted && VolumeMatcher.Match(mounted, [volume]) is not null;
+    }
+
+    private sealed record MountSnapshot(IReadOnlyDictionary<Guid, string> Mounts, DateTimeOffset Taken);
 
     private static VolumeRecord Seen(VolumeRecord volume, VolumeIdentity mounted, DateTimeOffset now) => volume with
     {
