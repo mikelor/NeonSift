@@ -45,6 +45,25 @@ public sealed class SystemInfoCardTests : BunitContext
     }
 
     [Fact]
+    public void Says_when_photos_are_embedded_but_the_text_half_of_the_model_is_missing()
+    {
+        var info = new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "cpu", ["jpeg"], DateTimeOffset.UtcNow,
+            Model: "siglip2-base-patch16-224 (qaihub-float-1)",
+            SearchProblem: "The model siglip2-base-patch16-224 is not installed: text_encoder.onnx is missing from the models folder.");
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() =>
+        {
+            Assert.Contains("search itself will not work.", card.Markup, StringComparison.Ordinal);
+            Assert.Contains("text_encoder.onnx is missing", card.Markup, StringComparison.Ordinal);
+            Assert.DoesNotContain("Photos are not being made searchable.", card.Markup, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void Shows_an_error_when_the_engine_is_unreachable()
     {
         Services.AddSingleton<INeonSiftClient>(

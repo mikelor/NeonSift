@@ -418,8 +418,11 @@ As built in sprint 6 (CPU only; the NPU backend is sprint 8):
   the Aspire AppHost points development runs at the repository's Git-ignored `models/`.
   A `manifest.json` in that folder describes what it holds; without one the engine expects
   the model it was built for (`Inference/Manifests/default.json`, embedded). Start-up checks
-  that every file the manifest names is present and exactly the stated size, which catches
-  a download that stopped half way without hashing 1.4 GB at each start. Paths in a manifest
+  that the files the chosen backend needs are present and exactly the stated size, which
+  catches a download that stopped half way without hashing 1.4 GB at each start. The check
+  is per use: embedding photos needs only that backend's image encoder, so a missing text
+  encoder, tokenizer or another backend's files do not hold indexing up; the Engine page
+  then says search will not work (`SystemInfo.SearchProblem`). Paths in a manifest
   are relative and cannot leave the folder.
 * **The model.** SigLIP2 base patch16-224, Apache-2.0, the float ONNX export from Qualcomm AI
   Hub (`siglip2-float/`), with the model's own SentencePiece file (`siglip2-tokenizer/`,

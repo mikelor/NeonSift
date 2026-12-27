@@ -34,11 +34,17 @@ internal sealed partial class Embedder : IAsyncDisposable
 
         if (_backend is not null)
         {
-            LogBackend(_backend.Id, store.Manifest!.Id);
+            LogBackend(_backend.Id, store.Manifest!.Id, store.Manifest.Version, store.Directory);
+            TextProblem = store.TextProblem(_backend.Id);
+            if (TextProblem is not null)
+            {
+                LogNoText(TextProblem, store.Directory);
+            }
         }
-        else if (store.IsReady)
+        else if (store.HasManifest)
         {
-            LogNoBackend(_problem!);
+            // An unreadable manifest has been reported by the store already.
+            LogNotEmbedding(_problem!, store.Directory);
         }
     }
 
@@ -51,7 +57,14 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// <summary>Why nothing can be embedded, in words for a person; null when it can.</summary>
     public string? Problem => Volatile.Read(ref _problem);
 
+    /// <summary>True when pictures can be embedded. Text is a separate question: see <see cref="TextProblem"/>.</summary>
     public bool IsReady => _backend is not null && Problem is null;
+
+    /// <summary>
+    /// Why search text cannot be embedded although pictures can (the text encoder or the
+    /// tokenizer is missing); null when it can, and when <see cref="Problem"/> says it all.
+    /// </summary>
+    public string? TextProblem { get; }
 
     /// <summary>Length of one embedding.</summary>
     public int Dimensions => _store.Manifest?.Dimensions ?? 0;
@@ -91,6 +104,11 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// <summary>Embeds search text.</summary>
     public async ValueTask<float[]> EmbedTextAsync(string text, CancellationToken cancellationToken)
     {
+        if (TextProblem is { } problem)
+        {
+            throw new InferenceException(problem);
+        }
+
         var session = await SessionAsync(cancellationToken).ConfigureAwait(false);
         var tokenizer = await TokenizerAsync(cancellationToken).ConfigureAwait(false);
         var vector = new float[session.Dimensions];
@@ -179,7 +197,7 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// </summary>
     private static (IEmbeddingBackend? Backend, string? Problem) Choose(ModelStore store, IEmbeddingBackend[] backends, string? configured)
     {
-        if (!store.IsReady)
+        if (!store.HasManifest)
         {
             return (null, store.Problem);
         }
@@ -199,24 +217,33 @@ internal sealed partial class Embedder : IAsyncDisposable
                 return (null, $"The {named.Id} backend cannot run on this machine: {availability.Reason}");
             }
 
-            return store.Manifest!.FilesFor(named.Id) is null
-                ? (null, $"The model {store.Manifest.Id} has no files for the {named.Id} backend.")
-                : (named, null);
+            return store.ImageProblem(named.Id) is { } problem ? (null, problem) : (named, null);
         }
 
+        // The first backend that can run here and has its image encoder in place. One whose
+        // files are missing is passed over, and named if nothing else can run.
         var reasons = new List<string>();
+        string? missing = null;
         foreach (var backend in backends)
         {
             var availability = backend.Probe();
-            if (availability.IsAvailable && store.Manifest!.FilesFor(backend.Id) is not null)
+            if (!availability.IsAvailable)
+            {
+                reasons.Add($"{backend.Id}: {availability.Reason}");
+            }
+            else if (store.ImageProblem(backend.Id) is { } problem)
+            {
+                missing ??= problem;
+            }
+            else
             {
                 return (backend, null);
             }
-
-            reasons.Add($"{backend.Id}: {availability.Reason ?? "no model files"}");
         }
 
-        return (null, reasons.Count > 0 ? $"No inference backend can run here ({string.Join("; ", reasons)})." : "This build has no inference backend.");
+        return (null, missing ?? (reasons.Count > 0
+            ? $"No inference backend can run here ({string.Join("; ", reasons)})."
+            : "This build has no inference backend."));
     }
 
     public async ValueTask DisposeAsync()
@@ -242,11 +269,14 @@ internal sealed partial class Embedder : IAsyncDisposable
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Inference backend {Backend} will run {Model}")]
-    private partial void LogBackend(string backend, string model);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Inference backend {Backend} will run {Model} ({Version}) from {Directory}")]
+    private partial void LogBackend(string backend, string model, string version, string directory);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The model is installed but nothing can run it: {Problem}")]
-    private partial void LogNoBackend(string problem);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Photos are cataloged but not embedded: {Problem} (models folder: {Directory})")]
+    private partial void LogNotEmbedding(string problem, string directory);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Photos can be embedded but search text cannot: {Problem} (models folder: {Directory})")]
+    private partial void LogNoText(string problem, string directory);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Embedding is switched off until the engine restarts: {Reason}")]
     private partial void LogDisabled(string reason);

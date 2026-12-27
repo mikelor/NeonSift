@@ -24,18 +24,13 @@ internal sealed partial class ModelStore
         try
         {
             Manifest = ReadManifest(Directory);
-            Problem = FindProblem(Manifest, Directory);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             Problem = ex.Message;
         }
 
-        if (Problem is null)
-        {
-            LogReady(logger, Manifest!.Id, Manifest.Version, Directory);
-        }
-        else
+        if (Problem is not null)
         {
             LogUnavailable(logger, Problem, Directory);
         }
@@ -44,14 +39,35 @@ internal sealed partial class ModelStore
     /// <summary>Where model files are looked for.</summary>
     public string Directory { get; }
 
-    /// <summary>The manifest, when one could be read. Its files may still be missing; see <see cref="Problem"/>.</summary>
+    /// <summary>
+    /// The manifest, when one could be read. Its files may still be missing; see
+    /// <see cref="ImageProblem"/> and <see cref="TextProblem"/>.
+    /// </summary>
     public ModelManifest? Manifest { get; }
 
-    /// <summary>Why the model cannot be used, in words for a person; null when it can.</summary>
+    /// <summary>Why no manifest could be read, in words for a person; null when one was.</summary>
     public string? Problem { get; }
 
-    /// <summary>True when the manifest is readable and every file it names is in place.</summary>
-    public bool IsReady => Problem is null;
+    /// <summary>True when there is a manifest. Whether its files are in place is asked per backend.</summary>
+    public bool HasManifest => Manifest is not null;
+
+    /// <summary>
+    /// Why this backend cannot embed pictures, in words for a person; null when it can. Only
+    /// the image encoder's files are looked at: indexing needs nothing else, so a missing
+    /// text encoder or another backend's files do not hold it up.
+    /// </summary>
+    public string? ImageProblem(string backendId) =>
+        Problem ?? (Manifest!.FilesFor(backendId) is { } files
+            ? FindProblem(Manifest, Directory, files.ImageEncoder)
+            : NoFiles(backendId));
+
+    /// <summary>Why this backend cannot embed search text; null when it can. Looks at the text encoder and the tokenizer.</summary>
+    public string? TextProblem(string backendId) =>
+        Problem ?? (Manifest!.FilesFor(backendId) is { } files
+            ? FindProblem(Manifest, Directory, files.TextEncoder.Append(Manifest.Text.Tokenizer))
+            : NoFiles(backendId));
+
+    private string NoFiles(string backendId) => $"The model {Manifest!.Id} has no files for the {backendId} backend.";
 
     /// <summary>The full path of a file the manifest names.</summary>
     public string PathOf(ModelFile file) => Path.Combine(Directory, file.Path);
@@ -79,13 +95,8 @@ internal sealed partial class ModelStore
     /// Checks presence and exact size. Size catches a download that stopped half way, which
     /// is what goes wrong in practice; hashing 1.4 GB at every start would cost seconds.
     /// </summary>
-    private static string? FindProblem(ModelManifest manifest, string directory)
+    private static string? FindProblem(ModelManifest manifest, string directory, IEnumerable<ModelFile> files)
     {
-        var files = manifest.Backends.Values
-            .SelectMany(backend => backend.ImageEncoder.Concat(backend.TextEncoder))
-            .Append(manifest.Text.Tokenizer)
-            .DistinctBy(file => file.Path, StringComparer.OrdinalIgnoreCase);
-
         foreach (var file in files)
         {
             var info = new FileInfo(Path.Combine(directory, file.Path));
@@ -103,9 +114,6 @@ internal sealed partial class ModelStore
         return null;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Embedding model {Id} ({Version}) found in {Directory}")]
-    private static partial void LogReady(ILogger logger, string id, string version, string directory);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No usable embedding model, so photos are cataloged but not embedded: {Problem} (models folder: {Directory})")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No usable model manifest, so photos are cataloged but not embedded: {Problem} (models folder: {Directory})")]
     private static partial void LogUnavailable(ILogger logger, string problem, string directory);
 }

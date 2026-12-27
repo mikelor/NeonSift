@@ -31,6 +31,10 @@
                 {
                     <p class="ns-error ns-model-problem">Photos are not being made searchable. @problem</p>
                 }
+                else if (_info.SearchProblem is { } searchProblem)
+                {
+                    <p class="ns-error ns-model-problem">Photos are being made searchable, but search itself will not work. @searchProblem</p>
+                }
             </dd>
             <dt>Image formats</dt>
             <dd>@FormatDecoders(_info.Decoders)</dd>

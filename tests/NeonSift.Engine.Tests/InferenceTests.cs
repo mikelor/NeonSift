@@ -35,12 +35,13 @@ public sealed class ModelStoreTests : IDisposable
     {
         var store = Open();
 
-        Assert.False(store.IsReady);
+        Assert.True(store.HasManifest);
         Assert.Equal(Models, store.Directory);
         Assert.Equal(("siglip2-base-patch16-224", 768, 224, 64), (store.Manifest!.Id, store.Manifest.Dimensions, store.Manifest.Image.Size, store.Manifest.Text.Length));
         Assert.Equal("Apache-2.0", store.Manifest.Licence);
-        Assert.Contains("is not installed", store.Problem, StringComparison.Ordinal);
-        Assert.Contains("image_encoder.onnx", store.Problem, StringComparison.Ordinal);
+        Assert.Contains("is not installed", store.ImageProblem("cpu"), StringComparison.Ordinal);
+        Assert.Contains("image_encoder.onnx", store.ImageProblem("cpu"), StringComparison.Ordinal);
+        Assert.Contains("text_encoder.onnx", store.TextProblem("cpu"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,7 +51,8 @@ public sealed class ModelStoreTests : IDisposable
 
         var store = Open();
 
-        Assert.True(store.IsReady, store.Problem);
+        Assert.Null(store.ImageProblem("anything"));
+        Assert.Null(store.TextProblem("anything"));
         Assert.Equal((FakeModel.Id, "1", FakeBackend.DefaultDimensions), (store.Manifest!.Id, store.Manifest.Version, store.Manifest.Dimensions));
         Assert.Equal(Path.Combine(Models, "image.bin"), store.PathOf(store.Manifest.FilesFor("anything")!.ImageEncoder[0]));
     }
@@ -62,20 +64,40 @@ public sealed class ModelStoreTests : IDisposable
         FakeModel.Write(elsewhere);
         Environment.SetEnvironmentVariable("NEONSIFT_TEST_MODELS_ROOT", _data.Path);
 
-        Assert.True(Open(elsewhere).IsReady);
+        Assert.Null(Open(elsewhere).ImageProblem("anything"));
         Assert.Equal(elsewhere, Open(@"%NEONSIFT_TEST_MODELS_ROOT%\elsewhere").Directory);
     }
 
     [Fact]
-    public void A_missing_file_is_named()
+    public void A_missing_file_is_named_and_only_holds_up_what_needs_it()
     {
         FakeModel.Write(Models);
         File.Delete(Path.Combine(Models, "text.bin"));
 
         var store = Open();
 
-        Assert.False(store.IsReady);
-        Assert.Contains("text.bin is missing", store.Problem, StringComparison.Ordinal);
+        Assert.Null(store.ImageProblem("anything"));
+        Assert.Contains("text.bin is missing", store.TextProblem("anything"), StringComparison.Ordinal);
+
+        File.WriteAllBytes(Path.Combine(Models, "text.bin"), new byte[5]);
+        File.Delete(Path.Combine(Models, "tokenizer.bin"));
+        Assert.Contains("tokenizer.bin is missing", Open().TextProblem("anything"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Another_backends_missing_files_do_not_hold_up_the_one_in_use()
+    {
+        FakeModel.Write(Models);
+        File.WriteAllText(Path.Combine(Models, ModelStore.ManifestFileName), FakeModel.Manifest().Replace(
+            "\"backends\": {",
+            "\"backends\": { \"npu\": { \"imageEncoder\": [ { \"path\": \"q/image.bin\", \"bytes\": 9 } ], \"textEncoder\": [ { \"path\": \"q/text.bin\", \"bytes\": 9 } ] },",
+            StringComparison.Ordinal));
+
+        var store = Open();
+
+        Assert.Null(store.ImageProblem("cpu"));
+        Assert.Null(store.TextProblem("cpu"));
+        Assert.Contains("q/image.bin is missing", store.ImageProblem("npu"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -86,9 +108,9 @@ public sealed class ModelStoreTests : IDisposable
 
         var store = Open();
 
-        Assert.False(store.IsReady);
-        Assert.Contains("incomplete", store.Problem, StringComparison.Ordinal);
-        Assert.Contains("image.bin is 2 bytes, expected 3", store.Problem, StringComparison.Ordinal);
+        Assert.Contains("incomplete", store.ImageProblem("anything"), StringComparison.Ordinal);
+        Assert.Contains("image.bin is 2 bytes, expected 3", store.ImageProblem("anything"), StringComparison.Ordinal);
+        Assert.Null(store.TextProblem("anything"));
     }
 
     [Theory]
@@ -102,9 +124,11 @@ public sealed class ModelStoreTests : IDisposable
 
         var store = Open();
 
-        Assert.False(store.IsReady);
+        Assert.False(store.HasManifest);
         Assert.Null(store.Manifest);
         Assert.Contains("manifest", store.Problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(store.Problem, store.ImageProblem("cpu"));
+        Assert.Equal(store.Problem, store.TextProblem("cpu"));
     }
 
     [Theory]
@@ -175,6 +199,44 @@ public sealed class EmbedderTests : IDisposable
         Assert.True(embedder.IsReady, embedder.Problem);
         Assert.Equal("fake", embedder.BackendId);
         Assert.Equal(0, fake.Loads);                       // nothing is loaded until it is needed
+    }
+
+    [Fact]
+    public async Task Pictures_are_embedded_without_the_text_half_of_the_model_and_text_says_what_is_missing()
+    {
+        InstallModel();
+        File.Delete(Path.Combine(_data.Path, "models", "text.bin"));
+
+        await using var embedder = Create(null, new FakeBackend());
+
+        Assert.True(embedder.IsReady, embedder.Problem);
+        Assert.Equal("fake", embedder.BackendId);
+        Assert.Contains("text.bin is missing", embedder.TextProblem, StringComparison.Ordinal);
+
+        var vector = new float[FakeBackend.DefaultDimensions];
+        await embedder.EmbedImageAsync(new PixelBuffer(4, 4, new byte[48]), vector, Token);
+        var failure = await Assert.ThrowsAsync<InferenceException>(async () => await embedder.EmbedTextAsync("anything", Token));
+        Assert.Contains("text.bin is missing", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Auto_passes_over_a_backend_whose_files_are_missing_and_names_them_when_nothing_else_can_run()
+    {
+        var models = Path.Combine(_data.Path, "models");
+        InstallModel();
+        File.WriteAllText(Path.Combine(models, ModelStore.ManifestFileName), FakeModel.Manifest().Replace(
+            "\"backends\": {",
+            "\"backends\": { \"npu\": { \"imageEncoder\": [ { \"path\": \"q/image.bin\", \"bytes\": 9 } ], \"textEncoder\": [ { \"path\": \"q/text.bin\", \"bytes\": 9 } ] },",
+            StringComparison.Ordinal));
+
+        await using var both = Create("auto", new NamedBackend("npu"), new FakeBackend());
+        await using var named = Create("npu", new NamedBackend("npu"), new FakeBackend());
+        await using var alone = Create("auto", new NamedBackend("npu"));
+
+        Assert.Equal("fake", both.BackendId);
+        Assert.Equal("none", named.BackendId);
+        Assert.Contains("q/image.bin is missing", named.Problem, StringComparison.Ordinal);
+        Assert.Contains("q/image.bin is missing", alone.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -411,7 +473,8 @@ public sealed class CpuBackendTests : IDisposable
             [ModelStore.ModelsDirectoryKey] = RealModel.Require(),
         }).Build();
         var store = new ModelStore(new CatalogOptions(_data.Path), configuration, NullLogger<ModelStore>.Instance);
-        Assert.True(store.IsReady, store.Problem);
+        Assert.Null(store.ImageProblem("cpu"));
+        Assert.Null(store.TextProblem("cpu"));
         return new Embedder(store, [new CpuBackend(configuration)], configuration, NullLogger<Embedder>.Instance);
     }
 

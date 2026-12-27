@@ -37,5 +37,6 @@ internal static class SystemEndpoints
         Decoders: [.. codec.DecodableMediaTypes.Order(StringComparer.Ordinal)],
         StartedAtUtc: Process.GetCurrentProcess().StartTime.ToUniversalTime(),
         Model: embedder.Model is { } model ? $"{model.Id} ({model.Version})" : null,
-        ModelProblem: embedder.Problem);
+        ModelProblem: embedder.Problem,
+        SearchProblem: embedder.Problem is null ? embedder.TextProblem : null);
 }

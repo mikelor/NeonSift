@@ -181,13 +181,26 @@ internal static class EmbeddingStore
     }
 
     /// <summary>Every embedding of a model, for the in-memory index search scans.</summary>
+    /// <remarks>
+    /// Takes a connection that is not in a transaction. The count that sizes the block and the
+    /// rows that fill it are two statements; outside a transaction each would see the catalog
+    /// as it was when it started, and an embedding saved in between would be left out.
+    /// </remarks>
     public static EmbeddingSet LoadAll(SqliteConnection connection, long modelId, int dimensions)
     {
-        var count = checked((int)Count(connection, modelId));
+        // Deferred: the snapshot is taken at the first read and no write lock is asked for.
+        using var snapshot = connection.BeginTransaction(deferred: true);
+
+        int count;
+        using (var counting = connection.Command("SELECT COUNT(*) FROM Embeddings WHERE ModelId = @model;", snapshot))
+        {
+            count = checked((int)(long)counting.With("@model", modelId).ExecuteScalar()!);
+        }
+
         var hashes = new byte[count * HashLength];
         var vectors = new float[(long)count * dimensions];
 
-        using var command = connection.Command("SELECT ContentHash, Vector FROM Embeddings WHERE ModelId = @model ORDER BY ContentHash;");
+        using var command = connection.Command("SELECT ContentHash, Vector FROM Embeddings WHERE ModelId = @model ORDER BY ContentHash;", snapshot);
         using var reader = command.With("@model", modelId).ExecuteReader();
 
         var blob = new byte[dimensions * 2];
@@ -204,10 +217,13 @@ internal static class EmbeddingStore
             read++;
         }
 
-        // A reader sees one snapshot, so the count and the rows agree; this guards the day that stops being true.
-        return read == count
-            ? new EmbeddingSet(count, dimensions, hashes, vectors)
-            : new EmbeddingSet(read, dimensions, hashes[..(read * HashLength)], vectors[..(read * dimensions)]);
+        // Both statements read the same snapshot, so anything else means the catalog itself is inconsistent.
+        if (read != count || reader.Read())
+        {
+            throw new InvalidDataException("The embeddings in the catalog changed while they were being read.");
+        }
+
+        return new EmbeddingSet(count, dimensions, hashes, vectors);
     }
 
     private static float[] ToSingles(byte[] blob)
