@@ -431,3 +431,5 @@ spikes/**/obj/
 # Model files are downloaded, never committed
 models/
 spikes/**/onnxruntime_profile_*.json
+# One machine's wireless-debugging pairing (scripts/dev-phone.ps1)
+.dev-phone-wireless.local

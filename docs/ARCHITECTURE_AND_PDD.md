@@ -210,8 +210,16 @@ Aspire is the **inner dev loop**, not the shipping topology.
   dashboard for logs, traces and metrics (scan rate, queue depth, embeddings/sec, search
   latency are all emitted as OpenTelemetry metrics from day one).
 * MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
-  emulator show up in the dashboard and receive the engine address. This integration is in
-  preview; iOS/Android reach the dev machine through Dev Tunnels. **⚠ spike**
+  emulator show up in the dashboard and receive the engine address. Spike #25
+  (`spikes/AspireMaui`) confirmed this for Windows on .NET 11: service discovery, logs and
+  traces all work, and the app is started from the dashboard, not with the AppHost. The
+  integration is still in preview. Android was confirmed on a phone too, except that the
+  phone's telemetry does not reach the dashboard.
+  Dev Tunnels are not used, because a tunnel publishes the engine on a public URL. Instead
+  `scripts/dev-phone.ps1` attaches the phone over wireless debugging or USB and forwards the
+  phone's `localhost:5310` to the engine with `adb reverse`, so the engine stays on loopback.
+* The MAUI project must not inherit a single `TargetFramework` from `Directory.Build.props`;
+  that breaks restore for a multi-targeted project (found in spike #25).
 * In production there is no AppHost: the Windows MAUI app launches and supervises
   `NeonSift.Engine.exe` (start, health-check, restart, shut down on exit unless background
   indexing is enabled).

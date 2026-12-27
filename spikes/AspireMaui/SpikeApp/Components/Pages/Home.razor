@@ -1,0 +1,64 @@
+@page "/"
+@using NeonSift.Client
+@using NeonSift.Contracts
+@inject INeonSiftClient Engine
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<h1>Aspire MAUI spike</h1>
+
+<p>Engine address from configuration: <code id="address">@(_address ?? "(none)")</code></p>
+
+@if (_error is not null)
+{
+    <p id="result" style="color:crimson">FAILED: @_error</p>
+}
+else if (_info is null)
+{
+    <p id="result">Calling the engine...</p>
+}
+else
+{
+    <p id="result">OK: @_info</p>
+}
+
+@code {
+    private SystemInfo? _info;
+    private string? _error;
+    private string? _address;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // What Aspire injected, if anything. Service discovery reads these keys.
+        _address = Configuration["services:engine:http:0"] ?? Configuration["services:engine:https:0"];
+        try
+        {
+            _info = await Engine.GetSystemInfoAsync();
+            Console.WriteLine($"SPIKE-RESULT OK {_info}");
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+            Console.WriteLine($"SPIKE-RESULT FAILED {_error}");
+        }
+
+        // Telemetry diagnostics: where is the app told to send OTLP, and can it get there?
+        string? otlp = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        string? protocol = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL");
+        Console.WriteLine($"SPIKE-OTLP endpoint={otlp ?? "(unset)"} protocol={protocol ?? "(unset)"}");
+        if (otlp is not null)
+        {
+            try
+            {
+                using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var response = await probe.GetAsync(otlp);
+                Console.WriteLine($"SPIKE-OTLP probe reached the endpoint: HTTP {(int)response.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                var inner = ex;
+                while (inner.InnerException is not null) inner = inner.InnerException;
+                Console.WriteLine($"SPIKE-OTLP probe FAILED {ex.GetType().Name}: {ex.Message} | {inner.GetType().Name}: {inner.Message}");
+            }
+        }
+    }
+}

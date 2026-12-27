@@ -28,6 +28,21 @@ aspire run
 This starts the engine and the web host and opens the Aspire dashboard, where you can see both
 resources, their logs, traces and metrics. Open the `web` resource to see the app.
 
+## Run against an Android phone
+
+The engine only listens on loopback. To let a phone reach it during development without
+opening it to the network, attach the phone and forward the engine's port:
+
+```powershell
+./scripts/dev-phone.ps1 wifi -DeviceAddress 192.168.x.x:PPPPP -PairingCode 123456   # first time
+./scripts/dev-phone.ps1 wifi     # later: reconnect and forward
+./scripts/dev-phone.ps1 usb      # the same over a cable
+./scripts/dev-phone.ps1 status
+```
+
+The app on the phone can then use `http://localhost:5310`. Wireless debugging is under
+Settings > Developer options on the phone; both devices must be on the same network.
+
 ## Build and test
 
 ```powershell

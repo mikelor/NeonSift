@@ -1,0 +1,8 @@
+<Project>
+  <!-- Deliberately does not import spikes/Directory.Build.props: that file sets a single
+       TargetFramework, which breaks restore for the multi-targeted MAUI project. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

@@ -6,6 +6,7 @@ that answers one question and records the answer in its README. They are not par
 
 | Spike | Issue | Question | Outcome |
 |---|---|---|---|
+| [AspireMaui](AspireMaui) | #25 | Does the Aspire MAUI integration work on .NET 11? | Yes on Windows and on an Android phone (via `adb reverse`); phone telemetry does not arrive |
 | [QnnAot](QnnAot) | #22 | Does QNN on the Hexagon NPU work from Native AOT? | Yes. Use the explicit device API |
 | [UnionJson](UnionJson) | #24 | Can a C# 15 union cross the API as source-generated JSON? | No. Use a closed record hierarchy |
 | [SigLip2](SigLip2) | #26 | Which embedding model, and does it run on the NPU? | SigLIP2 (Apache-2.0); 3–4 ms per image; float export runs on the NPU |
