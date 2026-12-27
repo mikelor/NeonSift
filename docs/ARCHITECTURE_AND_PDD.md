@@ -96,7 +96,7 @@ full-resolution RAW development, writing to originals or sidecars.
 |---|---|---|
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
-| Embedding throughput on NPU | Measure first | Record on X Elite and X2 Elite; set the target after |
+| Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded |
 
@@ -316,7 +316,8 @@ public interface IEmbeddingSession : IAsyncDisposable
   reported by `GET /system` and shown in the UI.
 * **Model manifest.** A small JSON file next to each model: id, version, embedding dimensions,
   input size, normalization constants, tokenizer, default similarity threshold, and the ONNX
-  file to use per backend (e.g. quantized for QNN, FP32 for CPU). Similarity thresholds are
+  file to use per backend. The default is one float export for every backend; a quantized
+  variant can be listed for chips where it is clearly faster. Similarity thresholds are
   model-specific — CLIP and SigLIP score on very different scales — so they belong here and
   not in the API contract.
 * **Shared code.** Image preprocessing (resize, crop, normalize) and text tokenization live
@@ -333,12 +334,24 @@ internal sealed class QnnHtpBackend : IEmbeddingBackend
 {
     public string Id => "qnn-htp";
 
+    private const string Provider = "QNNExecutionProvider";
+
+    // QNN is a plugin provider. After its library is registered, the NPU shows up as an
+    // ORT device. This is also the availability check: GetAvailableProviders() never lists QNN.
+    private static List<OrtEpDevice> NpuDevices() => OrtEnv.Instance().GetEpDevices()
+        .Where(d => d.EpName == Provider && d.HardwareDevice.Type == OrtHardwareDeviceType.NPU)
+        .ToList();
+
     private static SessionOptions CreateOptions(string contextCachePath, bool strictNpu)
     {
-        var options = new SessionOptions
+        var options = new SessionOptions();
+
+        // Select the device explicitly. This overload is the only one that both targets the
+        // plugin provider and accepts provider options.
+        options.AppendExecutionProvider(OrtEnv.Instance(), NpuDevices(), new Dictionary<string, string>
         {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-        };
+            ["htp_performance_mode"] = "sustained_high_performance", // "burst" on AC, user opt-in
+        });
 
         // Compile the QNN graph once, then load the cached context on later starts.
         options.AddSessionConfigEntry("ep.context_enable", "1");
@@ -349,17 +362,23 @@ internal sealed class QnnHtpBackend : IEmbeddingBackend
         if (strictNpu)
             options.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1");
 
-        options.AppendExecutionProvider("QNN", new Dictionary<string, string>
-        {
-            ["backend_path"] = "QnnHtp.dll",
-            ["htp_performance_mode"] = "sustained_high_performance", // "burst" on AC, user opt-in
-            ["htp_graph_finalization_optimization_mode"] = "3",
-        });
         return options;
     }
     // Probe() and LoadAsync() omitted.
 }
 ```
+
+Confirmed by spike #22 (`spikes/QnnAot`) under Native AOT. Two forms that look right do not
+work with the plugin package: `AppendExecutionProvider("QNN", options)` throws, and
+`SetEpSelectionPolicy(PREFER_NPU)` works but cannot carry provider options. The NPU needs
+fixed input shapes, but not a quantized model: spike #26 ran the float SigLIP2 export on the
+NPU (as FP16) at 3.8 ms per image, against 3.0 ms for the quantized one.
+
+**Context cache.** Compiling a model for the NPU takes 4 to 5 seconds per encoder. With the
+`ep.context_*` session options the compiled context is written once and later sessions load in
+under 200 ms. The cache is keyed by model hash and QNN version and lives in the app's data
+folder. `OrtModelCompilationOptions.CompileModel` is not used: it failed on the quantized
+encoder.
 
 **How the QNN provider is obtained** is an open decision (11.3): bundle
 `Qualcomm.ML.OnnxRuntime.QNN`, or use Windows ML's `ExecutionProviderCatalog`, which downloads
@@ -372,11 +391,11 @@ above, either choice stays inside `Backends/`.
 Brute-force scan over one contiguous array. At these sizes it beats an ANN index on
 simplicity, gives exact results, and filters trivially.
 
-| Representation | Bytes / asset (512-d) | 100k assets | 500k assets |
+| Representation | Bytes / asset (768-d) | 100k assets | 500k assets |
 |---|---|---|---|
-| FP32 (in memory) | 2,048 | 205 MB | 1.0 GB |
-| FP16 (at rest in SQLite) | 1,024 | 102 MB | 512 MB |
-| INT8 scalar-quantized (option) | 512 | 51 MB | 256 MB |
+| FP32 (in memory) | 3,072 | 307 MB | 1.5 GB |
+| FP16 (at rest in SQLite) | 1,536 | 154 MB | 768 MB |
+| INT8 scalar-quantized (option) | 768 | 77 MB | 384 MB |
 
 * **Store FP16, scan FP32.** .NET 11 added hardware FP16 for *scalar* `Half` arithmetic, but
   `TensorPrimitives` only vectorizes element types that `Vector<T>` supports, and `Half` is not
@@ -402,9 +421,9 @@ is locked in.
 * **Thumbnails.** Windows Imaging Component for decode and scale. Note that WIC decoding is
   mostly CPU work; HEIF/AVIF and camera RAW depend on OS codec extensions that may not be
   installed. RAW files use their embedded JPEG preview, which is fast and codec-independent.
-* **AOT interop.** WIC is COM; under Native AOT that means source-generated COM interop
-  (`[GeneratedComInterface]` or CsWin32). **⚠ spike** — if it fights back, a managed decoder
-  for JPEG is the fallback for MVP.
+* **AOT interop.** WIC is COM; the engine calls it through CsWin32 with marshalling disabled,
+  wrapped in a small safe API. Spike #21 (`spikes/WicAot`) confirmed this under Native AOT with
+  zero warnings: a 24 MP JPEG becomes a 512 px thumbnail in about 60 ms on one thread.
 * **Cache.** `{cache}/thumbs/{hash[0..2]}/{hash}_{size}.jpg`. Keyed by content hash, so
   duplicates and moved files share thumbnails and the path never needs storing.
 * The image handed to the encoder is produced from the same decode as the thumbnail, so each
@@ -494,15 +513,22 @@ first, then serial + label + size, and asks the user when ambiguous.
 ```csharp
 namespace NeonSift.Contracts;
 
-// C# 15 union: case types are listed by type; switch expressions are exhaustive.
-public sealed record Idle(long Browsable, long Searchable);
-public sealed record Scanning(string VolumeLabel, int FilesDiscovered);
-public sealed record Processing(int Thumbnailed, int Embedded, int Remaining,
-                                double AssetsPerSecond, string Backend);
-public sealed record Paused(string Reason);              // battery, thermal, user
-public sealed record Faulted(string Stage, string Reason);
+// C# 15 closed hierarchy: switch expressions are exhaustive, and the explicit
+// discriminator names keep the wire format independent of C# type names.
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(Idle), "idle")]
+[JsonDerivedType(typeof(Scanning), "scanning")]
+[JsonDerivedType(typeof(Processing), "processing")]
+[JsonDerivedType(typeof(Paused), "paused")]
+[JsonDerivedType(typeof(Faulted), "faulted")]
+public closed record IngestionStatus;
 
-public union IngestionStatus(Idle, Scanning, Processing, Paused, Faulted);
+public sealed record Idle(long Browsable, long Searchable) : IngestionStatus;
+public sealed record Scanning(string VolumeLabel, int FilesDiscovered) : IngestionStatus;
+public sealed record Processing(int Thumbnailed, int Embedded, int Remaining,
+                                double AssetsPerSecond, string Backend) : IngestionStatus;
+public sealed record Paused(string Reason) : IngestionStatus;      // battery, thermal, user
+public sealed record Faulted(string Stage, string Reason) : IngestionStatus;
 
 public sealed record SearchRequest(
     string? Text = null,                 // exactly one of Text / SimilarToAssetId
@@ -526,11 +552,11 @@ public sealed record SearchResponse(IReadOnlyList<SearchHit> Hits, double Elapse
 public partial class NeonSiftJsonContext : JsonSerializerContext;
 ```
 
-Union notes: a union declaration stores its value as `object?`, so struct cases would box —
-the cases are record classes. Whether the `System.Text.Json` source generator serializes
-unions directly is unverified (**⚠ spike**); if not, the wire format is an explicit
-`{ "kind": "...", ... }` envelope DTO and the union is constructed on the client. Either way
-the UI gets exhaustive `switch` over ingestion state.
+Why not a C# 15 union: spike #24 (`spikes/UnionJson`) showed the source generator serializes
+unions with no discriminator, and cannot tell apart cases that are all JSON objects. The
+built-in structural classifier refuses this set outright because `Faulted` recognises every
+property of `Paused`. A closed record with explicit discriminators round-trips under Native
+AOT as `{"kind":"paused","reason":"thermal"}` and still gives the UI an exhaustive `switch`.
 
 ### 9. Clients
 
@@ -587,11 +613,14 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 
 ### 11. Open decisions
 
-1. **Embedding model and licence.** MobileCLIP-S2 is the performance favourite, but confirm its
-   weight licence permits redistribution in an open-source app before committing. SigLIP
-   (Apache-2.0) and OpenCLIP checkpoints are the alternatives. Also decide: ship weights in the
-   installer or download on first run. The model manifest makes this swappable, but changing
-   models means re-embedding the library.
+1. **Embedding model and licence.** **Proposed after spike #26:** SigLIP2 base patch16-224
+   (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
+   weights (about 1.4 GB) downloaded on first run, not shipped in the installer. Measured on
+   the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
+   `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
+   ids and works under Native AOT. Text-to-image search gave sensible results on a small test
+   set. Still to prove: recall on a real photo library. The model manifest keeps this swappable,
+   but changing models means re-embedding the library.
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
    factored into a library that can run in-process on Android.
@@ -626,4 +655,5 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Projects | `NeonSift.Shared` | `NeonSift.UI` + `NeonSift.Client`; unit-test projects added | Clearer names; UI is isolated from transport; tests were missing. |
 | Milestones | NPU in sprint 3, UI in sprint 4 | Browse first, CPU search second, NPU third | A usable slice sooner; hardware risk off the critical path. |
 | Hardware specs | Detailed X2 Elite spec sheet | Capability tiers | Spec numbers were not design inputs and included details we could not verify. |
+| Embedding size | 512-d assumed | 768-d (SigLIP2 base) | Spike #26 chose the model; memory tables updated. |
 | Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

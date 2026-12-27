@@ -1,0 +1,9 @@
+<Project>
+  <!-- Spikes are throwaway investigations. They deliberately do not inherit the
+       repository's build settings (warnings as errors, artifacts output). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
