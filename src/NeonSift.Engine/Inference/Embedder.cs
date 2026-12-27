@@ -55,6 +55,11 @@ internal sealed partial class Embedder : IAsyncDisposable
     public string BackendId => IsReady ? _backend!.Id : NoBackend;
 
     /// <summary>Why nothing can be embedded, in words for a person; null when it can.</summary>
+    /// <remarks>
+    /// Set in the constructor, and at most once more by <see cref="Disable"/> from a pipeline
+    /// worker (a compare-and-swap, so the first reason wins). Every other thread reads it
+    /// here; the volatile read is what lets them see that one late write.
+    /// </remarks>
     public string? Problem => Volatile.Read(ref _problem);
 
     /// <summary>True when pictures can be embedded. Text is a separate question: see <see cref="TextProblem"/>.</summary>

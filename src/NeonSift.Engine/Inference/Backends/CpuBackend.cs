@@ -62,7 +62,7 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
             ReadOnlyMemory<float> pixels, int count, Memory<float> destination, CancellationToken cancellationToken)
         {
             var perImage = 3 * model.Image.Size * model.Image.Size;
-            if (count is < 1 || count > MaxImageBatch || pixels.Length != count * perImage || destination.Length != count * Dimensions)
+            if (count < 1 || count > MaxImageBatch || pixels.Length != count * perImage || destination.Length != count * Dimensions)
             {
                 throw new ArgumentException("The pixel or destination buffer does not match the image count.");
             }
@@ -70,12 +70,8 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
             await _oneAtATime.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var session = Encoder(ref _image, imagePath);
-
                 // ORT only reads the input; the cast is what its API asks for.
-                using var input = OrtValue.CreateTensorValueFromMemory(
-                    OrtMemoryInfo.DefaultInstance, MemoryMarshal.AsMemory(pixels), _imageShape);
-                Run(session, _imageInput, input, _imageOutput, destination.Span);
+                Run(Encoder(ref _image, imagePath), _imageInput, MemoryMarshal.AsMemory(pixels), _imageShape, _imageOutput, destination.Span);
             }
             finally
             {
@@ -93,10 +89,7 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
             await _oneAtATime.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var session = Encoder(ref _text, textPath);
-                using var input = OrtValue.CreateTensorValueFromMemory(
-                    OrtMemoryInfo.DefaultInstance, MemoryMarshal.AsMemory(tokenIds), _textShape);
-                Run(session, _textInput, input, _textOutput, destination.Span);
+                Run(Encoder(ref _text, textPath), _textInput, MemoryMarshal.AsMemory(tokenIds), _textShape, _textOutput, destination.Span);
             }
             finally
             {
@@ -104,20 +97,37 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
             }
         }
 
-        private void Run(InferenceSession session, string[] inputNames, OrtValue input, string[] outputNames, Span<float> destination)
+        private void Run<T>(
+            InferenceSession session, string[] inputNames, Memory<T> values, long[] shape, string[] outputNames, Span<float> destination)
+            where T : unmanaged
         {
-            IDisposableReadOnlyCollection<OrtValue> results;
+            OrtValue? input = null;
+            IDisposableReadOnlyCollection<OrtValue>? results = null;
             try
             {
-                results = session.Run(_runOptions, inputNames, [input], outputNames);
-            }
-            catch (OnnxRuntimeException ex)
-            {
-                throw new InferenceException($"ONNX Runtime could not run the model: {ex.Message}", ex);
-            }
+                ReadOnlySpan<float> vector;
+                try
+                {
+                    input = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, values, shape);
+                    results = session.Run(_runOptions, inputNames, [input], outputNames);
+                    vector = results[0].GetTensorDataAsSpan<float>();
+                }
+                catch (Exception ex) when (IsRuntimeFailure(ex))
+                {
+                    throw new InferenceException($"ONNX Runtime could not run the model: {ex.Message}", ex);
+                }
 
-            using var owned = results;
-            var vector = results[0].GetTensorDataAsSpan<float>();
+                Normalize(vector, destination);
+            }
+            finally
+            {
+                results?.Dispose();
+                input?.Dispose();
+            }
+        }
+
+        private static void Normalize(ReadOnlySpan<float> vector, Span<float> destination)
+        {
             if (vector.Length != destination.Length)
             {
                 throw new InferenceException(
@@ -142,16 +152,17 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (slot is null)
                 {
-                    using var options = new Microsoft.ML.OnnxRuntime.SessionOptions
-                    {
-                        IntraOpNumThreads = threads,
-                        GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                    };
                     try
                     {
+                        // Creating the options is the first call into the native library, so it is inside the try too.
+                        using var options = new Microsoft.ML.OnnxRuntime.SessionOptions
+                        {
+                            IntraOpNumThreads = threads,
+                            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                        };
                         slot = new InferenceSession(path, options);
                     }
-                    catch (OnnxRuntimeException ex)
+                    catch (Exception ex) when (IsRuntimeFailure(ex))
                     {
                         throw new InferenceException($"ONNX Runtime could not load {Path.GetFileName(path)}: {ex.Message}", ex);
                     }
@@ -161,10 +172,17 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
             }
         }
 
+        /// <summary>
+        /// What ONNX Runtime throws when a model will not load or run, and what the loader
+        /// throws when the native library itself is missing or built for another machine.
+        /// All of them mean "this backend cannot embed", which the engine reports and lives with.
+        /// </summary>
+        private static bool IsRuntimeFailure(Exception exception) => exception is
+            OnnxRuntimeException or DllNotFoundException or BadImageFormatException or
+            EntryPointNotFoundException or TypeInitializationException;
+
         public async ValueTask DisposeAsync()
         {
-            // Wait for an inference in flight: its native buffers must not be freed under it.
-            await _oneAtATime.WaitAsync().ConfigureAwait(false);
             lock (_gate)
             {
                 if (_disposed)
@@ -172,13 +190,19 @@ internal sealed class CpuBackend(IConfiguration configuration) : IEmbeddingBacke
                     return;
                 }
 
+                // From here Encoder refuses new work, so only an inference already running is waited for.
                 _disposed = true;
-                _image?.Dispose();
-                _text?.Dispose();
-                _runOptions.Dispose();
             }
 
-            _oneAtATime.Dispose();
+            // Its native buffers must not be freed under it.
+            await _oneAtATime.WaitAsync().ConfigureAwait(false);
+            _image?.Dispose();
+            _text?.Dispose();
+            _runOptions.Dispose();
+
+            // Released, not disposed: a caller that was already waiting gets through to
+            // Encoder and is told the session is gone, where a disposed semaphore would leave it waiting.
+            _oneAtATime.Release();
         }
     }
 }

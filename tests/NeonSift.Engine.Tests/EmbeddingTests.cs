@@ -372,7 +372,33 @@ public sealed class EmbedStageTests
         Assert.Equal("none", harness.Embedder.BackendId);
         Assert.Contains("bad graph", harness.Embedder.Problem, StringComparison.Ordinal);
         Assert.All(harness.Listing(), asset => Assert.Equal((PipelineState.Thumbnailed, null), (asset.PipelineState, asset.FailureReason)));
-        Assert.InRange(harness.Backend.Images, 1, 2);          // at most the workers that were already in flight
+        // Several in a row before giving up, plus at most the other worker's photo already in flight.
+        Assert.InRange(harness.Backend.Images, EmbedStage.FailuresBeforeGivingUp, EmbedStage.FailuresBeforeGivingUp + 1);
+    }
+
+    [Fact]
+    public async Task One_bad_photo_first_does_not_switch_embedding_off_for_the_rest()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 6; i++)
+        {
+            Photo(harness, $"p{i}.jpg", (byte)(i * 40), 100, 100);
+        }
+
+        harness.Backend.BeforeImage = call =>
+        {
+            if (call == 1)
+            {
+                throw new InferenceException("the model choked on the very first one");
+            }
+        };
+
+        var result = await harness.RunAsync(Token);
+
+        Assert.True(harness.Embedder.IsReady, harness.Embedder.Problem);
+        Assert.Equal((5, 1), (result.Embedded, result.Failed));
+        var failed = Assert.Single(harness.Listing(), asset => asset.FailureReason is not null);
+        Assert.Equal((PipelineState.Thumbnailed, EmbedStage.InferenceFailed), (failed.PipelineState, failed.FailureReason));
     }
 
     [Fact]

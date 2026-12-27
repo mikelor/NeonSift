@@ -26,8 +26,19 @@ internal sealed partial class EmbedStage(
     private readonly ConcurrentDictionary<UInt128, bool> _inFlight = new();
     private readonly SemaphoreSlim _modelLookup = new(1, 1);
 
+    /// <summary>
+    /// Inference failures in a row, with no success yet, after which the model is taken to be
+    /// at fault rather than the photos. One is too few: the first photo tried may simply be
+    /// one the model rejects, and that must not leave the whole library waiting for a restart.
+    /// </summary>
+    public const int FailuresBeforeGivingUp = 3;
+
+    // Content that failed before anything had succeeded. Whether to blame it or the model is not known yet.
+    private readonly Lock _verdict = new();
+    private readonly List<byte[]> _undecided = [];
+    private bool _hasEmbedded;
+
     private long? _modelId;
-    private volatile bool _hasEmbedded;
 
     public string Name => "embed";
 
@@ -115,20 +126,47 @@ internal sealed partial class EmbedStage(
             }
             catch (InferenceException ex)
             {
-                if (!_hasEmbedded)
+                bool blamePhoto, giveUp;
+                lock (_verdict)
                 {
-                    // Nothing has worked yet: the model or the backend is at fault, not this
-                    // photo. Say so once and stop, leaving every photo to wait.
-                    embedder.Disable(ex.Message);
-                    return null;
+                    blamePhoto = _hasEmbedded;
+                    if (!blamePhoto)
+                    {
+                        _undecided.Add(hash);
+                    }
+
+                    giveUp = !blamePhoto && _undecided.Count >= FailuresBeforeGivingUp;
                 }
 
-                await FailAsync(hash, InferenceFailed, run, cancellationToken).ConfigureAwait(false);
                 LogInferenceFailed(ex, asset.AssetId);
+                if (blamePhoto)
+                {
+                    await FailAsync(hash, InferenceFailed, run, cancellationToken).ConfigureAwait(false);
+                }
+                else if (giveUp)
+                {
+                    // Nothing has worked and several photos in a row have failed: the model or
+                    // the backend is at fault. Say so once and stop, blaming no photo.
+                    embedder.Disable(ex.Message);
+                }
+
                 return null;
             }
 
-            _hasEmbedded = true;
+            // The model works, so whatever failed before this was the photo's doing.
+            byte[][] blamed;
+            lock (_verdict)
+            {
+                _hasEmbedded = true;
+                blamed = [.. _undecided];
+                _undecided.Clear();
+            }
+
+            foreach (var earlier in blamed)
+            {
+                await FailAsync(earlier, InferenceFailed, run, cancellationToken).ConfigureAwait(false);
+            }
+
             var embedded = await database.WriteAsync(
                 (connection, transaction) => EmbeddingStore.Save(connection, transaction, hash, modelId, vector), cancellationToken).ConfigureAwait(false);
             run.Counters.AddEmbedded(embedded);

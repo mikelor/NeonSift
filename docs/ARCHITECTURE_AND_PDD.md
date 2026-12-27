@@ -97,11 +97,26 @@ full-resolution RAW development, writing to originals or sidecars.
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
-| Embedding throughput on CPU | Measure first | Sprint 6, X2 Elite (12 cores, 6 inference threads), SigLIP2 base float through ONNX Runtime 1.32's CPU provider. One photo (`EmbeddingBenchmarks`): decode the cached 1600 px preview 6.6 ms, resize to 224 × 224 6.2 ms, image encoder about 67 ms; a text query 19 ms (tokenizer and text encoder). Whole pipeline, native build, 360 **synthetic** 1600 × 1200 JPEGs on the internal SSD: all browsable after about 1 s, all searchable after 25.5 s (14 photos/s); peak working set 783 MB with the image encoder loaded, 42 MB after a restart that has nothing to embed. **Real photos over a network share**: 298 JPEGs, scan to searchable in 65 s with no failures; reading the files over the link set the pace, embedding kept up. A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993. Memory with the text encoder loaded as well (1.1 GB of weights) is not yet measured |
+| Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. Frame rate while scrolling is not yet measured |
+
+Embedding on the CPU, measured in sprint 6 on the X2 Elite (12 cores, 6 inference threads),
+SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
+
+* One photo (`EmbeddingBenchmarks`): decode the cached 1600 px preview 6.6 ms, resize to
+  224 × 224 6.2 ms, image encoder about 67 ms.
+* One text query: 19 ms (tokenizer and text encoder).
+* Whole pipeline, native build, 360 **synthetic** 1600 × 1200 JPEGs on the internal SSD: all
+  browsable after about 1 s, all searchable after 25.5 s (14 photos/s).
+* Memory: peak working set 783 MB with the image encoder loaded, 42 MB after a restart that
+  has nothing to embed. With the text encoder loaded as well (1.1 GB of weights) it is not
+  yet measured.
+* **Real photos over a network share**: 298 JPEGs, scan to searchable in 65 s with no
+  failures; reading the files over the link set the pace, embedding kept up.
+* A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993.
 
 #### 5.3 Post-MVP candidates
 
@@ -343,9 +358,12 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   * *A photo the model cannot embed stays browsable.* Its state does not change; the reason
     is recorded as `embed: inference failed` or `embed: preview unreadable`, which stops the
     same engine trying again, and each engine start clears those reasons for one more try.
-  * *A model that never works is not blamed on the photos.* If inference fails before any
-    picture has succeeded, embedding is switched off until the next start and the reason is
-    reported once, through `GET /system`.
+  * *A model that never works is not blamed on the photos.* If inference fails for three
+    pictures in a row before any has succeeded, embedding is switched off until the next
+    start and the reason is reported once, through `GET /system`; no photo is marked. One
+    or two failures followed by a success are the photos' own and are recorded as such.
+    The CPU backend reports a native library that will not load the same way as a model
+    that will not run, so neither stops a run.
   * *A preview missing from the cache* sends the content back to the thumbnail stage.
   * At start-up, before the first run, `EmbeddingReconciler` brings states into line with
     the stored vectors for the model in use: photos embedded by another model go back to be
@@ -422,7 +440,12 @@ As built in sprint 6 (CPU only; the NPU backend is sprint 8):
   catches a download that stopped half way without hashing 1.4 GB at each start. The check
   is per use: embedding photos needs only that backend's image encoder, so a missing text
   encoder, tokenizer or another backend's files do not hold indexing up; the Engine page
-  then says search will not work (`SystemInfo.SearchProblem`). Paths in a manifest
+  then says search will not work (`SystemInfo.SearchProblem`). Size is all that is checked:
+  a damaged file of the right size is not caught, which is left for the model downloader to
+  close by verifying a hash once per download. A manifest's `id` and `version` name the
+  vector space, and the catalog trusts them: whoever writes a `manifest.json` for different
+  files or preprocessing must give it a new `version`, or old and new vectors would be
+  compared with each other. Only a changed dimension count is refused. Paths in a manifest
   are relative and cannot leave the folder.
 * **The model.** SigLIP2 base patch16-224, Apache-2.0, the float ONNX export from Qualcomm AI
   Hub (`siglip2-float/`), with the model's own SentencePiece file (`siglip2-tokenizer/`,

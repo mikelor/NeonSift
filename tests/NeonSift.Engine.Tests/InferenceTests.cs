@@ -457,6 +457,173 @@ public sealed class TextTokenizerTests
     }
 }
 
+/// <summary>
+/// The CPU backend's own logic, run through ONNX Runtime on two graphs of a few hundred bytes
+/// (<c>Samples/tiny-*.onnx</c>): the picture one answers the mean of each colour plane, the
+/// text one its first three token ids. No model download is needed, so these run everywhere.
+/// </summary>
+public sealed class CpuBackendLogicTests : IDisposable
+{
+    private const int Pixels = 3 * FakeModel.ImageSize * FakeModel.ImageSize;
+
+    private readonly TempFolder _data = new("neonsift-cpu-tiny");
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _data.Dispose();
+
+    private async Task<IEmbeddingSession> LoadAsync(int dimensions = 3, Func<string, string>? manifest = null, byte[]? imageFile = null)
+    {
+        var models = Path.Combine(_data.Path, "models");
+        var samples = Path.Combine(AppContext.BaseDirectory, "Samples");
+        FakeModel.Write(models, dimensions: dimensions);
+        File.WriteAllBytes(Path.Combine(models, "image.bin"), imageFile ?? File.ReadAllBytes(Path.Combine(samples, "tiny-image.onnx")));
+        File.Copy(Path.Combine(samples, "tiny-text.onnx"), Path.Combine(models, "text.bin"), overwrite: true);
+        if (manifest is not null)
+        {
+            File.WriteAllText(Path.Combine(models, ModelStore.ManifestFileName), manifest(FakeModel.Manifest(dimensions: dimensions)));
+        }
+
+        var configuration = new ConfigurationBuilder().Build();
+        var store = new ModelStore(new CatalogOptions(_data.Path), configuration, NullLogger<ModelStore>.Instance);
+        return await new CpuBackend(configuration).LoadAsync(store.Manifest!, store, Token);
+    }
+
+    private static float[] Planes(float red, float green, float blue)
+    {
+        var tensor = new float[Pixels];
+        var plane = Pixels / 3;
+        tensor.AsSpan(0, plane).Fill(red);
+        tensor.AsSpan(plane, plane).Fill(green);
+        tensor.AsSpan(2 * plane, plane).Fill(blue);
+        return tensor;
+    }
+
+    [Fact]
+    public async Task What_the_model_answers_is_scaled_to_length_one()
+    {
+        await using var session = await LoadAsync();
+        var picture = new float[3];
+        var words = new float[3];
+
+        await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, picture, Token);
+        await session.EmbedTextAsync(new[] { 3, 4, 0, 9, 9, 9, 9, 9 }, words, Token);
+
+        Assert.Equal((3, 1), (session.Dimensions, session.MaxImageBatch));
+        Assert.Equal([1 / 3f, 2 / 3f, 2 / 3f], picture.Select(v => MathF.Round(v, 5)), (a, b) => MathF.Abs(a - b) < 1e-4f);
+        Assert.Equal([0.6f, 0.8f, 0f], words.Select(v => MathF.Round(v, 5)), (a, b) => MathF.Abs(a - b) < 1e-4f);
+    }
+
+    [Fact]
+    public async Task An_answer_of_all_zeros_is_a_failure_not_a_vector()
+    {
+        await using var session = await LoadAsync();
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await session.EmbedImagesAsync(Planes(0, 0, 0), 1, new float[3], Token));
+
+        Assert.Contains("zero or not a number", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_answer_that_is_not_a_number_is_a_failure_too()
+    {
+        await using var session = await LoadAsync();
+
+        await Assert.ThrowsAsync<InferenceException>(
+            async () => await session.EmbedImagesAsync(Planes(float.NaN, 0.5f, 0.5f), 1, new float[3], Token));
+    }
+
+    [Fact]
+    public async Task Buffers_of_the_wrong_size_are_refused_before_the_model_is_touched()
+    {
+        await using var session = await LoadAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedImagesAsync(new float[Pixels - 1], 1, new float[3], Token));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedImagesAsync(new float[Pixels], 1, new float[4], Token));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedImagesAsync(new float[2 * Pixels], 2, new float[6], Token));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedImagesAsync(new float[Pixels], 0, new float[3], Token));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedTextAsync(new int[7], new float[3], Token));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await session.EmbedTextAsync(new int[8], new float[2], Token));
+    }
+
+    [Fact]
+    public async Task A_model_that_answers_another_size_than_its_manifest_says_is_a_failure()
+    {
+        await using var session = await LoadAsync(dimensions: 4);
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[4], Token));
+
+        Assert.Contains("produced 3 values where its manifest says 4", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_not_a_model_fails_when_first_used_and_names_the_file()
+    {
+        await using var session = await LoadAsync(imageFile: [1, 2, 3]);
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[3], Token));
+
+        Assert.Contains("could not load image.bin", failure.Message, StringComparison.Ordinal);
+
+        // The text encoder is a separate file and still works.
+        await session.EmbedTextAsync(new[] { 3, 4, 0, 0, 0, 0, 0, 0 }, new float[3], Token);
+    }
+
+    [Fact]
+    public async Task A_manifest_that_names_an_input_the_model_does_not_have_fails_at_the_run()
+    {
+        await using var session = await LoadAsync(
+            manifest: json => json.Replace("\"input\": \"image\"", "\"input\": \"pixels\"", StringComparison.Ordinal));
+
+        var failure = await Assert.ThrowsAsync<InferenceException>(
+            async () => await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[3], Token));
+
+        Assert.Contains("could not run the model", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_closed_session_refuses_work_and_can_be_closed_again()
+    {
+        var session = await LoadAsync();
+        await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[3], Token);
+
+        await session.DisposeAsync();
+        await session.DisposeAsync();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(
+            async () => await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[3], Token));
+    }
+
+    [Fact]
+    public async Task Closing_waits_for_the_inference_that_is_running()
+    {
+        var session = await LoadAsync();
+        var vectors = new float[16][];
+
+        var work = Task.WhenAll(Enumerable.Range(0, vectors.Length).Select(i => Task.Run(async () =>
+        {
+            vectors[i] = new float[3];
+            try
+            {
+                await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, vectors[i], Token);
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }, Token)));
+        await session.DisposeAsync();
+
+        // Every caller either finished with a whole vector or was told the session is closed; none hangs or crashes.
+        var finished = await work.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        Assert.All(vectors.Where((_, i) => finished[i]), v => Assert.Equal(1f, TensorPrimitives.Norm(v), 4));
+    }
+}
+
 /// <summary>The real model on the CPU. These need the model files, so they are skipped where it is not installed (CI).</summary>
 public sealed class CpuBackendTests : IDisposable
 {

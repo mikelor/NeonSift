@@ -185,6 +185,12 @@ internal static class EmbeddingStore
     /// Takes a connection that is not in a transaction. The count that sizes the block and the
     /// rows that fill it are two statements; outside a transaction each would see the catalog
     /// as it was when it started, and an embedding saved in between would be left out.
+    /// <para>
+    /// The vectors are one array, which .NET caps at about 2.1 billion elements: 2.7 million
+    /// photos at 768 dimensions, and 307 MB per 100,000. Past the cap this throws
+    /// <see cref="InvalidDataException"/>; the index that search builds on it (sprint 7)
+    /// is where a larger library would be split.
+    /// </para>
     /// </remarks>
     public static EmbeddingSet LoadAll(SqliteConnection connection, long modelId, int dimensions)
     {
@@ -197,8 +203,13 @@ internal static class EmbeddingStore
             count = checked((int)(long)counting.With("@model", modelId).ExecuteScalar()!);
         }
 
+        if ((long)count * dimensions > Array.MaxLength)
+        {
+            throw new InvalidDataException($"{count:N0} embeddings of {dimensions} dimensions do not fit in one block.");
+        }
+
         var hashes = new byte[count * HashLength];
-        var vectors = new float[(long)count * dimensions];
+        var vectors = new float[count * dimensions];
 
         using var command = connection.Command("SELECT ContentHash, Vector FROM Embeddings WHERE ModelId = @model ORDER BY ContentHash;", snapshot);
         using var reader = command.With("@model", modelId).ExecuteReader();
