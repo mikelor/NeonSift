@@ -30,6 +30,16 @@
 
     private Task CancelAsync() => Client.CancelScanAsync();
 
+    // Why photos are becoming searchable slowly, or not at all for now. The engine sends a few words.
+    private static string HeldBack(string? reason) => reason switch
+    {
+        null => string.Empty,
+        "battery saver" => " (waiting: battery saver is on)",
+        "heat" => " (slowed: the PC is warm)",
+        "on battery" => " (slowed: on battery)",
+        _ => $" (slowed: {reason})",
+    };
+
     // No discard arms below: IngestionStatus is a closed hierarchy, so a new case fails the build here.
     private string Headline => !Watcher.IsConnected
         ? "Engine not reachable. Trying again…"
@@ -39,7 +49,12 @@
             Idle idle => idle.Assets == 0 ? "No photos yet" : $"{idle.Assets:N0} photos",
             Scanning scanning => $"Scanning {(scanning.VolumeLabel.Length == 0 ? "a volume" : scanning.VolumeLabel)}",
             Processing processing => $"Processing, {processing.Remaining:N0} to go",
-            Paused paused => $"Paused ({paused.Reason})",
+            Paused paused => paused.Reason switch
+            {
+                "battery saver" => "Paused while battery saver is on",
+                "heat" => "Paused while the PC cools down",
+                _ => $"Paused ({paused.Reason})",
+            },
             Faulted faulted => $"Scan stopped in {faulted.Stage}: {faulted.Reason}",
         };
 
@@ -55,8 +70,8 @@
             Processing { Backend: "none" } processing =>
                 $"{processing.Thumbnailed:N0} previews made, {processing.AssetsPerSecond:N1} photos a second",
             Processing processing =>
-                $"{processing.Thumbnailed:N0} previews made, {processing.Embedded:N0} made searchable on {processing.Backend}, {processing.AssetsPerSecond:N1} photos a second",
-            Paused => string.Empty,
+                $"{processing.Thumbnailed:N0} previews made, {processing.Embedded:N0} made searchable on {processing.Backend}{HeldBack(processing.EmbeddingHeldBack)}, {processing.AssetsPerSecond:N1} photos a second",
+            Paused => "Photos still to be made searchable will carry on by themselves. Browsing and search work as usual.",
             Faulted => "Scan again from Folders once the cause is fixed.",
         };
 

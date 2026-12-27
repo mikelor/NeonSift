@@ -6,6 +6,7 @@ using NeonSift.Engine.Inference.Backends;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Media.Wic;
+using NeonSift.Engine.Power;
 using NeonSift.Engine.Search;
 using NeonSift.Engine.Volumes;
 
@@ -34,8 +35,13 @@ builder.Services.AddSingleton<IImageCodec, WicImageCodec>();
 builder.Services.AddSingleton<ThumbnailCache>();
 builder.Services.AddHostedService<ThumbnailCacheSweep>();
 
+builder.Services.AddSingleton<IPowerProbe, WindowsPowerProbe>();
+builder.Services.AddSingleton<EmbedThrottle>();
+builder.Services.AddHostedService<PowerWatcher>();
+
 builder.Services.AddSingleton<ModelStore>();
-builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();   // `auto` takes the first that can run here
+builder.Services.AddSingleton<IEmbeddingBackend, QnnHtpBackend>();   // `auto` takes the first that can run here: the NPU,
+builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();      // then the CPU, which every PC has
 builder.Services.AddSingleton<Embedder>();
 builder.Services.AddHostedService<EmbeddingReconciler>();         // before ingestion starts
 

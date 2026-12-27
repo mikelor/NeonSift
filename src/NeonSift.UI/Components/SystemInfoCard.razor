@@ -23,7 +23,13 @@
             <dt>Runtime</dt>
             <dd>@_info.Runtime @(_info.IsNativeAot ? "(Native AOT)" : "(JIT)")</dd>
             <dt>Inference backend</dt>
-            <dd>@_info.Backend</dd>
+            <dd>
+                @BackendName(_info.Backend)
+                @if (_info.BackendNote is { } note)
+                {
+                    <p class="ns-muted ns-backend-note">Not in use: @note</p>
+                }
+            </dd>
             <dt>Search model</dt>
             <dd>
                 @(_info.Model ?? "none")
@@ -47,6 +53,15 @@
 @code {
     private SystemInfo? _info;
     private string? _error;
+
+    // The engine's identifiers are for configuration files; these are for people.
+    private static string BackendName(string id) => id switch
+    {
+        "qnn-htp" => "Snapdragon NPU (qnn-htp)",
+        "cpu" => "CPU (cpu)",
+        "none" => "none",
+        _ => id,
+    };
 
     // Camera RAW formats come one per manufacturer; a count says enough.
     private static string FormatDecoders(IReadOnlyList<string> decoders)

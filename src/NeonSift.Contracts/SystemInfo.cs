@@ -11,6 +11,7 @@ namespace NeonSift.Contracts;
 /// <param name="StartedAtUtc">When the engine process started.</param>
 /// <param name="Model">The embedding model this engine uses or expects, with its version; null when it knows of none.</param>
 /// <param name="ModelProblem">Why photos cannot be embedded, in words for a person (for example the model is not installed); null when they can.</param>
+/// <param name="BackendNote">The backends the engine would have preferred, each with why it is not in use (for example <c>qnn-htp: no NPU was found</c>); null when the first choice is running.</param>
 /// <param name="SearchProblem">Why search text cannot be embedded although photos can (the text half of the model is missing); null when it can, and when <paramref name="ModelProblem"/> already says nothing works.</param>
 public sealed record SystemInfo(
     string Version,
@@ -23,4 +24,5 @@ public sealed record SystemInfo(
     DateTimeOffset StartedAtUtc,
     string? Model = null,
     string? ModelProblem = null,
-    string? SearchProblem = null);
+    string? SearchProblem = null,
+    string? BackendNote = null);

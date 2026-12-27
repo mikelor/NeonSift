@@ -38,5 +38,6 @@ internal static class SystemEndpoints
         StartedAtUtc: Process.GetCurrentProcess().StartTime.ToUniversalTime(),
         Model: embedder.Model is { } model ? $"{model.Id} ({model.Version})" : null,
         ModelProblem: embedder.Problem,
-        SearchProblem: embedder.Problem is null ? embedder.TextProblem : null);
+        SearchProblem: embedder.Problem is null ? embedder.TextProblem : null,
+        BackendNote: embedder.BackendNote);
 }

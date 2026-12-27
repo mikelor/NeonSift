@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using NeonSift.Contracts;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
+using NeonSift.Engine.Power;
 using NeonSift.Engine.Volumes;
 
 namespace NeonSift.Engine.Ingestion;
@@ -20,6 +21,7 @@ internal sealed partial class IngestionService(
     IEnumerable<IPipelineStage> stages,
     IngestionStatusHub hub,
     Embedder embedder,
+    EmbedThrottle throttle,
     TimeProvider time,
     IConfiguration configuration,
     ILogger<IngestionService> logger) : BackgroundService
@@ -71,7 +73,7 @@ internal sealed partial class IngestionService(
     /// <summary>The live status while a run is in progress; fresh catalog totals otherwise.</summary>
     public IngestionStatus GetStatus()
     {
-        if (_oneRun.CurrentCount > 0 && hub.Current is Idle)
+        if (_oneRun.CurrentCount > 0 && hub.Current is Idle or Paused)
         {
             hub.Publish(ReadIdle());
         }
@@ -326,7 +328,8 @@ internal sealed partial class IngestionService(
                         counters.Hashed, counters.Thumbnailed, counters.Embedded,
                         Math.Max(0, counters.Queued - counters.Processed),
                         seconds > 0 ? Math.Round(counters.Finished / seconds, 1) : 0,
-                        embedder.BackendId));
+                        embedder.BackendId,
+                        embedder.IsReady ? throttle.Current.Reason : null));
                 }
             }
         }
@@ -336,9 +339,31 @@ internal sealed partial class IngestionService(
         }
     }
 
-    private Idle ReadIdle()
+    /// <summary>
+    /// Publishes the resting status again. For when something other than a run changed what
+    /// it should say: embedding has been held, or let go.
+    /// </summary>
+    public void RefreshRestingStatus()
+    {
+        if (_oneRun.CurrentCount > 0 && hub.Current is Idle or Paused)
+        {
+            hub.Publish(ReadIdle());
+        }
+    }
+
+    /// <summary>
+    /// Nothing is running: idle, unless photos are waiting to be embedded only because
+    /// embedding is held (battery saver, heat), which is said so the wait is not a mystery.
+    /// </summary>
+    private IngestionStatus ReadIdle()
     {
         var counts = database.Read(AssetStore.Count);
+        if (embedder.IsReady && throttle.Current is { Pace: EmbedPace.Held, Reason: { } reason } &&
+            database.Read(connection => EmbeddingStore.ListAwaitingEmbedding(connection).Count) > 0)
+        {
+            return new Paused(reason);
+        }
+
         return new Idle(counts.Assets, counts.Browsable, counts.Searchable);
     }
 

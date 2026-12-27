@@ -33,11 +33,17 @@ public sealed record Scanning(string VolumeLabel, int FilesDiscovered) : Ingesti
 /// <param name="Remaining">Files this run still has to process.</param>
 /// <param name="AssetsPerSecond">Average rate over this run.</param>
 /// <param name="Backend">The inference backend in use, or "none".</param>
+/// <param name="EmbeddingHeldBack">
+/// Why photos are being made searchable more slowly than the machine could, or not at all
+/// for now: "on battery", "heat" or "battery saver". Null at full pace. Scanning and
+/// thumbnails are never held back.
+/// </param>
 public sealed record Processing(
-    int Hashed, int Thumbnailed, int Embedded, int Remaining, double AssetsPerSecond, string Backend) : IngestionStatus;
+    int Hashed, int Thumbnailed, int Embedded, int Remaining, double AssetsPerSecond, string Backend,
+    string? EmbeddingHeldBack = null) : IngestionStatus;
 
 /// <summary>Work is waiting.</summary>
-/// <param name="Reason">For example "battery", "thermal" or "user".</param>
+/// <param name="Reason">For example "battery saver" or "heat".</param>
 public sealed record Paused(string Reason) : IngestionStatus;
 
 /// <summary>The last run stopped on an error that was not about a single file.</summary>

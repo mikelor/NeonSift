@@ -11,8 +11,9 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > **Status:** early development. You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
 > followed, and photos on unplugged drives stay browsable. With the model installed, every
-> photo is embedded on the CPU and you can search by describing a picture in words, or ask
-> for photos that look like one you have open.
+> photo is embedded (on the Snapdragon NPU where there is one, otherwise on the CPU) and you
+> can search by describing a picture in words, or ask for photos that look like one you have
+> open.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ![The photo grid](docs/images/photos-grid.jpg)
@@ -64,6 +65,27 @@ is missing. With them, the strip along the bottom counts photos as they are made
 Outside Aspire the engine looks in `models` inside its data folder, or wherever
 `Engine:ModelsDirectory` points.
 
+### The Snapdragon NPU
+
+On a Snapdragon PC the ARM64 engine runs the model on the Hexagon NPU with no setup. The
+first time, it compiles each half of the model for the machine (about four seconds each) and
+keeps the result in `npu-cache` inside its data folder (about 720 MB); after that it starts
+in well under a second. **Engine** shows which backend is in use, and if the NPU could not
+be used it says why and carries on with the CPU. Nothing falls back without saying so.
+
+On battery, embedding rests between photos; with battery saver on, or when Windows is
+slowing the processor to cool down, it waits. Browsing and searching are not affected, and
+the strip along the bottom says what is happening.
+
+| Setting | Values | Default |
+|---|---|---|
+| `Engine:Backend` | `auto`, `qnn-htp`, `cpu`. A backend asked for by name is used or reported as the problem, never swapped | `auto` |
+| `Engine:Npu:PerformanceMode` | `burst`, `sustained_high_performance`, `high_performance`, `balanced`, `low_balanced`, `high_power_saver`, `power_saver`, `low_power_saver`, `extreme_power_saver`, `default` | `burst` |
+| `Engine:Throttle` | `off` embeds at full speed whatever the power source or temperature | on |
+
+Set them as environment variables with `__` for `:` (`Engine__Backend=cpu`), or in the
+engine's `appsettings.json`.
+
 NeonSift only reads from watched folders. Its own data (a SQLite catalog and a thumbnail cache) lives in
 `%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
 
@@ -97,6 +119,11 @@ Publish the engine as a single native executable:
 ```powershell
 dotnet publish src/NeonSift.Engine -c Release -r win-arm64
 ```
+
+The ARM64 engine is about 280 MB, most of it Qualcomm's NPU libraries (the compiler for the
+NPU alone is 194 MB); the x64 engine has no NPU support and is about 46 MB. The Qualcomm
+libraries come from the `Qualcomm.ML.OnnxRuntime.QNN` package under Qualcomm's own licence,
+which is in the package.
 
 ## Repository layout
 

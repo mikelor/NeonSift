@@ -6,6 +6,18 @@ using Windows.Win32;
 
 namespace NeonSift.Engine.Tests;
 
+/// <summary>
+/// Tests that measure the whole process, so they run while no other test does. The leak
+/// test below reads the process's private memory, and the tests that load the real model
+/// (hundreds of megabytes, on the CPU and on the NPU) would otherwise show up in it.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessWideMeasurements
+{
+    public const string Name = "Process-wide measurements";
+}
+
+[Collection(ProcessWideMeasurements.Name)]
 public sealed class ImageCodecTests : IDisposable
 {
     private static readonly WicImageCodec s_codec = TestImages.Codec;
