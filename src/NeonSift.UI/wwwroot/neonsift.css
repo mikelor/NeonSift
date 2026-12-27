@@ -1,0 +1,41 @@
+:root {
+    color-scheme: dark;
+    --ns-bg: #0d0f14;
+    --ns-surface: #161a22;
+    --ns-border: #262c38;
+    --ns-text: #e7eaf0;
+    --ns-muted: #8b93a5;
+    --ns-accent: #3df2c0;
+    --ns-error: #ff6b81;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    background: var(--ns-bg);
+    color: var(--ns-text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 .25rem; }
+h1:focus { outline: none; }
+h2 { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ns-muted); margin: 0 0 .75rem; }
+
+.ns-header { padding: .9rem 1.5rem; border-bottom: 1px solid var(--ns-border); }
+.ns-wordmark { font-weight: 700; letter-spacing: -.01em; font-size: 1.05rem; }
+.ns-wordmark span { color: var(--ns-accent); }
+.ns-main { padding: 2rem 1.5rem; max-width: 60rem; }
+.ns-muted { color: var(--ns-muted); margin: 0 0 1.5rem; max-width: 44rem; }
+
+.ns-card { background: var(--ns-surface); border: 1px solid var(--ns-border); border-radius: 10px; padding: 1.25rem 1.5rem; max-width: 34rem; }
+.ns-status { margin: 0 0 1rem; color: var(--ns-muted); }
+.ns-status::before { content: ""; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; margin-right: .5rem; }
+.ns-status-ok { color: var(--ns-accent); }
+.ns-status-error { color: var(--ns-error); }
+
+.ns-facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.5rem; margin: 0; }
+.ns-facts dt { color: var(--ns-muted); }
+.ns-facts dd { margin: 0; overflow-wrap: anywhere; }

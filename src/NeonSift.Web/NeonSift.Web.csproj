@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
+    <ProjectReference Include="..\NeonSift.ServiceDefaults\NeonSift.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
+  </ItemGroup>
+
+</Project>

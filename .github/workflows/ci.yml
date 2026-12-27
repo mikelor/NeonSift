@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build-test:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: windows-11-arm }
+          - { arch: x64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+
+  aot-publish:
+    name: Native AOT publish (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: win-x64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # TreatWarningsAsErrors is on, so any trim or AOT warning fails this job.
+      - run: dotnet publish src/NeonSift.Engine -c Release -r ${{ matrix.rid }}
+      - name: Smoke test the native executable
+        shell: pwsh
+        run: |
+          $exe = "artifacts/publish/NeonSift.Engine/release_${{ matrix.rid }}/NeonSift.Engine.exe"
+          "Size: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB)
+          $p = Start-Process $exe -ArgumentList '--urls', 'http://127.0.0.1:5310' -PassThru
+          try {
+            $info = Invoke-RestMethod http://127.0.0.1:5310/api/v1/system -RetryIntervalSec 1 -MaximumRetryCount 10
+            $info | Format-List
+            if (-not $info.isNativeAot) { throw 'Engine did not report Native AOT.' }
+          } finally {
+            Stop-Process -Id $p.Id -Force
+          }

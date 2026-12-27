@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
+    <ProjectReference Include="..\NeonSift.ServiceDefaults\NeonSift.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>
