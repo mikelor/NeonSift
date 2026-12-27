@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Inference;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Volumes;
@@ -16,17 +17,37 @@ internal sealed class IngestionHarness : IAsyncDisposable
 {
     private readonly TempFolder _data = new("neonsift-data");
 
+    private readonly bool _thumbnails;
+    private readonly CatalogOptions _options;
+
     private IngestionHarness(bool thumbnails)
     {
-        var options = new CatalogOptions(_data.Path);
-        Database = new CatalogDatabase(options, NullLogger<CatalogDatabase>.Instance);
+        _thumbnails = thumbnails;
+        _options = new CatalogOptions(_data.Path);
+        Database = new CatalogDatabase(_options, NullLogger<CatalogDatabase>.Instance);
         Volumes = new VolumeCatalog(Database, Probe, TimeProvider.System);
-        Thumbnails = new ThumbnailCache(options);
+        Thumbnails = new ThumbnailCache(_options);
+        Embedder = null!;
+        Service = null!;
+        Build();
+    }
+
+    /// <summary>
+    /// Wires the pipeline as the engine does at start-up, around whatever model is in the
+    /// models folder now. Calling it again plays an engine restart.
+    /// </summary>
+    private void Build()
+    {
+        Service?.Dispose();
+        var configuration = new ConfigurationBuilder().Build();
+        Embedder = new Embedder(
+            new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance), [Backend], configuration, NullLogger<Embedder>.Instance);
 
         List<IPipelineStage> stages = [new HashStage(Database, Hasher, NullLogger<HashStage>.Instance)];
-        if (thumbnails)
+        if (_thumbnails)
         {
             stages.Add(new ThumbnailStage(Database, Codec, Thumbnails, NullLogger<ThumbnailStage>.Instance));
+            stages.Add(new EmbedStage(Database, Embedder, Codec, Thumbnails, NullLogger<EmbedStage>.Instance));
         }
 
         Service = new IngestionService(
@@ -35,10 +56,34 @@ internal sealed class IngestionHarness : IAsyncDisposable
             new Scanner(Database, TimeProvider.System, NullLogger<Scanner>.Instance),
             stages,
             Hub,
+            Embedder,
             TimeProvider.System,
-            new ConfigurationBuilder().Build(),
+            configuration,
             NullLogger<IngestionService>.Instance);
     }
+
+    /// <summary>
+    /// Puts a (fake) model in the models folder and restarts the pipeline around it, running
+    /// the same start-up check the engine runs.
+    /// </summary>
+    public async Task InstallModelAsync(CancellationToken cancellationToken, string version = "1", int dimensions = FakeBackend.DefaultDimensions)
+    {
+        FakeModel.Write(Path.Combine(_data.Path, "models"), version, dimensions);
+        Backend.Dimensions = dimensions;
+        await RestartAsync(cancellationToken);
+    }
+
+    /// <summary>Plays an engine restart: new embedder and stages, then the start-up check.</summary>
+    public async Task RestartAsync(CancellationToken cancellationToken)
+    {
+        await Embedder.DisposeAsync();
+        Build();
+        await new EmbeddingReconciler(Database, Embedder, NullLogger<EmbeddingReconciler>.Instance).StartAsync(cancellationToken);
+    }
+
+    public FakeBackend Backend { get; } = new();
+
+    public Embedder Embedder { get; private set; }
 
     public TempFolder Photos { get; } = new("neonsift-photos");
 
@@ -56,15 +101,21 @@ internal sealed class IngestionHarness : IAsyncDisposable
 
     public IngestionStatusHub Hub { get; } = new();
 
-    public IngestionService Service { get; }
+    public IngestionService Service { get; private set; }
 
     public RootRecord Root { get; private set; } = null!;
 
     /// <summary>A harness whose photo folder is already a watched root.</summary>
-    /// <param name="thumbnails">Adds the thumbnail stage; without it the pipeline stops after hashing.</param>
-    public static async Task<IngestionHarness> CreateAsync(CancellationToken cancellationToken, bool thumbnails = false)
+    /// <param name="thumbnails">Adds the thumbnail and embedding stages; without them the pipeline stops after hashing.</param>
+    /// <param name="model">Installs the fake model, so photos are embedded; without it they stop at browsable.</param>
+    public static async Task<IngestionHarness> CreateAsync(CancellationToken cancellationToken, bool thumbnails = false, bool model = false)
     {
-        var harness = new IngestionHarness(thumbnails);
+        var harness = new IngestionHarness(thumbnails || model);
+        if (model)
+        {
+            await harness.InstallModelAsync(cancellationToken);
+        }
+
         harness.Root = await harness.AddRootAsync(harness.Photos.Path, cancellationToken);
         return harness;
     }
@@ -96,9 +147,25 @@ internal sealed class IngestionHarness : IAsyncDisposable
         ? Directory.GetFiles(Thumbnails.Root, "*", SearchOption.AllDirectories)
         : [];
 
+    /// <summary>The stored embedding of an asset's content for the model in use, or null.</summary>
+    public float[]? Embedding(AssetRow asset) => Database.Read(connection =>
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ModelId FROM Models WHERE IsActive = 1;";
+        return command.ExecuteScalar() is long modelId ? EmbeddingStore.Get(connection, asset.ContentHash!, modelId) : null;
+    });
+
+    public long EmbeddingRows() => Database.Read(connection =>
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM Embeddings;";
+        return (long)command.ExecuteScalar()!;
+    });
+
     public async ValueTask DisposeAsync()
     {
         Service.Dispose();
+        await Embedder.DisposeAsync();
         await Database.DisposeAsync();
         Photos.Dispose();
         _data.Dispose();

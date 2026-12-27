@@ -21,6 +21,26 @@ public sealed class SystemInfoCardTests : BunitContext
             Assert.Contains("Connected", card.Markup, StringComparison.Ordinal);
             Assert.Contains("1.2.3", card.Markup, StringComparison.Ordinal);
             Assert.Contains("Native AOT", card.Markup, StringComparison.Ordinal);
+            Assert.DoesNotContain("not being made searchable", card.Markup, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void Names_the_search_model_and_says_why_when_photos_cannot_be_made_searchable()
+    {
+        var info = new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "none", ["jpeg"], DateTimeOffset.UtcNow,
+            Model: "siglip2-base-patch16-224 (qaihub-float-1)",
+            ModelProblem: "The model siglip2-base-patch16-224 is not installed: image_encoder.onnx is missing from the models folder.");
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() =>
+        {
+            Assert.Contains("siglip2-base-patch16-224 (qaihub-float-1)", card.Markup, StringComparison.Ordinal);
+            Assert.Contains("Photos are not being made searchable.", card.Markup, StringComparison.Ordinal);
+            Assert.Contains("image_encoder.onnx is missing", card.Markup, StringComparison.Ordinal);
         });
     }
 

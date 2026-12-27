@@ -97,6 +97,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding |
 | End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
+| Embedding throughput on CPU | Measure first | Sprint 6, X2 Elite (12 cores, 6 inference threads), SigLIP2 base float through ONNX Runtime 1.32's CPU provider. One photo (`EmbeddingBenchmarks`): decode the cached 1600 px preview 6.6 ms, resize to 224 × 224 6.2 ms, image encoder about 67 ms; a text query 19 ms (tokenizer and text encoder). Whole pipeline, native build, 360 **synthetic** 1600 × 1200 JPEGs on the internal SSD: all browsable after about 1 s, all searchable after 25.5 s (14 photos/s); peak working set 783 MB with the image encoder loaded, 42 MB after a restart that has nothing to embed. **Real photos over a network share**: 298 JPEGs, scan to searchable in 65 s with no failures; reading the files over the link set the pace, embedding kept up. A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993. Memory with the text encoder loaded as well (1.1 GB of weights) is not yet measured |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index |
@@ -303,6 +304,9 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   redone. A copy whose original still exists stays a second entry with the same hash.
 * The queue into the first stage is unbounded, so the walk finishes at the speed of directory
   listings and the status can report how much is left; the queues between stages are bounded.
+  The exception is the queue into the embedding stage: embedding is by far the slowest step,
+  and a bound there would make browsing wait for it, so it takes whatever the thumbnail stage
+  hands over (`IPipelineStage.HoldsBackEarlierStages`).
 * **Discover and Stat are one pass** over directory listings (`FileSystemEnumerable`); no file
   is opened before the hash stage. Junctions, symbolic links and system folders are not
   entered. Cloud placeholders (OneDrive Files On-Demand) are counted but never read, because
@@ -327,8 +331,26 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   `thumbnail: unreadable`; it is tried again when the file changes, when it was unreadable,
   or when a codec for its format has appeared since. A thumbnail the engine could not write
   to its own cache is `thumbnail: could not be stored`: never the photo's fault, never
-  "missing", and tried again every run. The embedding stage (sprint 6) will read
-  the cached preview, so the original is still read only once.
+  "missing", and tried again every run.
+* **Embed** (`EmbedStage`, sprint 6) decodes the cached preview, never the original, resizes
+  it to the model's input and stores the vector against the content hash; every asset with
+  that content becomes searchable in the same transaction. So the original is read once in
+  its life, photos on an unplugged drive are still embedded, and a duplicate or a moved file
+  costs no inference. Two workers: the backend runs one inference at a time, itself across
+  half the cores, while the other worker prepares the next picture.
+  * *No model, no failure.* Without a usable model the stage does nothing and photos wait at
+    "browsable". **Engine** in the UI says which model is expected and what is missing.
+  * *A photo the model cannot embed stays browsable.* Its state does not change; the reason
+    is recorded as `embed: inference failed` or `embed: preview unreadable`, which stops the
+    same engine trying again, and each engine start clears those reasons for one more try.
+  * *A model that never works is not blamed on the photos.* If inference fails before any
+    picture has succeeded, embedding is switched off until the next start and the reason is
+    reported once, through `GET /system`.
+  * *A preview missing from the cache* sends the content back to the thumbnail stage.
+  * At start-up, before the first run, `EmbeddingReconciler` brings states into line with
+    the stored vectors for the model in use: photos embedded by another model go back to be
+    embedded, content that already has a vector is recognized, and vectors of content no
+    photo has any more are deleted.
 * Stages after discovery implement `IPipelineStage` and run in registration order; each gets a
   bounded queue and its own workers, and each run first picks up what earlier runs left.
 * Throttling: pause embedding on battery saver or thermal throttling; reduce to a trickle
@@ -349,7 +371,8 @@ public interface IEmbeddingBackend
     /// Cheap check: is the hardware, driver and runtime present on this machine?
     BackendAvailability Probe();
 
-    ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, CancellationToken ct);
+    /// Encoders may be loaded on first use: indexing never needs the text encoder.
+    ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken ct);
 }
 
 public interface IEmbeddingSession : IAsyncDisposable
@@ -368,7 +391,8 @@ public interface IEmbeddingSession : IAsyncDisposable
 
 * **Selection.** `Engine:Backend = auto | qnn | cpu`. `auto` probes in priority order
   (NPU, then GPU, then CPU) and falls back if session creation fails. The active backend is
-  reported by `GET /system` and shown in the UI.
+  reported by `GET /system` and shown in the UI. A backend asked for by name is used or
+  reported as the problem; it is never quietly swapped for another.
 * **Model manifest.** A small JSON file next to each model: id, version, embedding dimensions,
   input size, normalization constants, tokenizer, default similarity threshold, and the ONNX
   file to use per backend. The default is one float export for every backend; a quantized
@@ -381,6 +405,35 @@ public interface IEmbeddingSession : IAsyncDisposable
   quantizations give close but not identical vectors. A test asserts that recall of the NPU
   model against the FP32 CPU reference stays above a threshold, so a library indexed on the
   NPU can still be queried on CPU.
+
+As built in sprint 6 (CPU only; the NPU backend is sprint 8):
+
+* `Embedder` is the one door to inference for the rest of the engine: it picks the backend,
+  loads the model the first time something is embedded, and does the shared preprocessing
+  and tokenizing. `CpuBackend` (`Inference/Backends`) wraps ONNX Runtime's built-in provider
+  with `Engine:InferenceThreads` threads (default: half the cores) and normalizes every
+  output itself. Nothing outside `Inference/Backends` references ONNX Runtime; its errors
+  surface as `InferenceException`. With one backend, `auto` has nothing to fall back to yet.
+* **Model folder.** `Engine:ModelsDirectory`, by default `models` inside the data directory;
+  the Aspire AppHost points development runs at the repository's Git-ignored `models/`.
+  A `manifest.json` in that folder describes what it holds; without one the engine expects
+  the model it was built for (`Inference/Manifests/default.json`, embedded). Start-up checks
+  that every file the manifest names is present and exactly the stated size, which catches
+  a download that stopped half way without hashing 1.4 GB at each start. Paths in a manifest
+  are relative and cannot leave the folder.
+* **The model.** SigLIP2 base patch16-224, Apache-2.0, the float ONNX export from Qualcomm AI
+  Hub (`siglip2-float/`), with the model's own SentencePiece file (`siglip2-tokenizer/`,
+  Apache-2.0). Nothing downloads it yet: the files are put in the models folder by hand, and
+  no model file is in the repository or in a build.
+* **Preprocessing** (`ImagePreprocessor`) is the model's reference: squash to 224 × 224
+  without cropping, with Pillow's bilinear filter (a triangle filter widened by the reduction
+  factor), scaled to 0..1; the 0.5/0.5 normalization is inside the graph. A fixture test holds
+  it to within one level in 255 of Pillow's output.
+* **Tokenizing** (`TextTokenizer`): lower-case, SentencePiece ids, the end token, padding to
+  64, cut at 63 tokens plus the end token. A checked-in list of reference ids from the
+  model's own tokenizer is the test.
+* Tests that need the real model (tokenizer ids, CPU inference) are skipped where it is not
+  installed, which includes CI; everything else runs against a fake backend.
 
 QNN backend sketch:
 
@@ -612,6 +665,13 @@ As built in sprint 3 (`Data/Migrations/001_initial.sql` holds `Volumes`, `Roots`
   AOT warnings; `e_sqlite3.dll` (1.7 MB) ships beside the executable.
 * Removing a root deletes the catalog rows only that root covered. Files are never touched.
 
+Sprint 6 added `004_models_and_embeddings.sql`: the `Models` and `Embeddings` tables as
+above. Vectors are stored as little-endian 16-bit floats (1.5 KB each at 768 dimensions) and
+read back as 32-bit floats for the scan. When the model changes, the previous model's vectors
+are kept, so going back costs nothing; they are not yet cleaned up. A failed embedding leaves
+`PipelineState` at 2 with a `FailureReason` beginning `embed:`. Removing a root also deletes
+the vectors only its photos had.
+
 Sprint 5 added `003_browse_order_index.sql`: `IX_Assets_CapturedAt` is replaced by
 `IX_Assets_Browse` on `(COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC)`, the order
 the grid reads in.
@@ -756,7 +816,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 
 ### 11. Open decisions
 
-1. **Embedding model and licence.** **Proposed after spike #26:** SigLIP2 base patch16-224
+1. **Embedding model and licence.** **In use since sprint 6 on the CPU backend; recall on a
+   real library is still to prove once search exists (sprint 7).** Proposed after spike #26: SigLIP2 base patch16-224
    (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
    weights (about 1.4 GB) downloaded on first run, not shipped in the installer. Measured on
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
@@ -802,5 +863,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Volume matching | GUID path first, then serial + label + size | GUID path and serial together, then serial + label + size | A GUID path belongs to the reader slot, so two cards in one reader share it (sprint 3). |
 | Metadata reader | Managed EXIF/TIFF parser | WIC metadata query reader | Same decode, covers HEIF and RAW containers, and no second parser to harden (sprint 4). |
 | Capture time | `CapturedAtUtc` | `CapturedAt` (camera wall-clock) + offset minutes | Many files record no time zone, and one camera can record it in JPEGs but not in raw files; wall-clock time sorts them together (sprint 4). |
+| Embedding source | The original file | The cached 1600 px preview | One read of each original in its life; unplugged drives still get embedded; measured cosine 0.9993 against the original (sprint 6). |
+| Embedding failures | Asset marked failed | Asset stays browsable; reason kept beside its state | A photo you can see should not disappear from browse because a model could not read it (sprint 6). |
 | Browse paging | Cursor | Position (`skip`/`take`) over an index in display order | A scroll bar jumps to any position; a cursor can only go to the next page (sprint 5). |
 | Security | Not covered | Loopback default, opt-in LAN with pairing | A LAN-reachable photo library needs an explicit model. |

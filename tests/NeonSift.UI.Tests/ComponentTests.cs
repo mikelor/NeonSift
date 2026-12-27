@@ -39,8 +39,15 @@ public sealed class IngestionStatusBarTests : UiTestContext
             Assert.Contains("1,234 files found", bar.Markup, StringComparison.Ordinal);
         });
 
-        Library.Statuses.Writer.TryWrite(new Processing(2000, 1500, 1200, 0, 76.4, "none"));
-        bar.WaitForAssertion(() => Assert.Contains("photos a second", bar.Markup, StringComparison.Ordinal));
+        Library.Statuses.Writer.TryWrite(new Processing(2000, 1500, 0, 500, 76.4, "none"));
+        bar.WaitForAssertion(() =>
+        {
+            Assert.Contains("1,500 previews made, 76.4 photos a second", bar.Markup, StringComparison.Ordinal);
+            Assert.DoesNotContain("searchable", bar.Markup, StringComparison.Ordinal);   // nothing is embedding without a model
+        });
+
+        Library.Statuses.Writer.TryWrite(new Processing(2000, 1500, 1200, 300, 9.5, "cpu"));
+        bar.WaitForAssertion(() => Assert.Contains("1,200 made searchable on cpu, 9.5 photos a second", bar.Markup, StringComparison.Ordinal));
         bar.Find("button").Click();
         Assert.Equal(1, Library.ScansCancelled);
 
@@ -48,7 +55,7 @@ public sealed class IngestionStatusBarTests : UiTestContext
         bar.WaitForAssertion(() =>
         {
             Assert.Contains("2,000 photos", bar.Markup, StringComparison.Ordinal);
-            Assert.Contains("1,990 with previews", bar.Markup, StringComparison.Ordinal);
+            Assert.Contains("1,990 with previews, none ready to search", bar.Markup, StringComparison.Ordinal);
             Assert.Empty(bar.FindAll("button"));
         });
     }
@@ -68,8 +75,11 @@ public sealed class IngestionStatusBarTests : UiTestContext
             Assert.Empty(bar.FindAll("button"));      // nothing to stop while it cannot be reached
         });
 
-        Library.Statuses.Writer.TryWrite(new Idle(10, 10, 0));
-        bar.WaitForAssertion(() => Assert.Contains("all with previews", bar.Markup, StringComparison.Ordinal));
+        Library.Statuses.Writer.TryWrite(new Idle(10, 10, 4));
+        bar.WaitForAssertion(() => Assert.Contains("all with previews, 4 ready to search", bar.Markup, StringComparison.Ordinal));
+
+        Library.Statuses.Writer.TryWrite(new Idle(10, 10, 10));
+        bar.WaitForAssertion(() => Assert.Contains("all ready to search", bar.Markup, StringComparison.Ordinal));
     }
 
     [Fact]

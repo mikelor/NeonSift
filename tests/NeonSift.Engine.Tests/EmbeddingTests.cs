@@ -1,0 +1,510 @@
+using System.Numerics.Tensors;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+using NeonSift.Engine.Data;
+using NeonSift.Engine.Inference;
+using NeonSift.Engine.Ingestion;
+using NeonSift.Engine.Media;
+using NeonSift.Engine.Tests.Support;
+
+namespace NeonSift.Engine.Tests;
+
+public sealed class EmbeddingStoreTests : IDisposable
+{
+    private readonly TempFolder _data = new("neonsift-embeddings");
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _data.Dispose();
+
+    private CatalogDatabase Open(IReadOnlyList<Migration>? migrations = null) =>
+        new(new CatalogOptions(_data.Path), NullLogger<CatalogDatabase>.Instance, migrations ?? Migrator.Embedded);
+
+    private static byte[] Hash(byte seed) => [.. Enumerable.Range(0, 16).Select(i => (byte)(seed + i))];
+
+    private static int Execute(SqliteConnection connection, SqliteTransaction transaction, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    }
+
+    private static Task AddAssetAsync(CatalogDatabase database, string path, byte[] hash, int state, string? failure = null) =>
+        database.WriteAsync(
+            (connection, transaction) =>
+            {
+                Execute(connection, transaction, "INSERT OR IGNORE INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('v', 'Label', 0, 'now');");
+                using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText =
+                    """
+                    INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash, FailureReason)
+                    VALUES ('v', @path, 1, 'then', 'jpeg', @state, 'now', @hash, @failure);
+                    """;
+                insert.Parameters.AddWithValue("@path", path);
+                insert.Parameters.AddWithValue("@state", state);
+                insert.Parameters.AddWithValue("@hash", hash);
+                insert.Parameters.AddWithValue("@failure", (object?)failure ?? DBNull.Value);
+                insert.ExecuteNonQuery();
+            },
+            Token);
+
+    private static (long State, string? Failure) Asset(CatalogDatabase database, string path) => database.Read(connection =>
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT PipelineState, FailureReason FROM Assets WHERE RelativePath = @path;";
+        command.Parameters.AddWithValue("@path", path);
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        return (reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+    });
+
+    private static float[] Unit(int dimensions, int seed)
+    {
+        var random = new Random(seed);
+        var vector = Enumerable.Range(0, dimensions).Select(_ => (float)((random.NextDouble() * 2) - 1)).ToArray();
+        TensorPrimitives.Divide(vector, TensorPrimitives.Norm(vector), vector);
+        return vector;
+    }
+
+    [Fact]
+    public async Task A_vector_survives_storage_as_half_floats_closely_enough_to_search_with()
+    {
+        await using var database = Open();
+        var vector = Unit(768, seed: 1);
+        var other = Unit(768, seed: 2);
+        await AddAssetAsync(database, "a.jpg", Hash(1), state: 2);
+
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 768), Token);
+        var marked = await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), modelId, vector), Token);
+        var stored = database.Read(c => EmbeddingStore.Get(c, Hash(1), modelId))!;
+
+        Assert.Equal(1, marked);
+        Assert.Equal((3L, null), Asset(database, "a.jpg"));
+        Assert.Equal(768 * 2L, database.Read(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT LENGTH(Vector) FROM Embeddings;";
+            return (long)command.ExecuteScalar()!;
+        }));
+
+        // Half floats keep about three decimal digits; a similarity moves by far less than what separates two photos.
+        Assert.True(TensorPrimitives.Dot(vector, stored) > 0.9999f);
+        Assert.Equal(TensorPrimitives.Dot(vector, other), TensorPrimitives.Dot(stored, other), 3);
+    }
+
+    [Fact]
+    public async Task Every_embedding_of_a_model_loads_as_one_block_with_its_hashes()
+    {
+        await using var database = Open();
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var otherModel = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 8), Token);
+        for (byte i = 0; i < 5; i++)
+        {
+            var (hash, vector) = (Hash((byte)(i * 20)), Unit(8, i));
+            await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, hash, modelId, vector), Token);
+        }
+
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(0), otherModel, Unit(8, 99)), Token);
+
+        var set = database.Read(c => EmbeddingStore.LoadAll(c, modelId, 8));
+
+        Assert.Equal((5, 8, 80, 40), (set.Count, set.Dimensions, set.Hashes.Length, set.Vectors.Length));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(Hash((byte)(i * 20)), set.Hashes[(i * 16)..((i + 1) * 16)]);
+            Assert.True(TensorPrimitives.Dot<float>(Unit(8, i), set.Vectors.AsSpan(i * 8, 8)) > 0.999f);
+        }
+
+        Assert.Equal(0, database.Read(c => EmbeddingStore.LoadAll(c, modelId: 999, 8)).Count);
+    }
+
+    [Fact]
+    public async Task One_model_is_active_at_a_time_and_a_changed_size_needs_a_new_version()
+    {
+        await using var database = Open();
+
+        var first = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var second = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 16), Token);
+        var firstAgain = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, firstAgain);
+        Assert.Equal("m 1", database.Read(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = "SELECT group_concat(Name || ' ' || Version) FROM Models WHERE IsActive = 1;";
+            return (string)command.ExecuteScalar()!;
+        }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 32), Token));
+    }
+
+    [Fact]
+    public async Task The_start_up_check_brings_states_into_line_with_what_is_stored()
+    {
+        await using var database = Open();
+        var old = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await AddAssetAsync(database, "embedded-with-old-model.jpg", Hash(1), state: 3);
+        await AddAssetAsync(database, "failed-last-time.jpg", Hash(2), state: 2, failure: EmbedStage.InferenceFailed);
+        await AddAssetAsync(database, "thumbnail-failed.jpg", Hash(3), state: 100, failure: "thumbnail: cannot decode");
+        await AddAssetAsync(database, "copy-of-something-embedded.jpg", Hash(4), state: 2);
+        await AddAssetAsync(database, "waiting.jpg", Hash(5), state: 2);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), old, Unit(8, 1)), Token);
+
+        // A new model: what the old one embedded has to be embedded again; one photo's content already has a vector for it.
+        var current = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 8), Token);
+        await database.WriteAsync(
+            (c, t) =>
+            {
+                using var insert = c.CreateCommand();
+                insert.Transaction = t;
+                insert.CommandText = "INSERT INTO Embeddings (ContentHash, ModelId, Vector) VALUES (@hash, @model, zeroblob(16)), (@gone, @model, zeroblob(16));";
+                insert.Parameters.AddWithValue("@hash", Hash(4));
+                insert.Parameters.AddWithValue("@gone", Hash(77));       // content no photo has any more
+                insert.Parameters.AddWithValue("@model", current);
+                insert.ExecuteNonQuery();
+            },
+            Token);
+
+        var result = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, "m", "2", 8), Token);
+
+        Assert.Equal(new EmbeddingReconciliation(current, SentBack: 1, Recognized: 1, FailuresCleared: 1, Pruned: 1), result);
+        Assert.Equal((2L, null), Asset(database, "embedded-with-old-model.jpg"));
+        Assert.Equal((2L, null), Asset(database, "failed-last-time.jpg"));
+        Assert.Equal((100L, "thumbnail: cannot decode"), Asset(database, "thumbnail-failed.jpg"));
+        Assert.Equal((3L, null), Asset(database, "copy-of-something-embedded.jpg"));
+        Assert.Equal((2L, null), Asset(database, "waiting.jpg"));
+
+        // The old model's vector is kept: going back to that model costs nothing.
+        Assert.NotNull(database.Read(c => EmbeddingStore.Get(c, Hash(1), old)));
+        Assert.Equal(3, database.Read(EmbeddingStore.ListAwaitingEmbedding).Count);
+
+        // A second check finds nothing to do.
+        var again = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, "m", "2", 8), Token);
+        Assert.Equal(new EmbeddingReconciliation(current, 0, 0, 0, 0), again);
+    }
+
+    [Fact]
+    public async Task A_sprint_5_catalog_gains_the_tables_and_keeps_its_photos()
+    {
+        await using (var old = Open([.. Migrator.Embedded.Take(3)]))
+        {
+            await AddAssetAsync(old, "a.jpg", Hash(1), state: 2);
+        }
+
+        await using var upgraded = Open();
+
+        Assert.Equal(Migrator.Embedded.Count, upgraded.SchemaVersion);
+        Assert.True(upgraded.SchemaVersion >= 4);
+        Assert.Equal((2L, null), Asset(upgraded, "a.jpg"));
+        Assert.Equal(0, upgraded.Read(c => EmbeddingStore.LoadAll(c, 1, 8)).Count);
+        Assert.Single(upgraded.Read(EmbeddingStore.ListAwaitingEmbedding));
+    }
+}
+
+public sealed class EmbedStageTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>A real JPEG of one colour; each colour is different content and embeds differently.</summary>
+    private static string Photo(IngestionHarness harness, string relativePath, byte red, byte green, byte blue, int width = 320, int height = 240)
+    {
+        var bgr = new byte[width * height * 3];
+        for (var i = 0; i < bgr.Length; i += 3)
+        {
+            (bgr[i], bgr[i + 1], bgr[i + 2]) = (blue, green, red);
+        }
+
+        return TestImages.WriteJpeg(harness.Photos.Combine(relativePath), new PixelBuffer(width, height, bgr));
+    }
+
+    [Fact]
+    public async Task A_scan_leaves_every_photo_searchable_with_a_unit_vector_of_its_own()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        Photo(harness, "red.jpg", 230, 20, 20);
+        Photo(harness, @"trip\blue.jpg", 20, 20, 230);
+        harness.Photos.WriteFile("broken.jpg", seed: 7);
+
+        var result = await harness.RunAsync(Token);
+
+        Assert.Equal((3, 2, 2, 1), (result.Discovered, result.Thumbnailed, result.Embedded, result.Failed));
+        Assert.Equal((2L, 2L), (harness.Counts().Browsable, harness.Counts().Searchable));
+        Assert.Equal(PipelineState.Embedded, harness.Asset("red.jpg")!.PipelineState);
+        Assert.Equal(PipelineState.Failed, harness.Asset("broken.jpg")!.PipelineState);
+
+        var red = harness.Embedding(harness.Asset("red.jpg")!)!;
+        var blue = harness.Embedding(harness.Asset(@"trip\blue.jpg")!)!;
+        Assert.Equal(FakeBackend.DefaultDimensions, red.Length);
+        Assert.Equal(1f, TensorPrimitives.Norm(red), 3);
+        Assert.True(TensorPrimitives.Dot(red, blue) < 0.9f, "Different pictures should not share a vector.");
+        Assert.Equal((2, 1), (harness.Backend.Images, harness.Backend.Loads));
+    }
+
+    [Fact]
+    public async Task A_rescan_embeds_nothing_and_copies_and_moved_files_share_the_vector()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        var original = Photo(harness, @"a\photo.jpg", 200, 180, 30);
+        Directory.CreateDirectory(harness.Photos.Combine("b"));
+        File.Copy(original, harness.Photos.Combine(@"b\copy.jpg"));
+
+        var first = await harness.RunAsync(Token);
+
+        // Two files, one content: one inference, both searchable.
+        Assert.Equal((2, 1), (first.Embedded, harness.Backend.Images));
+        Assert.Equal(1, harness.EmbeddingRows());
+
+        harness.Backend.Reset();
+        File.Copy(original, harness.Photos.Combine(@"b\later.jpg"));
+        File.Move(original, harness.Photos.Combine(@"a\renamed.jpg"));
+        var second = await harness.RunAsync(Token);
+
+        Assert.Equal(0, harness.Backend.Images);
+        Assert.Equal(1, second.Embedded);                     // the later copy; the moved file kept its state
+        Assert.Equal(3L, harness.Counts().Searchable);
+        Assert.Equal(1, harness.EmbeddingRows());
+        Assert.Equal(PipelineState.Embedded, harness.Asset(@"a\renamed.jpg")!.PipelineState);
+    }
+
+    [Fact]
+    public async Task Without_a_model_photos_wait_at_browsable_and_are_embedded_once_it_is_installed()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "one.jpg", 10, 200, 10);
+        Photo(harness, "two.jpg", 200, 10, 200);
+
+        var without = await harness.RunAsync(Token);
+
+        Assert.Equal((2, 0, 0), (without.Thumbnailed, without.Embedded, without.Failed));
+        Assert.Equal((2L, 0L), (harness.Counts().Browsable, harness.Counts().Searchable));
+        Assert.Null(harness.Asset("one.jpg")!.FailureReason);
+        Assert.Equal("none", harness.Embedder.BackendId);
+
+        await harness.InstallModelAsync(Token);
+        harness.Codec.Reset();
+        var with = await harness.RunAsync(Token);
+
+        Assert.Equal((0, 0, 2), (with.Hashed, with.Thumbnailed, with.Embedded));
+        Assert.Equal(2L, harness.Counts().Searchable);
+        Assert.Equal(2, harness.Codec.Decodes);               // the two cached previews; no original was opened again
+    }
+
+    [Fact]
+    public async Task A_run_that_is_stopped_picks_up_where_it_left_off()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 12; i++)
+        {
+            Photo(harness, $"p{i:00}.jpg", (byte)(i * 20), (byte)(255 - (i * 20)), 90);
+        }
+
+        harness.Backend.BeforeImage = call =>
+        {
+            if (call == 5)
+            {
+                harness.Service.CancelCurrentRun();
+            }
+        };
+        var stopped = await harness.RunAsync(Token);
+        harness.Backend.BeforeImage = null;
+
+        Assert.True(stopped.Cancelled);
+        var done = harness.Counts().Searchable;
+        Assert.InRange(done, 3, 11);
+
+        harness.Backend.Reset();
+        var resumed = await harness.RunAsync(Token);
+
+        Assert.False(resumed.Cancelled);
+        Assert.Equal(12L, harness.Counts().Searchable);
+        Assert.Equal(12 - done, harness.Backend.Images);      // nothing embedded twice
+        Assert.Equal(12, harness.EmbeddingRows());
+    }
+
+    [Fact]
+    public async Task A_photo_the_model_cannot_embed_stays_browsable_and_is_tried_again_after_a_restart()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        Photo(harness, "fine.jpg", 240, 240, 10);
+        await harness.RunAsync(Token);                         // the model has worked once
+        Photo(harness, "awkward.jpg", 10, 240, 240);
+        harness.Backend.BeforeImage = _ => throw new InferenceException("the model choked on this one");
+
+        var failed = await harness.RunAsync(Token);
+
+        var awkward = harness.Asset("awkward.jpg")!;
+        Assert.Equal((0, 1), (failed.Embedded, failed.Failed));
+        Assert.Equal((PipelineState.Thumbnailed, EmbedStage.InferenceFailed), (awkward.PipelineState, awkward.FailureReason));
+        Assert.Equal((2L, 1L, 0L), (harness.Counts().Browsable, harness.Counts().Searchable, harness.Counts().Failed));
+        Assert.True(harness.Embedder.IsReady);
+
+        // The same engine does not keep hammering at it...
+        harness.Backend.Reset();
+        await harness.RunAsync(Token);
+        Assert.Equal(0, harness.Backend.Images);
+
+        // ...but each start gives it one more try.
+        harness.Backend.BeforeImage = null;
+        await harness.RestartAsync(Token);
+        var retried = await harness.RunAsync(Token);
+
+        Assert.Equal(1, retried.Embedded);
+        Assert.Equal((PipelineState.Embedded, null), (harness.Asset("awkward.jpg")!.PipelineState, harness.Asset("awkward.jpg")!.FailureReason));
+    }
+
+    [Fact]
+    public async Task A_model_that_never_works_is_reported_once_and_no_photo_is_blamed()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 6; i++)
+        {
+            Photo(harness, $"p{i}.jpg", (byte)(i * 40), 100, 100);
+        }
+
+        harness.Backend.BeforeImage = _ => throw new InferenceException("ONNX Runtime could not run the model: bad graph");
+
+        var result = await harness.RunAsync(Token);
+
+        Assert.Equal((6, 0, 0), (result.Thumbnailed, result.Embedded, result.Failed));
+        Assert.False(harness.Embedder.IsReady);
+        Assert.Equal("none", harness.Embedder.BackendId);
+        Assert.Contains("bad graph", harness.Embedder.Problem, StringComparison.Ordinal);
+        Assert.All(harness.Listing(), asset => Assert.Equal((PipelineState.Thumbnailed, null), (asset.PipelineState, asset.FailureReason)));
+        Assert.InRange(harness.Backend.Images, 1, 2);          // at most the workers that were already in flight
+    }
+
+    [Fact]
+    public async Task A_new_model_version_embeds_everything_again_and_going_back_costs_nothing()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        Photo(harness, "one.jpg", 250, 120, 0);
+        Photo(harness, "two.jpg", 0, 120, 250);
+        await harness.RunAsync(Token);
+        var before = harness.Embedding(harness.Asset("one.jpg")!)!;
+
+        await harness.InstallModelAsync(Token, version: "2", dimensions: 12);
+
+        // Until the new vectors exist the photos are browsable, not searchable.
+        Assert.Equal((2L, 0L), (harness.Counts().Browsable, harness.Counts().Searchable));
+        harness.Backend.Reset();
+        var second = await harness.RunAsync(Token);
+
+        Assert.Equal((2, 2), (second.Embedded, harness.Backend.Images));
+        Assert.Equal(12, harness.Embedding(harness.Asset("one.jpg")!)!.Length);
+        Assert.Equal(4, harness.EmbeddingRows());
+
+        await harness.InstallModelAsync(Token, version: "1");
+        harness.Backend.Reset();
+        await harness.RunAsync(Token);
+
+        Assert.Equal(0, harness.Backend.Images);
+        Assert.Equal(2L, harness.Counts().Searchable);
+        Assert.Equal(before, harness.Embedding(harness.Asset("one.jpg")!)!);
+    }
+
+    [Fact]
+    public async Task Photos_on_an_unplugged_drive_are_still_embedded_from_their_cached_previews()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "one.jpg", 90, 10, 160);
+        await harness.RunAsync(Token);
+        await harness.InstallModelAsync(Token);
+        harness.Probe.Online = false;
+
+        var offline = await harness.RunAsync(Token);
+
+        Assert.Equal((1, 1, 0), (offline.OfflineRoots, offline.Embedded, offline.Missing));
+        Assert.Equal(PipelineState.Embedded, harness.Asset("one.jpg")!.PipelineState);
+    }
+
+    [Fact]
+    public async Task A_preview_lost_from_the_cache_is_made_again_before_the_photo_is_embedded()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "one.jpg", 30, 160, 90);
+        await harness.RunAsync(Token);
+        await harness.InstallModelAsync(Token);
+        File.Delete(harness.Thumbnails.PathFor(harness.Asset("one.jpg")!.ContentHash, ThumbnailSize.Preview));
+
+        // The embedding stage sends the photo back for a thumbnail. Whether the thumbnail stage
+        // sees that in the same run depends on which of the two looked first, so allow a second run.
+        var first = await harness.RunAsync(Token);
+        var second = await harness.RunAsync(Token);
+
+        Assert.Equal(0, first.Failed + second.Failed);
+        Assert.Equal((1, 1), (first.Thumbnailed + second.Thumbnailed, first.Embedded + second.Embedded));
+        Assert.Equal(PipelineState.Embedded, harness.Asset("one.jpg")!.PipelineState);
+        Assert.True(File.Exists(harness.Thumbnails.PathFor(harness.Asset("one.jpg")!.ContentHash, ThumbnailSize.Preview)));
+    }
+
+    [Fact]
+    public async Task A_preview_that_is_not_a_picture_is_recorded_against_the_photo_which_stays_browsable()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "one.jpg", 30, 60, 90);
+        await harness.RunAsync(Token);
+        await harness.InstallModelAsync(Token);
+        File.WriteAllBytes(harness.Thumbnails.PathFor(harness.Asset("one.jpg")!.ContentHash, ThumbnailSize.Preview), [1, 2, 3]);
+
+        var result = await harness.RunAsync(Token);
+
+        var asset = harness.Asset("one.jpg")!;
+        Assert.Equal((0, 1), (result.Embedded, result.Failed));
+        Assert.Equal((PipelineState.Thumbnailed, EmbedStage.PreviewUnreadable), (asset.PipelineState, asset.FailureReason));
+        Assert.Equal(0, harness.Backend.Images);
+    }
+
+    [Fact]
+    public async Task A_changed_file_is_embedded_again_and_the_old_vector_goes_at_the_next_start()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        var path = Photo(harness, "one.jpg", 250, 250, 250);
+        await harness.RunAsync(Token);
+        var before = harness.Embedding(harness.Asset("one.jpg")!)!;
+
+        Photo(harness, "one.jpg", 5, 5, 220, width: 400);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        var changed = await harness.RunAsync(Token);
+
+        Assert.Equal((1, 1), (changed.Changed, changed.Embedded));
+        Assert.True(TensorPrimitives.Dot(before, harness.Embedding(harness.Asset("one.jpg")!)!) < 0.999f);
+        Assert.Equal(2, harness.EmbeddingRows());
+
+        await harness.RestartAsync(Token);
+
+        Assert.Equal(1, harness.EmbeddingRows());
+        Assert.Equal(1L, harness.Counts().Searchable);
+    }
+
+    [Fact]
+    public async Task The_status_names_the_backend_while_embedding_and_counts_what_is_searchable_when_idle()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 4; i++)
+        {
+            Photo(harness, $"p{i}.jpg", (byte)(i * 60), 30, 200);
+        }
+
+        NeonSift.Contracts.Processing? seen = null;
+        harness.Backend.BeforeImage = call =>
+        {
+            if (call == 3)
+            {
+                // Long enough for a status report to go out mid-run.
+                var until = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < until && (seen = harness.Hub.Current as NeonSift.Contracts.Processing) is null)
+                {
+                    Thread.Sleep(20);
+                }
+            }
+        };
+
+        await harness.RunAsync(Token);
+
+        Assert.NotNull(seen);
+        Assert.Equal("fake", seen.Backend);
+        Assert.Equal(new NeonSift.Contracts.Idle(4, 4, 4), harness.Service.GetStatus());
+    }
+}

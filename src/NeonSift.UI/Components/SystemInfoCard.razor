@@ -24,6 +24,14 @@
             <dd>@_info.Runtime @(_info.IsNativeAot ? "(Native AOT)" : "(JIT)")</dd>
             <dt>Inference backend</dt>
             <dd>@_info.Backend</dd>
+            <dt>Search model</dt>
+            <dd>
+                @(_info.Model ?? "none")
+                @if (_info.ModelProblem is { } problem)
+                {
+                    <p class="ns-error ns-model-problem">Photos are not being made searchable. @problem</p>
+                }
+            </dd>
             <dt>Image formats</dt>
             <dd>@FormatDecoders(_info.Decoders)</dd>
             <dt>Started</dt>

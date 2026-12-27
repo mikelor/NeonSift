@@ -54,6 +54,13 @@ internal interface IPipelineStage
     /// <summary>How many assets to work on at once.</summary>
     int Concurrency { get; }
 
+    /// <summary>
+    /// True (the default) when a full queue in front of this stage should slow the stages
+    /// before it. A stage much slower than those before it, whose work is not needed for
+    /// their result to be useful, says false and gets a queue without a bound.
+    /// </summary>
+    bool HoldsBackEarlierStages => true;
+
     /// <summary>The assets left for this stage by earlier runs. Called once when a run starts.</summary>
     IReadOnlyList<long> FindPending(SqliteConnection connection);
 

@@ -14,7 +14,9 @@ public sealed class SystemEndpointTests(EngineFactory factory) : IClassFixture<E
 
         Assert.False(string.IsNullOrWhiteSpace(info.Version));
         Assert.False(string.IsNullOrWhiteSpace(info.Architecture));
-        Assert.Equal("none", info.Backend);
+        Assert.Equal("none", info.Backend);                       // the test host has no model installed
+        Assert.StartsWith("siglip2-base-patch16-224", info.Model, StringComparison.Ordinal);
+        Assert.Contains("is not installed", info.ModelProblem, StringComparison.Ordinal);
         Assert.False(info.IsNativeAot, "The test host runs under the JIT.");
         Assert.True(info.StartedAtUtc <= DateTimeOffset.UtcNow);
     }
