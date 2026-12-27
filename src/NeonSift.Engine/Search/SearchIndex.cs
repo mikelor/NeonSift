@@ -1,6 +1,7 @@
 using System.Numerics.Tensors;
 using Microsoft.Data.Sqlite;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Ingestion;
 
 namespace NeonSift.Engine.Search;
 
@@ -13,11 +14,16 @@ namespace NeonSift.Engine.Search;
 /// <item>The rows (which photos are searchable, on which volume, taken when) are read again
 /// whenever the catalog has been written to since the last look. That is one short query, so
 /// moves, deletions, removed folders and newly embedded photos need no hooks of their own.</item>
-/// <item>While the catalog is changing all the time (a scan is running) and reading the rows
-/// has become slow enough to notice, a search may use rows up to two seconds old.</item>
+/// <item>Once reading the rows has become slow enough to notice (a large library), a search
+/// never waits for it: it uses the rows it has and the read happens behind it, no more often
+/// than ten times its own cost, and at least every two seconds while searches keep coming.</item>
 /// </list>
+/// The work itself stops only when the engine does (<paramref name="stopping"/>), not when
+/// the search that set it off is abandoned: a load thrown away because somebody typed
+/// another letter would only have to be done again.
 /// </summary>
-internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider time, ILogger<SearchIndex> logger) : IDisposable
+internal sealed partial class SearchIndex(
+    CatalogDatabase database, TimeProvider time, ILogger<SearchIndex> logger, CancellationToken stopping = default) : IDisposable
 {
     // A refresh quicker than this is always done. A slower one is not repeated until ten
     // times its own cost has passed, and never held back longer than the limit.
@@ -25,7 +31,8 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
     private static readonly TimeSpan s_longestStale = TimeSpan.FromSeconds(2);
 
     private readonly SemaphoreSlim _refreshing = new(1, 1);
-    private readonly Dictionary<UInt128, int> _slots = [];
+    private Dictionary<UInt128, int> _slots = [];
+    private int _reportedUnreadable;
 
     private VectorBlock? _vectors;
     private StoredModel? _model;
@@ -38,24 +45,42 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
     /// <summary>How long the last look at the catalog took.</summary>
     public TimeSpan LastRefreshCost => _lastCost;
 
+    /// <summary>The read going on behind the searches, or the last one. For tests, which must not guess when it ends.</summary>
+    internal Task Catching { get; private set; } = Task.CompletedTask;
+
     /// <summary>The index as it is now, brought up to date first when the catalog has changed.</summary>
     public async ValueTask<IndexSnapshot> GetAsync(CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref _snapshot) is { } current && !IsDue())
+        if (Volatile.Read(ref _snapshot) is { } current)
         {
-            return current;
+            if (database.WriteVersion == Volatile.Read(ref _seenVersion))
+            {
+                return current;
+            }
+
+            if (IsSlow(out var wait))
+            {
+                // Answer with what there is. The read goes on behind, one at a time.
+                if (time.GetElapsedTime(Volatile.Read(ref _refreshedAt)) >= wait && _refreshing.Wait(0, CancellationToken.None))
+                {
+                    Catching = Task.Run(CatchUp, CancellationToken.None);
+                }
+
+                return current;
+            }
         }
 
+        // The first load, or a look quick enough that a search can wait for the exact answer.
         await _refreshing.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_snapshot is { } raced && !IsDue())
+            if (_snapshot is { } raced && database.WriteVersion == _seenVersion)
             {
                 return raced;
             }
 
             // SQLite calls block, and the first load reads every vector: not on a request thread.
-            return await Task.Run(Refresh, cancellationToken).ConfigureAwait(false);
+            return await Task.Run(Refresh, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -63,30 +88,53 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
         }
     }
 
-    private bool IsDue()
+    private bool IsSlow(out TimeSpan wait)
     {
-        if (database.WriteVersion == Volatile.Read(ref _seenVersion))
-        {
-            return false;
-        }
-
         var cost = TimeSpan.FromTicks(Volatile.Read(ref _rowsCostTicks));
-        if (cost < s_alwaysRefreshBelow)
-        {
-            return true;
-        }
+        wait = cost * 10 < s_longestStale ? cost * 10 : s_longestStale;
+        return cost >= s_alwaysRefreshBelow;
+    }
 
-        var wait = cost * 10 < s_longestStale ? cost * 10 : s_longestStale;
-        return time.GetElapsedTime(Volatile.Read(ref _refreshedAt)) >= wait;
+    // Holds _refreshing, taken by the search that started it.
+    private void CatchUp()
+    {
+        try
+        {
+            Refresh();
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
+        // Nobody awaits this: whatever went wrong is logged here or lost. Searches go on with the rows they have.
+        catch (Exception ex)
+        {
+            // Not again at once: the next try waits its turn like any other.
+            Volatile.Write(ref _refreshedAt, time.GetTimestamp());
+            LogNotRefreshed(ex);
+        }
+        finally
+        {
+            _refreshing.Release();
+        }
     }
 
     private IndexSnapshot Refresh()
     {
+        stopping.ThrowIfCancellationRequested();
         var started = time.GetTimestamp();
 
         // Read before the rows: a write that lands meanwhile leaves the version behind, so the next search looks again.
         var version = database.WriteVersion;
-        var (snapshot, loaded, all) = database.Read(Build);
+        var (snapshot, loaded, all, unreadable) = database.Read(Build);
+
+        if (unreadable != _reportedUnreadable)
+        {
+            _reportedUnreadable = unreadable;
+            if (unreadable > 0)
+            {
+                LogUnreadable(unreadable);
+            }
+        }
 
         _lastCost = time.GetElapsedTime(started);
 
@@ -105,7 +153,7 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
         return snapshot;
     }
 
-    private (IndexSnapshot Snapshot, int VectorsLoaded, bool ReadAll) Build(SqliteConnection connection)
+    private (IndexSnapshot Snapshot, int VectorsLoaded, bool ReadAll, int Unreadable) Build(SqliteConnection connection)
     {
         // One snapshot of the catalog for the model, the vectors and the rows.
         using var transaction = connection.BeginTransaction(deferred: true);
@@ -113,28 +161,32 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
         var model = EmbeddingStore.ActiveModel(connection, transaction);
         if (model is null)
         {
-            return (IndexSnapshot.Empty, 0, false);
+            return (IndexSnapshot.Empty, 0, false, 0);
         }
 
         var loaded = 0;
+        var unreadable = 0;
         var all = _model != model || _vectors is null;
         if (all)
         {
             // First use, or another model: its vectors are a different space, so start again.
+            // Kept only once every vector is in: a load that fails half way leaves nothing
+            // behind, and the next search does the whole of it again.
+            var fresh = new VectorBlock(model.Dimensions);
+            var freshSlots = new Dictionary<UInt128, int>();
+            loaded = EmbeddingStore.Visit(connection, transaction, model.ModelId, model.Dimensions, (hash, halves) =>
+            {
+                stopping.ThrowIfCancellationRequested();
+                TensorPrimitives.ConvertToSingle(halves, fresh.Append(out var slot));
+                freshSlots[Key(hash)] = slot;
+            });
+
             _model = model;
-            _vectors = new VectorBlock(model.Dimensions);
-            _slots.Clear();
+            _vectors = fresh;
+            _slots = freshSlots;
         }
 
         var vectors = _vectors!;
-        if (all)
-        {
-            loaded = EmbeddingStore.Visit(connection, transaction, model.ModelId, model.Dimensions, (hash, halves) =>
-            {
-                TensorPrimitives.ConvertToSingle(halves, vectors.Append(out var slot));
-                _slots[Key(hash)] = slot;
-            });
-        }
 
         var volumes = new List<Guid>();
         var volumeIndex = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -146,14 +198,21 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
             """
             SELECT AssetId, ContentHash, VolumeId, CAST(julianday(substr(CapturedAt, 1, 10)) + 0.5 AS INTEGER)
             FROM Assets
-            WHERE PipelineState = 3 AND ContentHash IS NOT NULL;
+            WHERE PipelineState = @searchable AND ContentHash IS NOT NULL;
             """, transaction))
         {
-            using var reader = command.ExecuteReader();
+            using var reader = command.With("@searchable", (int)PipelineState.Embedded).ExecuteReader();
+            var read = 0;
             while (reader.Read())
             {
+                if ((++read & 0xFFF) == 0)
+                {
+                    stopping.ThrowIfCancellationRequested();
+                }
+
                 if (reader.GetBytes(1, 0, hashBuffer, 0, hashBuffer.Length) != hashBuffer.Length)
                 {
+                    unreadable++;
                     continue;
                 }
 
@@ -162,8 +221,14 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
                 {
                     // Embedded since the vectors were read. A photo called searchable without a
                     // vector for this model (a model change not yet reconciled) is left out.
-                    if (EmbeddingStore.Get(connection, hashBuffer, model.ModelId, transaction) is not { } vector || vector.Length != model.Dimensions)
+                    if (EmbeddingStore.Get(connection, hashBuffer, model.ModelId, transaction) is not { } vector)
                     {
+                        continue;
+                    }
+
+                    if (vector.Length != model.Dimensions)
+                    {
+                        unreadable++;
                         continue;
                     }
 
@@ -175,12 +240,25 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
                 var volumeText = reader.GetString(2);
                 if (!volumeIndex.TryGetValue(volumeText, out var volume))
                 {
+                    // One odd row must not take search away from every other photo.
+                    if (!Guid.TryParse(volumeText, out var volumeId))
+                    {
+                        unreadable++;
+                        continue;
+                    }
+
                     volume = volumes.Count;
                     volumeIndex[volumeText] = volume;
-                    volumes.Add(Guid.Parse(volumeText));
+                    volumes.Add(volumeId);
                 }
 
-                var day = reader.IsDBNull(3) ? IndexRow.NoDay : checked((int)(reader.GetInt64(3) - JulianDayOfDayNumberZero));
+                // A date SQLite reads as something outside the calendar counts as no date.
+                var day = IndexRow.NoDay;
+                if (!reader.IsDBNull(3) && reader.GetInt64(3) - JulianDayOfDayNumberZero is >= 0 and <= int.MaxValue and var dayNumber)
+                {
+                    day = (int)dayNumber;
+                }
+
                 rows.Add(new IndexRow(reader.GetInt64(0), slot, volume, day));
             }
         }
@@ -189,7 +267,7 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
         var sorted = rows.ToArray();
         Array.Sort(sorted, static (a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.AssetId.CompareTo(b.AssetId));
 
-        return (new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})"), loaded, all);
+        return (new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})"), loaded, all, unreadable);
     }
 
     /// <summary>The Julian day number of 1 January of year 1, which is <see cref="DateOnly.DayNumber"/> zero.</summary>
@@ -202,4 +280,10 @@ internal sealed partial class SearchIndex(CatalogDatabase database, TimeProvider
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Search index: {Vectors} vectors read, {Photos} photos searchable with {Model}, in {Milliseconds:F0} ms")]
     private partial void LogLoaded(int vectors, int photos, string model, double milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Search index: {Photos} searchable photos are left out because their hash, volume or stored vector cannot be read")]
+    private partial void LogUnreadable(int photos);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Search index: the catalog could not be read again; searches go on with the photos already known")]
+    private partial void LogNotRefreshed(Exception exception);
 }

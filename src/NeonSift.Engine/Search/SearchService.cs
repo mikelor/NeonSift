@@ -59,7 +59,19 @@ internal sealed partial class SearchService(
             return SearchOutcome.Refused(StatusCodes.Status400BadRequest, "invalid_query", "The lowest score must be a number.");
         }
 
-        var snapshot = await index.GetAsync(cancellationToken).ConfigureAwait(false);
+        IndexSnapshot snapshot;
+        try
+        {
+            snapshot = await index.GetAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Whatever stopped the index being read (a damaged catalog, a disk error), the
+            // caller gets a reason it can show, and the log gets the detail.
+            LogIndexFailed(ex);
+            return SearchOutcome.Refused(StatusCodes.Status503ServiceUnavailable, "search_unavailable",
+                "The photos that can be searched could not be read from the catalog. The engine's log says why.");
+        }
 
         ReadOnlyMemory<float> query;
         float minScore;
@@ -96,6 +108,14 @@ internal sealed partial class SearchService(
             {
                 LogTextFailed(ex);
                 return SearchOutcome.Refused(StatusCodes.Status503ServiceUnavailable, "search_unavailable", ex.Message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The tokenizer is a library with exceptions of its own. Its message is not
+                // written for the person searching, so it goes to the log and not to them.
+                LogTextFailed(ex);
+                return SearchOutcome.Refused(StatusCodes.Status503ServiceUnavailable, "search_unavailable",
+                    "These words could not be turned into a search. The engine's log says why.");
             }
 
             minScore = request.MinScore ?? embedder.Model!.DefaultSimilarityThreshold;
@@ -185,4 +205,7 @@ internal sealed partial class SearchService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The search text could not be embedded")]
     private partial void LogTextFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The search index could not be read from the catalog")]
+    private partial void LogIndexFailed(Exception exception);
 }

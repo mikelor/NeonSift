@@ -39,7 +39,11 @@ builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();   // `auto` take
 builder.Services.AddSingleton<Embedder>();
 builder.Services.AddHostedService<EmbeddingReconciler>();         // before ingestion starts
 
-builder.Services.AddSingleton<SearchIndex>();
+builder.Services.AddSingleton(services => new SearchIndex(
+    services.GetRequiredService<CatalogDatabase>(),
+    services.GetRequiredService<TimeProvider>(),
+    services.GetRequiredService<ILogger<SearchIndex>>(),
+    services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));     // a long load gives way when the engine stops
 builder.Services.AddSingleton<SearchService>();
 builder.Services.AddHostedService<SearchIndexWarmup>();             // after the reconciler, which decides the model in use
 

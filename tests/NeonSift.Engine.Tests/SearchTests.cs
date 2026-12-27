@@ -341,7 +341,11 @@ public sealed class SearchIndexTests : IDisposable
         clock.Advance(TimeSpan.FromMilliseconds(900));
         Assert.Equal(2, (await index.GetAsync(Token)).Rows.Count);
 
+        // Due now. The search that notices does not wait: it answers with what there is, and
+        // the rows are read behind it for the next one.
         clock.Advance(TimeSpan.FromMilliseconds(100));
+        Assert.Equal(2, (await index.GetAsync(Token)).Rows.Count);
+        await index.Catching;
         Assert.Equal(3, (await index.GetAsync(Token)).Rows.Count);
 
         // And never older than two seconds, however slow the look has become.
@@ -353,7 +357,73 @@ public sealed class SearchIndexTests : IDisposable
         clock.Advance(TimeSpan.FromMilliseconds(1900));
         Assert.Equal(2, (await index.GetAsync(Token)).Rows.Count);
         clock.Advance(TimeSpan.FromMilliseconds(100));
+        Assert.Equal(2, (await index.GetAsync(Token)).Rows.Count);
+        await index.Catching;
         Assert.Single((await index.GetAsync(Token)).Rows);
+    }
+
+    [Fact]
+    public async Task A_first_load_that_fails_keeps_nothing_and_the_next_one_reads_everything_again()
+    {
+        await using var database = Open();
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
+        var first = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
+        await AddAssetAsync(database, s_volumeA, "b.jpg", Hash(2));
+
+        // The second vector, in hash order, is cut short: the load stops with the first already taken in.
+        await ExecuteAsync(database, "UPDATE Embeddings SET Vector = x'0000' WHERE ContentHash = (SELECT max(ContentHash) FROM Embeddings);");
+
+        using var index = new SearchIndex(database, new ManualClock(), NullLogger<SearchIndex>.Instance);
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await index.GetAsync(Token));
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await index.GetAsync(Token));    // not half an index the second time
+
+        await ExecuteAsync(database, "DELETE FROM Embeddings WHERE length(Vector) = 2;");
+        var loaded = await index.GetAsync(Token);
+        Assert.Equal([first], loaded.Rows.Select(row => row.AssetId));
+        Assert.True(TensorPrimitives.Dot<float>(Axis(0), loaded.VectorOf(first)) > 0.999f);
+    }
+
+    [Fact]
+    public async Task One_row_that_cannot_be_read_is_left_out_and_the_others_stay_searchable()
+    {
+        await using var database = Open();
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
+        var good = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1), capturedAt: "2024-06-01T12:00:00");
+        var strangeDate = await AddAssetAsync(database, s_volumeA, "b.jpg", Hash(1), capturedAt: "-9000-01-01T00:00:00");
+
+        // A volume id that is not one, as a damaged or hand-edited catalog might hold.
+        await ExecuteAsync(database,
+            """
+            INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('not-a-guid', 'Label', 0, 'now');
+            INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash)
+            SELECT 'not-a-guid', 'c.jpg', 1, 'then', 'jpeg', 3, 'now', ContentHash FROM Assets WHERE RelativePath = 'a.jpg';
+            """);
+
+        using var index = new SearchIndex(database, new ManualClock(), NullLogger<SearchIndex>.Instance);
+        var snapshot = await index.GetAsync(Token);
+
+        Assert.Equal([good, strangeDate], snapshot.Rows.Select(row => row.AssetId).Order());
+        Assert.Equal(IndexRow.NoDay, snapshot.Rows.Single(row => row.AssetId == strangeDate).CaptureDay);
+    }
+
+    [Fact]
+    public async Task An_engine_that_is_stopping_does_not_start_or_finish_a_load()
+    {
+        await using var database = Open();
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
+        await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
+
+        using var stopping = new CancellationTokenSource();
+        using var index = new SearchIndex(database, new ManualClock(), NullLogger<SearchIndex>.Instance, stopping.Token);
+        Assert.Single((await index.GetAsync(Token)).Rows);
+
+        await stopping.CancelAsync();
+        await AddAssetAsync(database, s_volumeA, "b.jpg", Hash(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await index.GetAsync(Token));
     }
 
     [Fact]
@@ -612,6 +682,39 @@ public sealed class SearchServiceTests
     }
 
     [Fact]
+    public async Task A_tokenizer_or_anything_else_that_throws_is_a_refusal_too_without_its_message()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.BeforeText = _ => throw new ArgumentException("piece id 70000 is out of range");
+
+        var error = await RefusedAsync(harness, new SearchRequest("red"), 503);
+
+        Assert.Equal("search_unavailable", error.Code);
+        Assert.DoesNotContain("70000", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_index_that_cannot_be_read_is_a_refusal_not_a_crash()
+    {
+        await using var harness = await LibraryAsync();
+        var red = harness.Asset("red.jpg")!.AssetId;
+        await harness.Database.WriteAsync(
+            (connection, transaction) =>
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE Embeddings SET Vector = x'0000';";
+                command.ExecuteNonQuery();
+            },
+            Token);
+
+        var error = await RefusedAsync(harness, new SearchRequest(SimilarToAssetId: red), 503);
+
+        Assert.Equal("search_unavailable", error.Code);
+        Assert.Contains("could not be read", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task An_empty_library_answers_at_once_without_loading_the_text_encoder()
     {
         await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
@@ -666,5 +769,17 @@ public sealed class SearchApiTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, badDate.StatusCode);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
+    }
+
+    [Fact]
+    public void The_route_caps_the_request_body_far_below_the_servers_own_limit()
+    {
+        // The test server does not enforce body limits, so this checks that the route asks
+        // for one; Kestrel refusing an over-long body with 413 was checked by hand.
+        var routes = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>(_factory.Services);
+        var search = routes.Endpoints.Single(endpoint => endpoint.DisplayName?.Contains("Search", StringComparison.Ordinal) == true
+            && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>() is not null);
+
+        Assert.Equal(16 * 1024, search.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!.MaxRequestBodySize);
     }
 }

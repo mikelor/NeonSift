@@ -95,13 +95,22 @@ full-resolution RAW development, writing to originals or sidecars.
 | Metric | Target | Notes |
 |---|---|---|
 | Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
-| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7, X2 Elite, CPU backend, native build, 60 different queries over HTTP on the same machine: p50 21 ms, p95 30 ms; the same 60 again, from the cache: p50 0.8 ms. That library held only 360 photos, so add the scan time above for a large one. The first query after start-up took 330 ms while the text encoder loaded |
+| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7: p95 30 ms on a small library; the measurements are listed under this table |
 | Embedding throughput on NPU | Measure first | Spike #26, X2 Elite: 3.8 ms per image for the model alone. Decode and resize (about 25–35 ms per 4K JPEG on one thread) is the bottleneck. X Elite not yet measured |
 | Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
 | Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index. Sprint 7, X2 Elite: the index alone loads 100,000 vectors in 0.7 to 1.0 s, in the background; the whole start is not yet measured on a library that size |
 | Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. Frame rate while scrolling is not yet measured |
+
+Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
+
+* 60 different text queries over HTTP on the same machine, a library of 360 **synthetic**
+  photos: p50 21 ms, p95 30 ms. The same 60 again, from the cache: p50 0.8 ms.
+* The first query after start-up took about 330 ms while the text encoder loaded.
+* A large library adds the scan (2.9 ms at 100,000 photos) and nothing else: once reading
+  the rows takes longer than 20 ms, a search does not wait for the index to catch up with
+  the catalog (8.3). End to end on a real library of that size is not yet measured.
 
 Embedding on the CPU, measured in sprint 6 on the X2 Elite (12 cores, 6 inference threads),
 SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
@@ -200,7 +209,7 @@ API sketch (versioned under `/api/v1`):
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, or no text half) |
+| `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, no text half, or the index cannot be read). The body is limited to 16 KB |
 | `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
@@ -566,9 +575,15 @@ As built in sprint 7 (`Search/`):
   that only the ones not yet seen. The rows are read again whenever the catalog has been
   written to since the last look (`CatalogDatabase.WriteVersion`). That is one query, so a
   moved, deleted or newly embedded photo and a removed folder need no hook of their own.
-  While a scan keeps writing and reading the rows has become slow enough to notice (over
-  20 ms), a search may use rows up to ten times that cost old, never more than two seconds.
-  The cost of the first load, which reads every vector, is not counted.
+  On a small library that read is quick and a search waits for it, so it sees every change.
+  Once it takes longer than 20 ms (185 ms at 100,000 photos) a search no longer waits: it
+  answers from the rows it has and the read happens behind it, no more often than every ten
+  times its own cost and at least every two seconds while searches keep coming. A photo
+  made searchable a moment ago can then be missing from one answer; a deleted one never
+  appears, because hits are read from the catalog. The first load reads into a fresh block
+  that is kept only when complete, and both it and the row read stop when the engine does.
+  A row whose hash, volume or stored vector cannot be read is left out and counted in the
+  log, and the rest stay searchable.
   Vectors of content no photo has any more stay in memory until the next start; nothing
   points at them.
 * **`SearchService`** turns a request into a query vector (the text encoder, or the stored

@@ -281,6 +281,31 @@ public sealed class SearchResultsTests : UiTestContext
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_late_refusal_or_failure_of_an_overtaken_search_does_not_replace_the_newer_results(bool refused)
+    {
+        var slow = new TaskCompletionSource<SearchResponse>();
+        Library.OnSearch = (request, _) => request.Text == "do"
+            ? slow.Task
+            : Task.FromResult(new SearchResponse([new SearchHit(Library.Assets[0], 0.9f)], 5, 2, "m"));
+
+        var results = RenderResults(new SearchQuery("do"));
+        results.Render(parameters => parameters.Add(p => p.Query, new SearchQuery("dog")));
+        results.WaitForAssertion(() => Assert.Single(results.FindAll(".ns-cell")));
+
+        // The engine had already answered the first search when the cancellation reached it.
+        slow.SetException(refused
+            ? new NeonSiftApiException(new ApiError("search_unavailable", "The model is not installed."))
+            : new HttpRequestException("connection reset"));
+        results.Render();
+
+        Assert.Single(results.FindAll(".ns-cell"));
+        Assert.DoesNotContain("not installed", results.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("connection reset", results.Markup, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("search_unavailable", "The model siglip2 is not installed: text_encoder.onnx is missing.", "Search is not ready", true)]
     [InlineData("not_searchable", "This photo is not ready to search yet.", "This photo cannot be compared yet", false)]
     [InlineData("asset_not_found", "There is no such photo.", "That photo is no longer in the catalog", false)]

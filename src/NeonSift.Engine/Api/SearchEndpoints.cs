@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Http.Metadata;
 using NeonSift.Contracts;
 using NeonSift.Engine.Search;
 
@@ -8,9 +9,17 @@ internal static class SearchEndpoints
 {
     public static IEndpointRouteBuilder MapSearchEndpoints(this IEndpointRouteBuilder routes)
     {
-        routes.MapPost("/search", SearchAsync).WithName("Search");
+        routes.MapPost("/search", SearchAsync).WithName("Search").WithMetadata(new BodyLimit(MaxRequestBytes));
         return routes;
     }
+
+    /// <summary>
+    /// The longest search allowed is 500 characters. Kestrel's own limit is 30 MB, all of which
+    /// would be read and parsed before the length check could refuse it.
+    /// </summary>
+    internal const long MaxRequestBytes = 16 * 1024;
+
+    private sealed record BodyLimit(long? MaxRequestBodySize) : IRequestSizeLimitMetadata;
 
     /// <summary>
     /// Text or look-alike search. A POST because the query is a document of its own, not

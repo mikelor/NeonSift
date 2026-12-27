@@ -134,10 +134,22 @@
         }
         catch (NeonSiftApiException ex)
         {
+            // An answer can arrive just before the cancellation does. If a newer search has
+            // taken over, its message is not this one's to write, nor is "searching" to end.
+            if (running.IsCancellationRequested)
+            {
+                return;
+            }
+
             (_response, _refusal) = (null, ex.Error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            if (running.IsCancellationRequested)
+            {
+                return;
+            }
+
             (_response, _error) = (null, ex.Message);
         }
 

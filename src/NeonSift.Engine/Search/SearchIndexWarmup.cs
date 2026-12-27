@@ -15,9 +15,11 @@ internal sealed partial class SearchIndexWarmup(SearchIndex index, ILogger<Searc
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Not fatal: the first search tries again and reports what is wrong to its caller.
+            // Never fatal, whatever it was: an exception out of here would stop the whole
+            // engine, and browsing does not need search. A failed load keeps nothing, so the
+            // first search does it again from the start and reports what is wrong to its caller.
             LogNotLoaded(ex);
         }
     }

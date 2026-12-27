@@ -146,7 +146,16 @@
             return;     // another key was pressed, or Enter sent it already
         }
 
-        await InvokeAsync(SendTypedAsync);
+        // Nothing awaits this method (the key press that started it returned long ago), so a
+        // failure in whoever listens for the query is handed to Blazor here, or nobody sees it.
+        try
+        {
+            await InvokeAsync(SendTypedAsync);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
     }
 
     private async Task OnKeyAsync(KeyboardEventArgs e)
