@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using NeonSift.Contracts;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Inference;
 using NeonSift.Engine.Volumes;
 
 namespace NeonSift.Engine.Ingestion;
@@ -18,6 +19,7 @@ internal sealed partial class IngestionService(
     Scanner scanner,
     IEnumerable<IPipelineStage> stages,
     IngestionStatusHub hub,
+    Embedder embedder,
     TimeProvider time,
     IConfiguration configuration,
     ILogger<IngestionService> logger) : BackgroundService
@@ -109,7 +111,7 @@ internal sealed partial class IngestionService(
 
             var result = new IngestionRunResult(
                 counters.Discovered, counters.Unchanged, counters.Added, counters.Changed, counters.Restored, counters.Missing,
-                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Failed, offlineRoots, cancelled,
+                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Embedded, counters.Failed, offlineRoots, cancelled,
                 Stopwatch.GetElapsedTime(started));
 
             LastRun = result;
@@ -184,9 +186,9 @@ internal sealed partial class IngestionService(
         // The first queue has no bound, so the walk never waits for hashing: it finishes at the
         // speed of directory listings and the status can say how much work there is. An asset
         // id is eight bytes, and everything queued is also in the catalog. Later queues are
-        // bounded, so a slow stage holds back the ones before it.
+        // bounded, so a slow stage holds back the ones before it, unless the stage says otherwise.
         var queues = _stages
-            .Select((_, i) => i == 0 ? Channel.CreateUnbounded<long>() : Channel.CreateBounded<long>(QueueCapacity))
+            .Select((stage, i) => i == 0 || !stage.HoldsBackEarlierStages ? Channel.CreateUnbounded<long>() : Channel.CreateBounded<long>(QueueCapacity))
             .ToArray();
         var tasks = new List<Task>();
 
@@ -321,10 +323,10 @@ internal sealed partial class IngestionService(
                 {
                     var seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
                     hub.Publish(new Processing(
-                        counters.Hashed, counters.Thumbnailed, 0,
+                        counters.Hashed, counters.Thumbnailed, counters.Embedded,
                         Math.Max(0, counters.Queued - counters.Processed),
                         seconds > 0 ? Math.Round(counters.Finished / seconds, 1) : 0,
-                        "none"));
+                        embedder.BackendId));
                 }
             }
         }

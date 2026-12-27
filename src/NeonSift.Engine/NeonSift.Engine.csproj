@@ -9,12 +9,18 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" />
     <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
     <PackageReference Include="System.IO.Hashing" />
+    <PackageReference Include="System.Numerics.Tensors" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Data\Migrations\*.sql" />
+    <EmbeddedResource Include="Inference\Manifests\*.json" />
+    <!-- Embedded above; the web SDK would also copy it to the output as loose content. -->
+    <Content Remove="Inference\Manifests\*.json" />
     <InternalsVisibleTo Include="NeonSift.Engine.Tests" />
     <InternalsVisibleTo Include="NeonSift.Benchmarks" />
   </ItemGroup>
@@ -23,5 +29,12 @@
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
     <ProjectReference Include="..\NeonSift.ServiceDefaults\NeonSift.ServiceDefaults.csproj" />
   </ItemGroup>
+
+  <!-- The ONNX Runtime package carries C++ import libraries (40 MB) beside its DLLs. Nothing loads them at run time. -->
+  <Target Name="DropImportLibrariesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

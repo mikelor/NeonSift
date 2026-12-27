@@ -1,0 +1,158 @@
+using System.Numerics.Tensors;
+using System.Text;
+using NeonSift.Engine.Inference;
+
+namespace NeonSift.Engine.Tests.Support;
+
+/// <summary>
+/// A backend that needs no model file: the "embedding" is a few averages of the pixels it is
+/// given, so the same picture always gives the same vector and different pictures different
+/// ones. It counts its calls and can be told to fail.
+/// </summary>
+internal sealed class FakeBackend : IEmbeddingBackend
+{
+    public const int DefaultDimensions = 8;
+
+    private int _images;
+    private int _loads;
+
+    public string Id => "fake";
+
+    public int Dimensions { get; set; } = DefaultDimensions;
+
+    /// <summary>Images embedded so far.</summary>
+    public int Images => Volatile.Read(ref _images);
+
+    /// <summary>Times the model was loaded.</summary>
+    public int Loads => Volatile.Read(ref _loads);
+
+    public BackendAvailability Availability { get; set; } = BackendAvailability.Available;
+
+    /// <summary>Called with the 1-based image number before each inference; may throw.</summary>
+    public Action<int>? BeforeImage { get; set; }
+
+    public void Reset() => Volatile.Write(ref _images, 0);
+
+    public BackendAvailability Probe() => Availability;
+
+    public ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _loads);
+        return ValueTask.FromResult<IEmbeddingSession>(new Session(this, model));
+    }
+
+    private sealed class Session(FakeBackend owner, ModelManifest model) : IEmbeddingSession
+    {
+        public int Dimensions => owner.Dimensions;
+
+        public int MaxImageBatch => 1;
+
+        public ValueTask EmbedImagesAsync(ReadOnlyMemory<float> pixels, int count, Memory<float> destination, CancellationToken cancellationToken)
+        {
+            Assert.Equal(1, count);
+            Assert.Equal(3 * model.Image.Size * model.Image.Size, pixels.Length);
+            var call = Interlocked.Increment(ref owner._images);
+            owner.BeforeImage?.Invoke(call);
+
+            // Averages over equal slices of the tensor: the planes first, then finer cuts.
+            var source = pixels.Span;
+            var vector = destination.Span;
+            var slice = source.Length / vector.Length;
+            for (var i = 0; i < vector.Length; i++)
+            {
+                vector[i] = TensorPrimitives.Sum(source.Slice(i * slice, slice)) / slice + 0.01f;
+            }
+
+            TensorPrimitives.Divide(vector, TensorPrimitives.Norm(vector), vector);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask EmbedTextAsync(ReadOnlyMemory<int> tokenIds, Memory<float> destination, CancellationToken cancellationToken)
+        {
+            destination.Span.Clear();
+            destination.Span[0] = 1;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Writes a models folder the engine accepts: a manifest and files of the sizes it names.</summary>
+internal static class FakeModel
+{
+    public const string Id = "fake-model";
+    public const int ImageSize = 16;
+
+    public static void Write(string directory, string version = "1", int dimensions = FakeBackend.DefaultDimensions)
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, ModelStore.ManifestFileName), Manifest(version, dimensions), Encoding.UTF8);
+        File.WriteAllBytes(Path.Combine(directory, "image.bin"), new byte[3]);
+        File.WriteAllBytes(Path.Combine(directory, "text.bin"), new byte[5]);
+        File.WriteAllBytes(Path.Combine(directory, "tokenizer.bin"), new byte[7]);
+    }
+
+    public static string Manifest(string version = "1", int dimensions = FakeBackend.DefaultDimensions) =>
+        $$"""
+        {
+          // comments and trailing commas are allowed
+          "id": "{{Id}}",
+          "version": "{{version}}",
+          "licence": "none",
+          "source": "tests",
+          "dimensions": {{dimensions}},
+          "defaultSimilarityThreshold": 0.1,
+          "somethingNewer": { "ignored": true },
+          "image": { "size": {{ImageSize}}, "input": "image", "output": "image_embeds" },
+          "text": {
+            "length": 8, "input": "input_ids", "output": "text_embeds", "lowerCase": true, "endToken": 1, "padToken": 0,
+            "tokenizer": { "path": "tokenizer.bin", "bytes": 7 }
+          },
+          "backends": {
+            "default": {
+              "imageEncoder": [ { "path": "image.bin", "bytes": 3 } ],
+              "textEncoder": [ { "path": "text.bin", "bytes": 5 } ],
+            }
+          }
+        }
+        """;
+}
+
+/// <summary>Finds the real model, which is too large for Git and absent on CI.</summary>
+internal static class RealModel
+{
+    /// <summary>The models folder: <c>NEONSIFT_MODELS</c>, or <c>models</c> beside the solution; null when the model is not there.</summary>
+    public static string? Directory { get; } = Find();
+
+    /// <summary>Skips the calling test, saying why, when the model is not installed.</summary>
+    public static string Require()
+    {
+        Assert.SkipWhen(Directory is null,
+            "The SigLIP2 model is not installed (set NEONSIFT_MODELS or put it in the repository's models folder), so this test cannot run here.");
+        return Directory!;
+    }
+
+    private static string? Find()
+    {
+        static bool Holds(string path) =>
+            File.Exists(Path.Combine(path, "siglip2-tokenizer", "tokenizer.model")) &&
+            File.Exists(Path.Combine(path, "siglip2-float", "siglip2-onnx-float", "image_encoder_onnx", "image_encoder.onnx"));
+
+        if (Environment.GetEnvironmentVariable("NEONSIFT_MODELS") is { Length: > 0 } configured)
+        {
+            return Holds(configured) ? configured : null;
+        }
+
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "NeonSift.slnx")))
+            {
+                var models = Path.Combine(folder.FullName, "models");
+                return Holds(models) ? models : null;
+            }
+        }
+
+        return null;
+    }
+}

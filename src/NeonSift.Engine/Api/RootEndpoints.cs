@@ -99,7 +99,17 @@ internal static class RootEndpoints
         long rootId, CatalogDatabase database, CancellationToken cancellationToken)
     {
         var removed = await database.WriteAsync(
-            (connection, transaction) => VolumeStore.RemoveRoot(connection, transaction, rootId),
+            (connection, transaction) =>
+            {
+                var found = VolumeStore.RemoveRoot(connection, transaction, rootId);
+                if (found)
+                {
+                    // The folder's photos are gone from the catalog; so are the vectors only they had.
+                    EmbeddingStore.PruneOrphans(connection, transaction);
+                }
+
+                return found;
+            },
             cancellationToken);
         return removed ? TypedResults.NoContent() : TypedResults.NotFound();
     }

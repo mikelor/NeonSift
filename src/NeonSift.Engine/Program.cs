@@ -1,6 +1,8 @@
 using NeonSift.Contracts;
 using NeonSift.Engine.Api;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Inference;
+using NeonSift.Engine.Inference.Backends;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Media.Wic;
@@ -31,10 +33,16 @@ builder.Services.AddSingleton<IImageCodec, WicImageCodec>();
 builder.Services.AddSingleton<ThumbnailCache>();
 builder.Services.AddHostedService<ThumbnailCacheSweep>();
 
+builder.Services.AddSingleton<ModelStore>();
+builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();   // `auto` takes the first that can run here
+builder.Services.AddSingleton<Embedder>();
+builder.Services.AddHostedService<EmbeddingReconciler>();         // before ingestion starts
+
 builder.Services.AddSingleton<Scanner>();
 builder.Services.AddSingleton<IFileHasher, XxHash128FileHasher>();
 builder.Services.AddSingleton<IPipelineStage, HashStage>();   // stages run in registration order
 builder.Services.AddSingleton<IPipelineStage, ThumbnailStage>();
+builder.Services.AddSingleton<IPipelineStage, EmbedStage>();
 builder.Services.AddSingleton<IngestionStatusHub>();
 builder.Services.AddSingleton<IngestionService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IngestionService>());

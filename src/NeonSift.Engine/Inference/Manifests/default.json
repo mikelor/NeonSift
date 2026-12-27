@@ -1,0 +1,34 @@
+{
+  "id": "siglip2-base-patch16-224",
+  "version": "qaihub-float-1",
+  "licence": "Apache-2.0",
+  "source": "google/siglip2-base-patch16-224, float ONNX export from Qualcomm AI Hub (qai-hub-models fetch siglip2 -r onnx -p float)",
+  "dimensions": 768,
+  "defaultSimilarityThreshold": 0.05,
+  "image": {
+    "size": 224,
+    "input": "image",
+    "output": "image_embeds"
+  },
+  "text": {
+    "length": 64,
+    "input": "input_ids",
+    "output": "text_embeds",
+    "lowerCase": true,
+    "endToken": 1,
+    "padToken": 0,
+    "tokenizer": { "path": "siglip2-tokenizer/tokenizer.model", "bytes": 4241003 }
+  },
+  "backends": {
+    "default": {
+      "imageEncoder": [
+        { "path": "siglip2-float/siglip2-onnx-float/image_encoder_onnx/image_encoder.onnx", "bytes": 883424 },
+        { "path": "siglip2-float/siglip2-onnx-float/image_encoder_onnx/image_encoder.data", "bytes": 369174528 }
+      ],
+      "textEncoder": [
+        { "path": "siglip2-float/siglip2-onnx-float/text_encoder_onnx/text_encoder.onnx", "bytes": 817412 },
+        { "path": "siglip2-float/siglip2-onnx-float/text_encoder_onnx/text_encoder.data", "bytes": 1129214976 }
+      ]
+    }
+  }
+}

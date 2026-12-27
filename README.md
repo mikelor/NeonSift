@@ -10,7 +10,8 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 > **Status:** early development. You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
-> followed, and photos on unplugged drives stay browsable. Search is not built yet.
+> followed, and photos on unplugged drives stay browsable. With the model installed, every
+> photo is also embedded on the CPU, ready for search; the search box itself is not built yet.
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ![The photo grid](docs/images/photos-grid.jpg)
@@ -42,6 +43,25 @@ the arrow keys move between photos.
 Folders are added from the computer NeonSift runs on, because a folder is named by its path
 there. HEIC, AVIF and camera RAW files need the matching Windows codec extensions; **Engine**
 lists the formats this machine can decode.
+
+### The search model
+
+Photos become searchable once the embedding model is in place. It is not in this repository
+(1.4 GB) and nothing downloads it yet. It is SigLIP2 base patch16-224 (Apache-2.0): the float
+ONNX export from Qualcomm AI Hub (`qai-hub-models fetch siglip2 -r onnx -p float`) and
+`tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face. Put the files in a
+`models` folder at the root of the repository, which Git ignores:
+
+```text
+models/siglip2-float/siglip2-onnx-float/image_encoder_onnx/image_encoder.onnx  (+ image_encoder.data)
+models/siglip2-float/siglip2-onnx-float/text_encoder_onnx/text_encoder.onnx    (+ text_encoder.data)
+models/siglip2-tokenizer/tokenizer.model
+```
+
+Without them everything else works; **Engine** says the model is not installed and which file
+is missing. With them, the strip along the bottom counts photos as they are made searchable.
+Outside Aspire the engine looks in `models` inside its data folder, or wherever
+`Engine:ModelsDirectory` points.
 
 NeonSift only reads from watched folders. Its own data (a SQLite catalog and a thumbnail cache) lives in
 `%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
