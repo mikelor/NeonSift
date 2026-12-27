@@ -40,5 +40,25 @@ else
             _error = $"{ex.GetType().Name}: {ex.Message}";
             Console.WriteLine($"SPIKE-RESULT FAILED {_error}");
         }
+
+        // Telemetry diagnostics: where is the app told to send OTLP, and can it get there?
+        string? otlp = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        string? protocol = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL");
+        Console.WriteLine($"SPIKE-OTLP endpoint={otlp ?? "(unset)"} protocol={protocol ?? "(unset)"}");
+        if (otlp is not null)
+        {
+            try
+            {
+                using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var response = await probe.GetAsync(otlp);
+                Console.WriteLine($"SPIKE-OTLP probe reached the endpoint: HTTP {(int)response.StatusCode}");
+            }
+            catch (Exception ex)
+            {
+                var inner = ex;
+                while (inner.InnerException is not null) inner = inner.InnerException;
+                Console.WriteLine($"SPIKE-OTLP probe FAILED {ex.GetType().Name}: {ex.Message} | {inner.GetType().Name}: {inner.Message}");
+            }
+        }
     }
 }

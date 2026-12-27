@@ -192,7 +192,10 @@ function Connect-WirelessDevice {
     $existing = Get-WirelessSerials
     if ($existing.Count -gt 0 -and -not $DeviceAddress) {
         Write-Ok "Already connected wirelessly: $($existing -join ', ')."
-        $addressed = @($existing | Where-Object { $_ -match $AddressPattern })
+        # Remember an address only if it is not on port 5555. That port is the older
+        # 'adb tcpip' mode, which TVs and set-top boxes use; remembering one would make a
+        # later bare `wifi` reconnect to the wrong device. Pass -DeviceAddress to use one.
+        $addressed = @($existing | Where-Object { $_ -match $AddressPattern -and $_ -notmatch ':5555$' })
         if ($addressed.Count -gt 0) { Save-RememberedAddress $addressed[0] }
         return $existing[0]
     }

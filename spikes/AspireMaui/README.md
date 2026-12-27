@@ -91,13 +91,28 @@ What happened on the phone:
 - The integration launches with `adb -d`, yet it deployed to the phone over wireless
   debugging with no cable attached.
 - **Only one Android device should be attached.** A TV on the same network that advertises
-  the older `adb tcpip` mode got connected during testing; `dev-phone.ps1` now reports such
-  devices and does not connect to them on its own.
-- **Telemetry did not arrive.** The app is told to send OTLP to `https://localhost:21069`.
-  Forwarding that port (`dev-phone.ps1 wifi -Port 21069`) was not enough: the dashboard showed
-  the engine's spans but nothing from the phone. The likely cause is that the phone does not
-  trust the development certificate; this was not confirmed. Not pursued further, because
-  the engine's own traces cover what the phone asked for.
+  the older `adb tcpip` mode got connected during testing, twice. `dev-phone.ps1` now reports
+  such devices, does not connect to them on its own, and does not remember their address.
+- **Telemetry did not arrive, and a time-boxed look did not fix it.** What is known:
+  - The app is told to send OTLP to `https://localhost:21069` with the gRPC protocol.
+    Forwarding that port (`dev-phone.ps1 wifi -Port 21069`) is not enough: the dashboard shows
+    the engine's spans but nothing from the phone, and nothing is logged on the phone.
+  - A plain `HttpClient` request from the app to that address fails with
+    `SSLProtocolException: Failure in SSL library, usually a protocol error`. So the failure
+    is at the TLS layer. Whether the exporter fails for the same reason (certificate trust,
+    or protocol negotiation) is not established; the home page prints this probe as
+    `SPIKE-OTLP` in logcat.
+  - Switching the dashboard to a plain-HTTP OTLP endpoint
+    (`ASPIRE_DASHBOARD_OTLP_HTTP_ENDPOINT_URL` plus `ASPIRE_ALLOW_UNSECURED_TRANSPORT`), which
+    makes the exporter use `http/protobuf`, **crashed the app on every launch**: a
+    `TargetInvocationException` from `OtlpExporterOptionsExtensions.TryEnableIHttpClientFactoryIntegration`
+    while the meter provider was being built in the service-defaults initializer. The inner
+    exception was not captured. A circular dependency with the template's default HTTP
+    handlers (resilience, service discovery) is suspected, not confirmed. The setting was
+    reverted.
+  - Not tried: giving the exporter its own `HttpClient`
+    (`OtlpExporterOptions.HttpClientFactory`), or installing the development certificate on
+    the phone.
 - `Console.WriteLine` from the app goes to `adb logcat` (tag `DOTNET`), not to the Aspire
   resource log.
 
@@ -111,8 +126,9 @@ it is not used here.
 - **Windows (sprint 9): use the integration.** It gives the MAUI app the same service
   discovery and dashboard as the web host for a few lines of code.
 - **Android (sprint 11): use the integration with `adb reverse`** through
-  `scripts/dev-phone.ps1`. Accept that phone telemetry is missing from the dashboard, or
-  spend a short time on the certificate question then. Do not use Dev Tunnels.
+  `scripts/dev-phone.ps1`. Phone telemetry is missing from the dashboard; the engine's own
+  traces still show every request the phone makes. Pick it up in sprint 11 starting from
+  the two untried fixes above. Do not use Dev Tunnels.
 
 ## Run
 
