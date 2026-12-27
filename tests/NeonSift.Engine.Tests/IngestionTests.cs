@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using NeonSift.Contracts;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Ingestion;
@@ -192,6 +195,76 @@ public sealed class IngestionTests
         var result = await harness.RunAsync(Token);
 
         Assert.Equal(1, result.Discovered);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task A_folder_that_cannot_be_listed_is_not_taken_for_deleted()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows access control lists.");
+
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        harness.Photos.WriteFile(@"private\a.jpg", seed: 1);
+        harness.Photos.WriteFile(@"private\deeper\b.jpg", seed: 2);
+        harness.Photos.WriteFile(@"private-not\c.jpg", seed: 3);
+        harness.Photos.WriteFile("open.jpg", seed: 4);
+        await harness.RunAsync(Token);
+
+        // The sibling really is deleted; the locked folder only cannot be looked into.
+        Directory.Delete(harness.Photos.Combine("private-not"), recursive: true);
+        var locked = new DirectoryInfo(harness.Photos.Combine("private"));
+        var deny = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var acl = locked.GetAccessControl();
+        acl.AddAccessRule(deny);
+        locked.SetAccessControl(acl);
+
+        IngestionRunResult result;
+        try
+        {
+            result = await harness.RunAsync(Token);
+        }
+        finally
+        {
+            acl.RemoveAccessRule(deny);
+            locked.SetAccessControl(acl);
+        }
+
+        Assert.Equal((1, 1, 0), (result.Discovered, result.Missing, result.Failed));
+        Assert.False(harness.Asset(@"private\a.jpg")!.IsMissing);
+        Assert.False(harness.Asset(@"private\deeper\b.jpg")!.IsMissing);
+        Assert.True(harness.Asset(@"private-not\c.jpg")!.IsMissing);
+        Assert.False(harness.Asset("open.jpg")!.IsMissing);
+
+        // Readable again: nothing to redo.
+        harness.Hasher.Reset();
+        var after = await harness.RunAsync(Token);
+        Assert.Equal((3, 3, 0), (after.Discovered, after.Unchanged, harness.Hasher.Calls));
+    }
+
+    [Fact]
+    public async Task A_missing_file_that_returns_as_a_cloud_placeholder_is_no_longer_missing()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var path = harness.Photos.WriteFile("synced.jpg", seed: 1);
+        await harness.RunAsync(Token);
+        var before = harness.Asset("synced.jpg")!;
+
+        File.Move(path, path + ".parked");
+        await harness.RunAsync(Token);
+        Assert.True(harness.Asset("synced.jpg")!.IsMissing);
+
+        // Back, but as a placeholder whose content is in the cloud. Reading it would download it.
+        File.Move(path + ".parked", path);
+        File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.Offline);
+        harness.Hasher.Reset();
+        var result = await harness.RunAsync(Token);
+
+        var after = harness.Asset("synced.jpg")!;
+        Assert.Equal((1, 1, 0), (result.CloudOnly, result.Restored, harness.Hasher.Calls));
+        Assert.False(after.IsMissing);
+        Assert.Equal(before.ContentHash, after.ContentHash);
+        Assert.Equal(PipelineState.Hashed, after.PipelineState);
     }
 
     [Fact]

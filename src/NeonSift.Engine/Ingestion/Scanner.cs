@@ -34,52 +34,87 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
         var upserts = new List<FoundFile>(BatchSize);
         var restored = new List<long>();
 
+        // Folders that exist but could not be listed. What the catalog holds under them was
+        // not looked at, so it must not be taken for deleted.
+        var unlisted = new List<string>();
+
+        // Walked folder by folder, not with RecurseSubdirectories, so that a folder that
+        // cannot be listed is known by name.
+        var pending = new Stack<string>();
+        pending.Push(directory);
+
         try
         {
-            foreach (var entry in Enumerate(directory))
+            while (pending.TryPop(out var current))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var relativePath = entry.FullPath[mountPath.Length..];
-                counters.AddDiscovered();
-
-                if (known.Remove(relativePath, out var existing))
+                try
                 {
-                    if (entry.IsCloudOnly)
+                    foreach (var entry in Enumerate(current))
                     {
-                        // Still there; leave the catalog entry as it is.
-                        counters.AddCloudOnly();
-                        continue;
-                    }
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                    if (existing.FileSizeBytes == entry.Length && existing.FileModifiedUtc == entry.ModifiedUtc)
-                    {
-                        counters.AddUnchanged();
-                        if (existing.IsMissing)
+                        if (entry.IsDirectory)
                         {
-                            counters.AddRestored();
-                            restored.Add(existing.AssetId);
+                            pending.Push(entry.FullPath);
+                            continue;
                         }
 
-                        continue;
+                        var relativePath = entry.FullPath[mountPath.Length..];
+                        counters.AddDiscovered();
+
+                        if (known.Remove(relativePath, out var existing))
+                        {
+                            var unchanged = existing.FileSizeBytes == entry.Length && existing.FileModifiedUtc == entry.ModifiedUtc;
+                            if (entry.IsCloudOnly || unchanged)
+                            {
+                                // A cloud placeholder is left as it is whatever its size says:
+                                // reading it would download it. Either way the file is here.
+                                if (entry.IsCloudOnly)
+                                {
+                                    counters.AddCloudOnly();
+                                }
+                                else
+                                {
+                                    counters.AddUnchanged();
+                                }
+
+                                if (existing.IsMissing)
+                                {
+                                    counters.AddRestored();
+                                    restored.Add(existing.AssetId);
+                                }
+
+                                continue;
+                            }
+
+                            counters.AddChanged();
+                        }
+                        else if (entry.IsCloudOnly)
+                        {
+                            counters.AddCloudOnly();
+                            continue;
+                        }
+                        else
+                        {
+                            counters.AddAdded();
+                        }
+
+                        upserts.Add(new FoundFile(relativePath, entry.Length, entry.ModifiedUtc, entry.MediaType!));
+                        if (upserts.Count == BatchSize)
+                        {
+                            await FlushAsync(volumeId, upserts, emit, cancellationToken).ConfigureAwait(false);
+                        }
                     }
-
-                    counters.AddChanged();
                 }
-                else if (entry.IsCloudOnly)
+                catch (UnauthorizedAccessException)
                 {
-                    counters.AddCloudOnly();
-                    continue;
+                    // One folder we may not list is skipped, not fatal.
+                    unlisted.Add(current[mountPath.Length..]);
+                    LogFolderNotListed(current[mountPath.Length..]);
                 }
-                else
+                catch (DirectoryNotFoundException) when (!ReferenceEquals(current, directory))
                 {
-                    counters.AddAdded();
-                }
-
-                upserts.Add(new FoundFile(relativePath, entry.Length, entry.ModifiedUtc, entry.MediaType));
-                if (upserts.Count == BatchSize)
-                {
-                    await FlushAsync(volumeId, upserts, emit, cancellationToken).ConfigureAwait(false);
+                    // A subfolder removed while the walk was under way: its files are gone.
                 }
             }
         }
@@ -88,7 +123,7 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
             // The volume is mounted but the watched folder is gone: everything under it is missing.
             LogRootFolderGone(relativeRoot);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (IOException ex)
         {
             // The walk itself failed, most likely because the drive went away. What was found
             // so far is kept; nothing is marked missing on the strength of half a listing.
@@ -99,7 +134,10 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
 
         await FlushAsync(volumeId, upserts, emit, cancellationToken).ConfigureAwait(false);
 
-        var missing = known.Where(pair => !pair.Value.IsMissing).Select(pair => (pair.Value.AssetId, pair.Key)).ToList();
+        var missing = known
+            .Where(pair => !pair.Value.IsMissing && !IsUnder(pair.Key, unlisted))
+            .Select(pair => (pair.Value.AssetId, pair.Key))
+            .ToList();
         if (restored.Count > 0 || missing.Count > 0)
         {
             var marked = await database.WriteAsync(
@@ -115,30 +153,48 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
         return true;
     }
 
+    private static bool IsUnder(string relativePath, List<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            if (folder.Length == 0 ||
+                (relativePath.Length > folder.Length &&
+                 relativePath[folder.Length] == Path.DirectorySeparatorChar &&
+                 relativePath.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The supported files and the subfolders to enter, directly inside one folder.</summary>
     private static FileSystemEnumerable<Entry> Enumerate(string directory) =>
         new(
             directory,
-            (ref FileSystemEntry entry) => new Entry(
-                entry.ToFullPath(),
-                entry.Length,
-                entry.LastWriteTimeUtc.ToDbText(),
-                MediaTypes.FromFileName(entry.FileName)!,
-                (entry.Attributes & CloudOnly) != 0),
+            (ref FileSystemEntry entry) => entry.IsDirectory
+                ? new Entry(entry.ToFullPath(), 0, string.Empty, null, false, IsDirectory: true)
+                : new Entry(
+                    entry.ToFullPath(),
+                    entry.Length,
+                    entry.LastWriteTimeUtc.ToDbText(),
+                    MediaTypes.FromFileName(entry.FileName),
+                    (entry.Attributes & CloudOnly) != 0,
+                    IsDirectory: false),
             new EnumerationOptions
             {
-                RecurseSubdirectories = true,
-                IgnoreInaccessible = true,       // a folder we may not list is skipped, not fatal
+                RecurseSubdirectories = false,
+                IgnoreInaccessible = false,      // the caller needs to know which folder it was
                 AttributesToSkip = FileAttributes.None,
                 ReturnSpecialDirectories = false,
             })
         {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
-                !entry.IsDirectory && MediaTypes.FromFileName(entry.FileName) is not null,
-
             // Junctions and symbolic links can loop or leave the watched folder; system folders
             // are the recycle bin and "System Volume Information".
-            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
-                (entry.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System)) == 0,
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => entry.IsDirectory
+                ? (entry.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System)) == 0
+                : MediaTypes.FromFileName(entry.FileName) is not null,
         };
 
     private async Task FlushAsync(
@@ -166,8 +222,12 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
     [LoggerMessage(Level = LogLevel.Warning, Message = "Watched folder '{RelativeRoot}' no longer exists on its volume")]
     private partial void LogRootFolderGone(string relativeRoot);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Folder '{RelativeFolder}' cannot be listed; its catalog entries are left as they are")]
+    private partial void LogFolderNotListed(string relativeFolder);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Walking watched folder '{RelativeRoot}' stopped early")]
     private partial void LogWalkFailed(Exception exception, string relativeRoot);
 
-    private readonly record struct Entry(string FullPath, long Length, string ModifiedUtc, string MediaType, bool IsCloudOnly);
+    private readonly record struct Entry(
+        string FullPath, long Length, string ModifiedUtc, string? MediaType, bool IsCloudOnly, bool IsDirectory);
 }
