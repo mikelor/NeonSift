@@ -461,14 +461,6 @@ simplicity, gives exact results, and filters trivially.
 The benchmark project compares FP32, FP16 and INT8 scans on real hardware before any of this
 is locked in.
 
-**Browse paging (sprint 5).** The grid needs "rows 4,000 to 4,020" when the scroll bar is
-dragged, so paging is by position (`skip`/`take`, at most 500), not by cursor. The order is
-capture time, falling back to when the file was first seen, then the asset id, and
-`IX_Assets_Browse` indexes exactly that expression, so a page costs a walk along the index
-and never a sort (see 5.2). The price of paging by position is that a page can shift while a
-scan is adding photos; the grid reloads what is on screen when the engine reports new
-content, at most every two seconds, and keeps its scroll position.
-
 #### 8.4 Media pipeline
 
 * **Decode.** Windows Imaging Component, through `IImageCodec` (`Media/Wic/WicImageCodec`).
@@ -672,6 +664,14 @@ unions with no discriminator, and cannot tell apart cases that are all JSON obje
 built-in structural classifier refuses this set outright because `Faulted` recognises every
 property of `Paused`. A closed record with explicit discriminators round-trips under Native
 AOT as `{"kind":"paused","reason":"thermal"}` and still gives the UI an exhaustive `switch`.
+
+**Browse paging (sprint 5).** The grid needs "rows 4,000 to 4,020" when the scroll bar is
+dragged, so paging is by position (`skip`/`take`, at most 500), not by cursor. The order is
+capture time, falling back to when the file was first seen, then the asset id, and
+`IX_Assets_Browse` indexes exactly that expression, so a page costs a walk along the index
+and never a sort (see 5.2). The price of paging by position is that a page can shift while a
+scan is adding photos; the grid reloads what is on screen when the engine reports new
+content, at most every two seconds, and keeps its scroll position.
 
 ### 9. Clients
 
