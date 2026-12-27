@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      # The Windows app (src/NeonSift.Maui) is part of the solution and needs the MAUI workload.
+      - run: dotnet workload install maui-windows
       - run: dotnet build -c Release
       - run: dotnet test -c Release --no-build
 
@@ -59,4 +61,14 @@ jobs:
             if (-not $info.isNativeAot) { throw 'Engine did not report Native AOT.' }
           } finally {
             Stop-Process -Id $p.Id -Force
+          }
+      # The folder that is NeonSift for Windows: the app with this native engine beside it.
+      - run: dotnet workload install maui-windows
+      - name: Publish the app folder
+        shell: pwsh
+        run: |
+          ./scripts/publish-app.ps1 -Rid ${{ matrix.rid }}
+          $folder = "artifacts/app/${{ matrix.rid }}"
+          foreach ($file in 'NeonSift.exe', 'engine/NeonSift.Engine.exe', 'wwwroot/index.html') {
+            if (-not (Test-Path "$folder/$file")) { throw "$file is missing from the app folder." }
           }

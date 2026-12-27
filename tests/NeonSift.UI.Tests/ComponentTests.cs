@@ -184,6 +184,49 @@ public sealed class PhotoViewerTests : UiTestContext
     }
 
     [Fact]
+    public void In_a_browser_there_is_no_way_to_show_the_file_in_explorer()
+    {
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+
+        viewer.WaitForAssertion(() => Assert.Contains(@"2026\Summer", viewer.Markup, StringComparison.Ordinal));
+        Assert.Empty(viewer.FindAll(".ns-reveal"));
+    }
+
+    [Fact]
+    public void In_the_app_the_file_is_shown_in_explorer_at_the_path_put_together_on_this_machine()
+    {
+        var shell = new FakeShell();
+        Library.Volumes.Add(LibraryClient.Volume(online: true, DateTimeOffset.UtcNow));
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(IsOnEngineMachine: true, shell)));
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+        viewer.WaitForAssertion(() => Assert.Single(viewer.FindAll(".ns-reveal")));
+
+        viewer.Find(".ns-reveal").Click();
+
+        var mount = Library.Volumes[0].MountPath!;
+        viewer.WaitForAssertion(() => Assert.Equal([System.IO.Path.Combine(mount, @"2026\Summer", "IMG_0002.jpg")], shell.Revealed));
+        Assert.Empty(viewer.FindAll(".ns-error"));
+
+        // What the shell says went wrong is shown as it is.
+        shell.RevealProblem = "The file is not there any more.";
+        viewer.Find(".ns-reveal").Click();
+        viewer.WaitForAssertion(() => Assert.Equal("The file is not there any more.", viewer.Find(".ns-error").TextContent));
+    }
+
+    [Fact]
+    public void A_photo_on_a_drive_that_is_not_connected_says_so_instead_of_offering_explorer()
+    {
+        Library.Assets[1] = LibraryClient.Photo(2, new DateTime(2026, 6, 2, 10, 0, 0), online: false);
+        Library.Details[2] = new AssetDetail(Library.Assets[1], "Pictures", @"2026\Summer", 7_654_321);
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(IsOnEngineMachine: true, new FakeShell())));
+
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+
+        viewer.WaitForAssertion(() => Assert.Contains("to show this file in Explorer", viewer.Markup, StringComparison.Ordinal));
+        Assert.Empty(viewer.FindAll(".ns-reveal"));
+    }
+
+    [Fact]
     public void Arrow_keys_and_buttons_step_within_the_catalog_and_escape_closes()
     {
         var index = 0;
@@ -346,6 +389,53 @@ public sealed class FoldersTests : UiTestContext
         page.WaitForAssertion(() =>
             Assert.Equal("That folder cannot be used. The folder does not exist.", page.Find("#ns-add-error").TextContent));
         Assert.Equal(@"D:\Nope", page.Find("#ns-path").GetAttribute("value"));
+    }
+
+    [Fact]
+    public void In_the_app_a_folder_is_chosen_not_typed_and_goes_through_the_same_call()
+    {
+        var shell = new FakeShell { Folder = @"E:\Camera roll" };
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(IsOnEngineMachine: true, shell)));
+        var page = Render<Folders>();
+        page.WaitForAssertion(() => Assert.Contains("No folders yet", page.Markup, StringComparison.Ordinal));
+
+        Assert.Empty(page.FindAll("input"));
+        page.Find(".ns-button-primary").Click();
+
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".ns-folders li")));
+        Assert.Equal([@"E:\Camera roll"], Library.Added);
+    }
+
+    [Fact]
+    public void Closing_the_folder_dialog_without_choosing_adds_nothing_and_a_refusal_is_explained()
+    {
+        var shell = new FakeShell { Folder = null };
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(IsOnEngineMachine: true, shell)));
+        var page = Render<Folders>();
+
+        page.Find(".ns-button-primary").Click();
+        Assert.Equal(1, shell.Picks);
+        Assert.Empty(Library.Added);
+        Assert.Equal(string.Empty, page.Find("#ns-add-error").TextContent);
+
+        shell.Folder = @"C:\Windows";
+        Library.AddError = new ApiError("invalid_path", "That folder belongs to Windows.");
+        page.Find(".ns-button-primary").Click();
+
+        page.WaitForAssertion(() =>
+            Assert.Equal("That folder cannot be used. That folder belongs to Windows.", page.Find("#ns-add-error").TextContent));
+    }
+
+    [Fact]
+    public void A_shell_does_not_open_the_form_to_another_device()
+    {
+        // Belt and braces: a host that wrongly handed a shell to a remote screen still gets no way to name a path.
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(IsOnEngineMachine: false, new FakeShell())));
+        var page = Render<Folders>();
+
+        Assert.Empty(page.FindAll("form"));
+        Assert.Empty(page.FindAll(".ns-button-primary"));
+        Assert.Contains("Open NeonSift there to add one", page.Markup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -568,5 +658,29 @@ public sealed class LibraryWatcherTests
 
         await SendAsync(new Idle(100, 100, 0));
         Assert.True(watcher.IsConnected);
+    }
+}
+
+/// <summary>A desktop shell that does what the test says.</summary>
+internal sealed class FakeShell : IHostShell
+{
+    public string? Folder { get; set; } = @"D:\Photos";
+
+    public string? RevealProblem { get; set; }
+
+    public int Picks { get; private set; }
+
+    public List<string> Revealed { get; } = [];
+
+    public Task<string?> PickFolderAsync(CancellationToken cancellationToken = default)
+    {
+        Picks++;
+        return Task.FromResult(Folder);
+    }
+
+    public Task<string?> RevealAsync(string path, CancellationToken cancellationToken = default)
+    {
+        Revealed.Add(path);
+        return Task.FromResult(RevealProblem);
     }
 }

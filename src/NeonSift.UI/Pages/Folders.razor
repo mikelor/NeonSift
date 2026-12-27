@@ -64,7 +64,14 @@
 
     <section class="ns-section" aria-labelledby="ns-add-heading">
         <h2 id="ns-add-heading">Add a folder</h2>
-        @if (Host.IsOnEngineMachine)
+        @if (Host is { IsOnEngineMachine: true, Shell: not null })
+        {
+            @* An app on this computer: the folder is chosen, not typed. *@
+            <p>Choose a folder on this computer, or on a drive or network share connected to it.</p>
+            <p><button type="button" class="ns-button ns-button-primary" disabled="@_adding" @onclick="ChooseAsync">@(_adding ? "Adding…" : "Choose a folder…")</button></p>
+            <p id="ns-add-error" class="ns-error" role="alert">@_addError</p>
+        }
+        else if (Host.IsOnEngineMachine)
         {
             <form @onsubmit="AddAsync">
                 <p><label for="ns-path">Path of a folder on this computer, or on a drive or network share connected to it.</label></p>
@@ -160,6 +167,22 @@
         finally
         {
             _adding = false;
+        }
+    }
+
+    private async Task ChooseAsync()
+    {
+        if (Host is not { IsOnEngineMachine: true, Shell: { } shell } || _adding)
+        {
+            return;
+        }
+
+        // What the person chose goes to the engine through the same call, and the same
+        // checks, as a typed path does.
+        if (await shell.PickFolderAsync() is { Length: > 0 } chosen)
+        {
+            _path = chosen;
+            await AddAsync();
         }
     }
 

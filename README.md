@@ -25,6 +25,7 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 - Windows 11 (ARM64 or x64)
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - [Aspire CLI](https://aspire.dev) 17 or later
+- The MAUI workload for Windows, for the app: `dotnet workload install maui-windows`
 - To publish the engine as Native AOT: Visual Studio with the **Desktop development with C++**
   workload, plus the **C++ ARM64 build tools** component on ARM64 machines
 
@@ -36,6 +37,13 @@ aspire run
 
 This starts the engine and the web host and opens the Aspire dashboard, where you can see both
 resources, their logs, traces and metrics. Open the `web` resource to see the app.
+
+The dashboard also lists `app`, the Windows app, which is not started with the rest: choose
+its start button to open it on the same engine. Run by itself (`dotnet run --project
+src/NeonSift.Maui`, or the published folder below) the app starts an engine of its own, keeps
+it running, and stops it when the window closes; then the catalog is in
+`%LOCALAPPDATA%\NeonSift`, apart from the development one. In the app, **Folders** has a
+folder picker and a photo's details have **Show in Explorer**.
 
 Open **Folders**, type the path of a folder that holds photos (for example `D:\Photos`) and
 choose **Add folder**. The strip along the bottom counts up as the folder is scanned, and the
@@ -101,7 +109,8 @@ opening it to the network, attach the phone and forward the engine's port:
 ./scripts/dev-phone.ps1 status
 ```
 
-The app on the phone can then use `http://localhost:5310`. Wireless debugging is under
+The app on the phone can then use `http://localhost:5310`. Under the AppHost the engine
+now answers only callers that hold its token; the phone app is given it in sprint 11. Wireless debugging is under
 Settings > Developer options on the phone; both devices must be on the same network.
 
 ## Build and test
@@ -114,7 +123,18 @@ dotnet build
 dotnet test
 ```
 
-Publish the engine as a single native executable:
+Build NeonSift for Windows, the app with the native engine beside it, as a folder that runs
+where it is put:
+
+```powershell
+./scripts/publish-app.ps1
+```
+
+The folder (`artifacts\app\win-arm64`) is about 557 MB on ARM64 and needs nothing installed
+first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put it in
+`%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
+
+Publish the engine alone as a single native executable:
 
 ```powershell
 dotnet publish src/NeonSift.Engine -c Release -r win-arm64
@@ -134,7 +154,9 @@ which is in the package.
 | `src/NeonSift.Contracts` | Types that cross the engine API, with source-generated JSON |
 | `src/NeonSift.Client` | `INeonSiftClient`, the only way UI code reaches the engine |
 | `src/NeonSift.Engine` | Headless engine: catalog, media, inference, search. Native AOT |
+| `src/NeonSift.EngineHost` | Starts the engine process and keeps it running, for the app |
 | `src/NeonSift.UI` | Razor components shared by every front end |
+| `src/NeonSift.Maui` | The Windows app: the UI in a window, with its own engine |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
 

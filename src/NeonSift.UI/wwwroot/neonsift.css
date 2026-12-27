@@ -86,6 +86,7 @@ a { color: inherit; }
 .ns-found-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); padding-left: var(--ns-gap); }
 .ns-found-grid .ns-cell { width: auto; height: auto; aspect-ratio: 1; }
 .ns-find-similar { display: block; margin: 0 0 1.25rem; }
+.ns-reveal { display: block; margin: 1.25rem 0 .5rem; }
 
 /* Viewer */
 .ns-viewer { position: fixed; inset: 0 0 var(--ns-bar) 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) 21rem; background: #111112; }

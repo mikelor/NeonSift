@@ -223,6 +223,19 @@ The engine exposes a private photo library, so the defaults are closed:
 
 * Binds to **loopback only** by default, on an ephemeral port, with a random per-launch bearer
   token that the supervising MAUI app passes to its own HTTP client.
+  As built in sprint 9: the token is `Engine:Token` (at least 32 characters, or the engine
+  refuses to start), sent as `Authorization: Bearer`. Everything under `/api` answers 401
+  without it, compared in constant time and with no detail; `/health` stays open and says
+  nothing about the library. The app makes a new token each time it starts the engine, so
+  a restarted engine does not honour the old one. The port is chosen by the system
+  (`http://127.0.0.1:0`) and the engine prints it on its standard output for the app to
+  read. The token is handed to the engine in its environment, which other processes of the
+  same user can read: it keeps out other users, browsers and pages, not a program already
+  running as the same person. An engine started with no token (by hand, or in tests) stays
+  open on loopback and logs a warning that it is.
+* The web view gets thumbnails from an address only the app answers
+  (`https://thumbs.neonsift.invalid/`); the app fetches them from the engine itself, so the
+  page never holds the token or the engine's address either.
 * **LAN access is opt-in** from settings. Enabling it starts a second listener and shows a
   pairing code / QR. A paired device gets a long-lived, revocable token.
 * TLS on the LAN listener with a self-signed certificate pinned at pairing time.
@@ -249,7 +262,13 @@ Aspire is the **inner dev loop**, not the shipping topology.
 * `NeonSift.AppHost` starts the engine and web host, wires service discovery, and gives us the
   dashboard for logs, traces and metrics (scan rate, queue depth, embeddings/sec, search
   latency are all emitted as OpenTelemetry metrics from day one).
-* MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
+* As built in sprint 9, the Windows app is in the AppHost as an ordinary project resource
+  named `app`, started by hand from the dashboard so that running the AppHost for the web
+  host does not also open a window. Given the engine's address and the token, it uses that
+  engine and starts none of its own. The app sends no telemetry to the dashboard yet (the
+  engine's and the web host's are there); `Aspire.Hosting.Maui` comes in with Android in
+  sprint 11, when a device has to be given the address.
+* The plan for devices: MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
   emulator show up in the dashboard and receive the engine address. Spike #25
   (`spikes/AspireMaui`) confirmed this for Windows on .NET 11: service discovery, logs and
   traces all work, and the app is started from the dashboard, not with the AppHost. The
@@ -261,8 +280,33 @@ Aspire is the **inner dev loop**, not the shipping topology.
 * The MAUI project must not inherit a single `TargetFramework` from `Directory.Build.props`;
   that breaks restore for a multi-targeted project (found in spike #25).
 * In production there is no AppHost: the Windows MAUI app launches and supervises
-  `NeonSift.Engine.exe` (start, health-check, restart, shut down on exit unless background
-  indexing is enabled).
+  `NeonSift.Engine.exe` (start, health-check, restart, shut down on exit).
+
+As built in sprint 9 (`NeonSift.EngineHost`, used by the app):
+
+* **Start.** The engine runs hidden, with its port chosen by the system, a new token, and
+  its output kept in `logs\engine.log` under the data folder (4 MB, one older file kept,
+  the token never written). The app waits for the address, then for `/health`.
+* **Health.** `/health` every 5 s; three misses in a row and the engine is replaced. An
+  engine that exits is noticed at once.
+* **Restart.** After half a second, doubling to 30 s. Five failures in a row without one
+  run of a minute, and the app stops trying and says so, with *Try again* and where the log
+  is. Calls made while the engine is coming back wait for it (up to 30 s) and do not fail.
+  Measured on the X2 Elite: an engine killed under the running app was answering again in
+  0.8 s. The catalog is SQLite in WAL mode and a killed engine loses nothing that was
+  committed; photos it was part-way through are picked up again by the pipeline.
+* **Stop.** Closing the window closes the engine's standard input, which the engine takes
+  as the word to stop (`Engine:StopWhenInputCloses`); it is killed only if it has not gone
+  in 10 s. As a backstop the engine is in a Windows job object that ends it if the app dies
+  without saying anything, so an engine is never left behind holding the catalog.
+* **One at a time.** A second launch on the same data folder brings the first window
+  forward and exits (a named mutex per data folder; the window is found by its class and
+  title, so an Explorer window open on a folder called NeonSift is not mistaken for it).
+* **Faults in the supervision itself** (anything that is not one of the failures above)
+  count as a failed start: logged, retried, and shown with *Try again* if they keep
+  happening. A listener that throws on a state change is logged and the rest still hear.
+* **WebView2's profile** is kept in `webview` under the data folder, not beside
+  `NeonSift.exe`, so the app's folder can be somewhere it cannot write.
 
 ### 7. Solution layout
 
@@ -285,8 +329,9 @@ NeonSift/
 │   │   ├── Inference/            # IEmbeddingBackend, model manifest, preprocessing,
 │   │   │   └── Backends/         #   tokenizer; Qnn/ and Cpu/ implementations
 │   │   └── Search/               # In-memory vector index
+│   ├── NeonSift.EngineHost/      # Starts and looks after the engine process (used by Maui)
 │   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
-│   ├── NeonSift.Maui/            # net11.0-windows / -android / -ios
+│   ├── NeonSift.Maui/            # The app. net11.0-windows today; -android in sprint 11
 │   └── NeonSift.Web/             # Blazor Server host for LAN browsers
 └── tests/
     ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
@@ -985,6 +1030,43 @@ content, at most every two seconds, and keeps its scroll position.
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails.
 
+As built in sprint 9 (the Windows app):
+
+* **One window** showing the same screens as the web host, in a `BlazorWebView` (WebView2,
+  which Windows 11 has). Launching `NeonSift.exe` starts the engine; there is nothing else
+  to run. While the engine starts the window says so; if it cannot be started the window
+  says why, with *Try again*. If the engine stops later, a strip across the top says it is
+  being started again and the screen reloads when it is back (a search in progress is not
+  kept). If it cannot be brought back, the window is the reason, *Try again* and where the
+  log is, the same as at a failed start.
+* **Choose a folder…** on Folders opens the Windows folder picker in place of the text box.
+* **Show in Explorer** in the viewer opens the photo's folder with the file selected. Not
+  offered when the file is missing or its volume is not connected.
+* **A drive NeonSift knows being connected** is noticed by the engine, which scans it; the
+  app adds a Windows notification when its window is not in front. Drives it has never
+  cataloged get none. **Not yet seen working**: it needs a real drive to be plugged in, and
+  whether an app without a package identity may show the notification is untested. The
+  drive is picked up either way.
+* **The UI reaches native things through `IHostShell`** (`HostContext.Shell`), which the
+  web host leaves empty; components show the buttons only when it is there.
+* Not built: tray presence while indexing (the engine stops with the window, decision 5),
+  and settings.
+
+Measured in sprint 9 on the X2 Elite, the published folder (app self-contained, engine
+native), a catalog of 360 **synthetic** photos already embedded, files in the OS cache:
+
+* Launch to the Photos screen with its first thumbnails drawn: 0.6 to 1.8 s over three
+  runs, the slowest being the first run of a freshly built folder.
+  A first search, typed as soon as the screen was there, was answered 0.6 to 0.7 s later
+  (that includes loading the text encoder on the NPU from its compiled form).
+* Memory with Photos open after one search: app 94 MB private, WebView2's six processes
+  285 MB, engine 131 MB private (879 MB working set, most of it the mapped model).
+* The folder is 557 MB: app 272 MB, engine 285 MB, of which Qualcomm's `QnnHtpPrepare.dll`
+  is 185 MB. The Windows App SDK's own AI libraries (53 MB the app never loads) are left
+  out. The x64 folder is 290 MB (no NPU libraries) and runs, tried under emulation on the
+  same machine. Trimming the app is not tried. A first launch after a restart of the machine, and a
+  large catalog, are not yet measured.
+
 As built in sprint 7 (search):
 
 * **Search box** at the top of Photos. Results take the place of the contact sheet and
@@ -1090,9 +1172,18 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 4. **Removable volume identity.** Is it acceptable to write a tiny marker file to a volume
    (opt-in) to identify it reliably? It conflicts with "never write to user media" but solves
    the reformatted-card and cross-machine cases.
-5. **Engine lifetime.** Does the engine keep indexing after the app window closes (tray /
-   startup task), or stop with the app? Affects supervision and installer design.
+5. ~~**Engine lifetime.**~~ **Decided in sprint 9 for v0.1:** the engine stops with the
+   app. Indexing carries on from where it was at the next launch (the pipeline is
+   resumable). Indexing with the window closed (tray, startup task) is vNext; it would mean
+   an engine that outlives its supervisor and a token that outlives a launch.
 6. **x64 as a supported product target** or only a development convenience.
+8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9:** it is a folder, made by
+   `scripts/publish-app.ps1`, that runs where it is put: no installer, no package identity,
+   nothing to install first (the app carries .NET and the Windows App SDK; WebView2 is part
+   of Windows 11). The catalog is in `%LOCALAPPDATA%\NeonSift` and the model goes in
+   `models` under it. What this leaves for later: a Start menu entry and uninstall, updates,
+   signing (an unsigned exe gets a SmartScreen warning when downloaded), and fetching the
+   model on first run; an MSIX is the likely answer to the first three.
 7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
    made by the NPU and by the CPU from the same model files are stored under one model id
    and version, although they are not bit-identical. This is the stated exception to "vectors

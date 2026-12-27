@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\NeonSift.Engine\NeonSift.Engine.csproj" />
+    <ProjectReference Include="..\..\src\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
     <ProjectReference Include="..\..\src\NeonSift.Client\NeonSift.Client.csproj" />
   </ItemGroup>
 
