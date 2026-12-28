@@ -54,6 +54,17 @@ In running text and in the app's own header the name is plain text in the interf
 typeface, weight 700. It is always written `NeonSift`: never "Neon Sift", "Neonsift" or
 "NEONSIFT".
 
+**The descriptor.** Where a stranger meets the name cold, it is written
+"NeonSift: Local Photo Library": a store listing's title, the web page's title, the
+README's heading, the repository's description. It names the category, not a feature, so it
+stays true as search is joined by albums, editing and whatever follows; "local" is the one
+claim that does not change. It is 29 characters, inside Google Play's limit of 30. It also
+tells NeonSift apart from an unrelated game listed on Google Play as "Neon Sift".
+
+Everywhere else the name is just "NeonSift": in the app, the window title, the installer,
+the icon's label and the wordmark. The descriptor is not the tagline, which may change as
+features arrive.
+
 The lockup is mark left, wordmark right, the wordmark's height about 40 percent of the
 mark's, with the tagline under the wordmark when there is room.
 
@@ -163,7 +174,12 @@ proposal is to keep the neutral table and change only the accent:
 
 These four replaced the first three images (a banner, a hero and an icon, all JPEGs) on
 28 December 2026. The parts of this guide written from the first set, and the open
-questions about the first hero, have not been revised against the new images yet.
+questions below, have been revised only where the new images answer a question.
+
+One retouch was made by hand: the hero's label read "cosine indexing" and was repainted as
+"cosine search", set in Century Gothic (a commercial typeface that ships with Windows; the
+image holds the rendered letters, not the font). How the images themselves were made is
+still open question 7.
 
 Still to be made (the branding sprint, [#101](https://github.com/mikelor/NeonSift/issues/101)): vector masters of the mark and the small mark, the
 Windows `.ico` and MAUI icon sources, Android adaptive and themed icons, a splash screen,
@@ -171,23 +187,22 @@ and a social preview at 1280 x 640.
 
 ## Open questions
 
-1. **The hero image shows a window with macOS controls** and a sidebar the app does not
-   have. NeonSift runs on Windows and Android. Either the hero is redrawn around a real
-   screenshot, or it is used only where it reads as an illustration.
-2. **The hero's claims, checked against what is built** (design 5.2 and 8.3):
-   * "2.9 ms / 100,000 photos" is measured, but it is the vector scan alone on the X2 Elite.
-     A whole search, text encoder included, is 7.7 ms at p95 on the same library.
-   * "ARM64 NEON SIMD" is true of the scan on a Snapdragon PC (AVX2 on x64).
-   * "FP16 dot product" is not what the engine does: vectors are stored as FP16 and scanned
-     as FP32, because .NET does not vectorise half-precision arithmetic.
-   The guide's rule is that artwork carries only measured claims, worded as measured, so
-   the hero needs these two lines changed before it goes on a release page.
-3. **The photographs in the hero** look like real places and people. Are they generated?
-   If any is a real photograph, the hero cannot be used as it is.
+1. **The hero's window: answered by the second hero.** It now shows a window with Windows
+   controls. It is still an illustration, not a screenshot: it shows a score on each
+   picture and a timing in the search box, and the app shows neither.
+2. **The hero's claims: answered, with one thing left.** It now says "7.7 ms, search across
+   100,000 photos" (the measured p95 for a whole search, design 5.2), "ARM64 NEON SIMD"
+   and "Neon SIMD cosine search", and no longer mentions FP16. Left: the image does not
+   name the hardware, so wherever it is used the caption says the figure was measured on a
+   Snapdragon X2 Elite.
+3. **The photographs in the hero: answered.** The second hero's pictures are illustrations
+   with no people.
 4. **The app's accent:** change from red-orange to Cyan as proposed, or keep the current
    look for v0.1 and re-skin later?
-5. **Vector masters:** the three files are JPEGs. Is there a source file (SVG, Figma, a
-   layered image), or should the mark be redrawn as a vector from the icon?
+5. **Vector masters: answered in part.** There are no source files for the JPEGs, so the
+   mark was redrawn as a vector from the social image (`neonsift-icon.svg`). The small
+   mark, the one-colour mark and the wordmark are still to be drawn, and the three JPEGs
+   are the only masters of those images.
 6. **A typeface for artwork:** Outfit, Lexend, or something already chosen?
 7. **Licence of the artwork:** how were the images made, and may they be shipped in an
    open-source repository and in the app's packages?

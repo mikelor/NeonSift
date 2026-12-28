@@ -9,8 +9,14 @@ One static page, published to <https://mikelor.github.io/NeonSift/> by
 * Colours, type and voice follow `docs/brand/STYLE_GUIDE.md`. The numbers come from
   section 5.2 of the design document, with the machine they were measured on.
 * Links are relative, because the page lives under `/NeonSift/`, not at the root.
-* `assets/icon.png` and `favicon.png` are the app icon (`docs/brand/neonsift-icon.svg`) as the app build renders it, with rounded corners; `banner.jpg` is `docs/brand/neonsift-social.jpg`;
-  `photos-grid.jpg` is the README's screenshot of generated pictures.
+* `assets/icon.png` and `favicon.png` are the app icon (`docs/brand/neonsift-icon.svg`) as
+  the app build renders it, with rounded corners. `banner.jpg` is
+  `docs/brand/neonsift-social.jpg`. `photos-grid.jpg` is the README's screenshot of
+  generated pictures.
+* The pictures under the search box are drawn in `index.html` itself (the `<defs>` at the
+  top of the body), so they are nobody's photographs and nothing is fetched for them. The
+  script at the bottom types the examples and re-sorts the pictures to match; with reduced
+  motion it does nothing and the page shows "dog on a beach" with its four beach dogs first.
 
 To look at it locally: `python -m http.server 5599 --directory site`, then open
 <http://localhost:5599>.
