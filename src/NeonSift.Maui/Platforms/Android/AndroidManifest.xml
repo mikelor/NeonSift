@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The network, to reach the computer NeonSift runs on, and nothing else: no camera (the
+     phone's own camera app reads the pairing QR), no storage, no location.
+     ACCESS_LOCAL_NETWORK is the same thing said twice: from Android 17 an app may connect
+     to addresses on the local network only with it, and the person is asked first.
+     allowBackup is off: the device's token must not leave the phone in a backup.
+     Cleartext traffic is off: the engine is reached over HTTPS only. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:allowBackup="false" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true" android:usesCleartextTraffic="false"></application>
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

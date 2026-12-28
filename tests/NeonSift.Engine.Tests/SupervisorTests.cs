@@ -314,6 +314,85 @@ public sealed class EngineSupervisorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_restart_that_was_asked_for_lets_the_engine_finish_and_is_not_a_failure()
+    {
+        var supervisor = Create();
+        supervisor.Start();
+        var first = await UntilAsync<EngineState.Running>();
+        var old = _launcher.Started.Single();
+        old.ExitsWhenAsked = true;
+
+        supervisor.Restart();
+        var second = await UntilAsync<EngineState.Running>(state => state.Connection != first.Connection);
+
+        Assert.True(old.AskedToStop);
+        Assert.False(old.Killed);
+        Assert.True(old.Disposed);
+        Assert.Equal(2, _launcher.Started.Count);
+        Assert.NotEqual(first.Connection.Token, second.Connection.Token);
+
+        // No pause and no reason shown: nothing went wrong.
+        Assert.Empty(_states.OfType<EngineState.Waiting>());
+        Assert.Empty(_states.OfType<EngineState.Failed>());
+        Assert.Equal(1, _states.OfType<EngineState.Starting>().Last().Attempt);
+    }
+
+    [Fact]
+    public async Task It_can_be_restarted_again_and_again_and_an_engine_that_dies_afterwards_is_still_looked_after()
+    {
+        var supervisor = Create();
+        supervisor.Start();
+        var running = await UntilAsync<EngineState.Running>();
+        for (var round = 0; round < 3; round++)
+        {
+            _launcher.Started[^1].ExitsWhenAsked = true;
+            supervisor.Restart();
+            var before = running;
+            running = await UntilAsync<EngineState.Running>(state => state.Connection != before.Connection);
+        }
+
+        Assert.Equal(4, _launcher.Started.Count);
+
+        _launcher.Started[^1].Exit(code: 1, lastWords: "gone");
+        var last = running;
+        await UntilAsync<EngineState.Running>(state => state.Connection != last.Connection);
+        Assert.Single(_states.OfType<EngineState.Waiting>());
+    }
+
+    [Fact]
+    public async Task A_request_made_during_an_asked_for_restart_gets_the_new_engine()
+    {
+        var supervisor = Create();
+        supervisor.Start();
+        var first = await UntilAsync<EngineState.Running>();
+        _launcher.Started.Single().ExitsWhenAsked = true;
+
+        supervisor.Restart();
+        await UntilAsync<EngineState>(state => state is not EngineState.Running running || running.Connection != first.Connection);
+        var connection = await supervisor.ConnectionAsync(TimeSpan.FromSeconds(5), Token);
+
+        Assert.NotEqual(first.Connection, connection);
+    }
+
+    [Fact]
+    public async Task Restarting_after_giving_up_starts_over_and_before_any_start_does_nothing()
+    {
+        var supervisor = Create();
+        supervisor.Restart();
+        await Task.Delay(50, Token);
+        Assert.Empty(_launcher.Started);
+        Assert.IsType<EngineState.Stopped>(supervisor.State);
+
+        _launcher.ExitAtOnce = (3, "no");
+        supervisor.Start();
+        await UntilAsync<EngineState.Failed>();
+        _launcher.ExitAtOnce = null;
+
+        supervisor.Restart();
+        await UntilAsync<EngineState.Running>();
+    }
+
+    [Fact]
     public async Task Closing_asks_the_engine_to_stop_and_lets_it_finish()
     {
         var supervisor = Create();
@@ -634,6 +713,198 @@ public sealed class SupervisedEngineProcessTests : IDisposable
     }
 
     [Fact]
+    public async Task Switching_access_from_other_devices_restarts_the_engine_with_and_then_without_its_network_listener()
+    {
+        int lanPort;
+        using (var free = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+        {
+            free.Start();
+            lanPort = ((IPEndPoint)free.LocalEndpoint).Port;
+        }
+
+        using var log = new RollingLog(Path.Combine(_data.Path, "logs", "engine.log"));
+        using var http = new HttpClient();
+        var settings = new HostSettings(_data.Path);
+        var launcher = new EngineProcessLauncher(
+            EnginePath(),
+            _data.Path,
+            log,
+            new Dictionary<string, string>
+            {
+                ["Engine:ModelsDirectory"] = Path.Combine(_data.Path, "no-models"),
+                ["Engine:Lan:Port"] = lanPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            },
+            settings.ForEngine);
+        await using var supervisor = new EngineSupervisor(
+            launcher, new EngineHealth(http).IsHealthyAsync, TimeProvider.System, NullLogger<EngineSupervisor>.Instance,
+            new SupervisorOptions { HealthInterval = TimeSpan.FromMilliseconds(200) });
+        using var client = new HttpClient(new EngineConnectionHandler(supervisor, TimeSpan.FromSeconds(60)) { InnerHandler = new SocketsHttpHandler() })
+        {
+            BaseAddress = EngineConnectionHandler.Placeholder,
+        };
+        var api = new NeonSift.Client.NeonSiftHttpClient(client);
+
+        // As installed: off, and nothing answers on the LAN port.
+        supervisor.Start();
+        var first = await supervisor.ConnectionAsync(TimeSpan.FromSeconds(60), Token);
+        Assert.False((await api.GetLanStatusAsync(Token)).Enabled);
+        Assert.False(await AnswersAsync(lanPort));
+
+        // Switched on, as the Devices screen does through the app.
+        settings.SetLanAccess(true);
+        supervisor.Restart();
+        var second = await NextAsync(supervisor, first);
+        var on = await api.GetLanStatusAsync(Token);
+        Assert.True(on.Enabled);
+        Assert.Equal(lanPort, on.Port);
+        Assert.NotNull(PairingLink.NormalizeFingerprint(on.CertificateFingerprint));
+        Assert.True(await AnswersAsync(lanPort));
+        Assert.True(second.Address.IsLoopback);
+
+        // And off again: the listener is gone with the engine that had it.
+        settings.SetLanAccess(false);
+        supervisor.Restart();
+        await NextAsync(supervisor, second);
+        Assert.False((await api.GetLanStatusAsync(Token)).Enabled);
+        Assert.False(await AnswersAsync(lanPort));
+    }
+
+    /// <summary>
+    /// The phone's whole life with a real engine over its real network listener: pair with
+    /// the code and the certificate fingerprint, use the library, come back after a restart
+    /// of the app, and be told when the computer has removed the device.
+    /// </summary>
+    [Fact]
+    public async Task A_device_pairs_with_the_pinned_engine_uses_it_and_learns_when_it_is_removed()
+    {
+        int lanPort;
+        using (var free = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+        {
+            free.Start();
+            lanPort = ((IPEndPoint)free.LocalEndpoint).Port;
+        }
+
+        using var log = new RollingLog(Path.Combine(_data.Path, "logs", "engine.log"));
+        using var http = new HttpClient();
+        var launcher = new EngineProcessLauncher(EnginePath(), _data.Path, log, new Dictionary<string, string>
+        {
+            ["Engine:ModelsDirectory"] = Path.Combine(_data.Path, "no-models"),
+            ["Engine:Lan:Enabled"] = "true",
+            ["Engine:Lan:Port"] = lanPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+        await using var supervisor = new EngineSupervisor(
+            launcher, new EngineHealth(http).IsHealthyAsync, TimeProvider.System, NullLogger<EngineSupervisor>.Instance,
+            new SupervisorOptions { HealthInterval = TimeSpan.FromMilliseconds(200) });
+        using var ownerHttp = new HttpClient(new EngineConnectionHandler(supervisor, TimeSpan.FromSeconds(60)) { InnerHandler = new SocketsHttpHandler() })
+        {
+            BaseAddress = EngineConnectionHandler.Placeholder,
+        };
+        var owner = new NeonSift.Client.NeonSiftHttpClient(ownerHttp);
+        supervisor.Start();
+        await supervisor.ConnectionAsync(TimeSpan.FromSeconds(60), Token);
+
+        var lan = await owner.GetLanStatusAsync(Token);
+        var fingerprint = PairingLink.NormalizeFingerprint(lan.CertificateFingerprint)!;
+        string[] here = ["127.0.0.1"];
+
+        // What the phone reads before a hand-typed pairing is the engine's own fingerprint.
+        Assert.Equal(fingerprint, await NeonSift.Client.ServerPin.ReadAsync("127.0.0.1", lanPort, Token));
+
+        var store = new MemoryStore();
+        using var phone = new NeonSift.Client.RemoteConnection(store);
+        await phone.StartAsync(Token);
+        Assert.IsType<NeonSift.Client.RemoteState.Unpaired>(phone.State);
+
+        // A link naming another certificate: the connection is refused before the code is sent,
+        // so the code is still good afterwards.
+        var code = (await owner.CreatePairingCodeAsync(Token)).Code;
+        var wrong = await phone.PairAsync(new PairingLink(here, lanPort, code, new string('A', 64)), "Test phone", Token);
+        Assert.Contains("certificate is different", wrong, StringComparison.Ordinal);
+        Assert.Null(store.Saved);
+
+        Assert.Null(await phone.PairAsync(new PairingLink(here, lanPort, code, fingerprint), "Test phone", Token));
+        var connected = Assert.IsType<NeonSift.Client.RemoteState.Connected>(phone.State);
+        Assert.Equal("Test phone", connected.DeviceName);
+        Assert.NotNull(store.Saved);
+
+        // The screens' client reaches the library, as a device: it may look, and may not add folders.
+        var library = new NeonSift.Client.NeonSiftHttpClient(phone.Client);
+        Assert.Equal(0, (await library.GetAssetsAsync(0, 10, Token)).Total);
+        Assert.Equal("Test phone", (await library.GetThisDeviceAsync(Token))?.Name);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => library.AddRootAsync(_data.Path, Token));
+        Assert.True(refused is HttpRequestException or NeonSift.Client.NeonSiftApiException, refused.ToString());
+        Assert.IsType<NeonSift.Client.RemoteState.Connected>(phone.State);
+
+        // The app closed and opened again: what was saved is enough.
+        using (var again = new NeonSift.Client.RemoteConnection(store))
+        {
+            await again.StartAsync(Token);
+            Assert.IsType<NeonSift.Client.RemoteState.Connected>(again.State);
+        }
+
+        // Removed at the computer: the phone's next request says so.
+        var device = Assert.Single(await owner.GetDevicesAsync(Token));
+        Assert.True(await owner.RemoveDeviceAsync(device.DeviceId, Token));
+        await Assert.ThrowsAsync<HttpRequestException>(() => library.GetAssetsAsync(0, 10, Token));
+        Assert.IsType<NeonSift.Client.RemoteState.Removed>(phone.State);
+
+        using var afterwards = new NeonSift.Client.RemoteConnection(store);
+        await afterwards.StartAsync(Token);
+        Assert.IsType<NeonSift.Client.RemoteState.Removed>(afterwards.State);
+    }
+
+    private sealed class MemoryStore : NeonSift.Client.IConnectionStore
+    {
+        public NeonSift.Client.SavedConnection? Saved { get; private set; }
+
+        // Through the text a real store keeps, so that what is saved is what can be read back.
+        public Task<NeonSift.Client.SavedConnection?> LoadAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(NeonSift.Client.SavedConnection.TryParse(Saved?.ToJson()));
+
+        public Task SaveAsync(NeonSift.Client.SavedConnection connection, CancellationToken cancellationToken = default)
+        {
+            Saved = connection;
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            Saved = null;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static async Task<EngineConnection> NextAsync(EngineSupervisor supervisor, EngineConnection after)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (supervisor.State is EngineState.Running running && running.Connection != after)
+            {
+                return running.Connection;
+            }
+
+            await Task.Delay(50, Token);
+        }
+
+        throw new Xunit.Sdk.XunitException($"No new engine after a minute; state {supervisor.State}.");
+    }
+
+    private static async Task<bool> AnswersAsync(int port)
+    {
+        using var socket = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, port, Token);
+            return true;
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
     public async Task The_engine_starts_closed_is_recovered_when_killed_and_stops_cleanly_when_the_app_closes()
     {
         var logPath = Path.Combine(_data.Path, "logs", "engine.log");
@@ -759,6 +1030,52 @@ public sealed class SupervisedEngineProcessTests : IDisposable
 }
 
 /// <summary>The app's decisions that need no window: what to show, which drives arrived, which copy is which, what Explorer may be given.</summary>
+public sealed class HostSettingsTests : IDisposable
+{
+    private readonly TempFolder _data = new("neonsift-data");
+
+    public void Dispose() => _data.Dispose();
+
+    [Fact]
+    public void Access_from_other_devices_is_off_until_asked_for_and_the_engine_is_told_so()
+    {
+        var settings = new HostSettings(Path.Combine(_data.Path, "not-made-yet"));
+
+        Assert.False(settings.LanAccess);
+        Assert.Equal("false", settings.ForEngine()[HostSettings.LanEnabledKey]);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(settings.Path)));      // reading makes nothing
+    }
+
+    [Fact]
+    public void The_choice_is_kept_for_the_next_time_the_app_opens_and_can_be_taken_back()
+    {
+        var settings = new HostSettings(_data.Path);
+
+        settings.SetLanAccess(true);
+        Assert.True(new HostSettings(_data.Path).LanAccess);
+        Assert.Equal("true", new HostSettings(_data.Path).ForEngine()[HostSettings.LanEnabledKey]);
+        Assert.Equal([HostSettings.FileName], Directory.GetFiles(_data.Path).Select(Path.GetFileName));
+
+        settings.SetLanAccess(false);
+        Assert.False(new HostSettings(_data.Path).LanAccess);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[true]")]
+    [InlineData("{}")]
+    [InlineData("{\"lanAccess\":\"true\"}")]
+    [InlineData("{\"lanAccess\":1}")]
+    [InlineData("{\"LanAccess\":true}")]
+    public void A_file_that_does_not_plainly_say_on_means_off(string content)
+    {
+        File.WriteAllText(Path.Combine(_data.Path, HostSettings.FileName), content);
+
+        Assert.False(new HostSettings(_data.Path).LanAccess);
+    }
+}
+
 public sealed class HostLogicTests
 {
     private static readonly EngineConnection s_connection = new(new Uri("http://127.0.0.1:40001/"), new string('t', 64));

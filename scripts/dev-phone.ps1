@@ -13,6 +13,11 @@
     engine's loopback-only default stays untouched. It starts nothing: run the engine (or the
     Aspire AppHost) yourself.
 
+    Since sprint 11 the NeonSift app on the phone does not use the forwarded port: it pairs
+    with the computer over the network, as an installed app does (README, "The Android
+    app"). What this script is still for is attaching the phone, so that
+    `dotnet build src/NeonSift.Maui -f net11.0-android -t:Run` has somewhere to put the app.
+
 .PARAMETER Mode
     status - show attached phones, forwarded ports and whether the engine is answering.
     wifi   - attach the phone over wireless debugging, then forward the ports.

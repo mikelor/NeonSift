@@ -10,15 +10,15 @@ namespace NeonSift.UI.Tests;
 /// <summary>The Devices screen: what is on, how to pair, who is paired (sprint 10).</summary>
 public sealed class DevicesTests : UiTestContext
 {
-    private const string Fingerprint = "AB:CD:EF:01";
+    private const string Fingerprint = "E2:DB:01:3F:8A:69:05:13:50:02:1B:72:F5:37:B7:D4:2C:9E:82:33:F7:F7:5F:EF:4D:70:64:36:0D:E8:5D:58";
     private static readonly DateTimeOffset s_now = new(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
 
     private readonly HandClock _clock = new(s_now);
 
-    private IRenderedComponent<Devices> RenderDevices(bool onEngineMachine = true, int? browserPort = 7321)
+    private IRenderedComponent<Devices> RenderDevices(bool onEngineMachine = true, int? browserPort = 7321, IHostShell? shell = null)
     {
         Library.CodeExpires = s_now.AddMinutes(5);
-        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(onEngineMachine, BrowserPort: browserPort)));
+        RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(onEngineMachine, shell, browserPort)));
         return Render<Devices>(parameters => parameters.Add(p => p.Time, _clock));
     }
 
@@ -92,16 +92,74 @@ public sealed class DevicesTests : UiTestContext
     }
 
     [Fact]
-    public void A_host_that_serves_no_browsers_shows_the_code_without_a_qr()
+    public void A_host_that_serves_no_browsers_shows_the_code_with_the_apps_qr_only()
     {
         LanOn();
         var page = RenderDevices(browserPort: null);
         page.WaitForElement("button.ns-button-primary").Click();
 
         page.WaitForAssertion(() => Assert.Equal("482 913", page.Find(".ns-code").TextContent));
-        Assert.Empty(page.FindAll(".ns-qr"));
+        Assert.Contains("pairs the NeonSift app", page.Find(".ns-qr").GetAttribute("aria-label"), StringComparison.Ordinal);
+        Assert.Empty(page.FindAll(".ns-choice"));
         Assert.Empty(page.FindAll(".ns-addresses"));
         Assert.Contains("192.168.4.20, port 7311", page.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Where_both_can_be_paired_the_person_chooses_which_the_qr_is_for()
+    {
+        LanOn();
+        var page = RenderDevices();
+        page.WaitForElement("button.ns-button-primary").Click();
+        page.WaitForElement(".ns-code");
+
+        Assert.Contains("opens the pairing page", page.Find(".ns-qr").GetAttribute("aria-label"), StringComparison.Ordinal);
+        var browsers = page.Find(".ns-qr path").GetAttribute("d");
+
+        page.FindAll(".ns-choice button").Single(button => button.TextContent == "The NeonSift app").Click();
+
+        Assert.Contains("pairs the NeonSift app", page.Find(".ns-qr").GetAttribute("aria-label"), StringComparison.Ordinal);
+        Assert.NotEqual(browsers, page.Find(".ns-qr path").GetAttribute("d"));
+        Assert.Equal("482 913", page.Find(".ns-code").TextContent);     // the same code either way
+        Assert.Equal(1, Library.CodesMade);
+    }
+
+    [Fact]
+    public void An_app_that_started_the_engine_has_the_switch_and_it_goes_through_the_app_not_the_engine()
+    {
+        var shell = new SwitchShell(Library) { On = false };
+        var page = RenderDevices(browserPort: null, shell: shell);
+
+        page.WaitForAssertion(() => Assert.Contains("Off. Nothing outside this computer", page.Markup, StringComparison.Ordinal));
+        page.FindAll("button").Single(button => button.TextContent == "Turn on access from other devices").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("On, for devices that have been paired", page.Markup, StringComparison.Ordinal));
+        Assert.Equal([true], shell.Asked);
+
+        page.FindAll("button").Single(button => button.TextContent == "Turn off").Click();
+        page.WaitForAssertion(() => Assert.Contains("Off. Nothing outside this computer", page.Markup, StringComparison.Ordinal));
+        Assert.Equal([true, false], shell.Asked);
+    }
+
+    [Fact]
+    public void A_switch_that_could_not_be_changed_says_why_and_changes_nothing()
+    {
+        var shell = new SwitchShell(Library) { On = false, Problem = "The setting could not be saved: disk full" };
+        var page = RenderDevices(browserPort: null, shell: shell);
+
+        page.WaitForElement("button.ns-button-primary").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("disk full", page.Markup, StringComparison.Ordinal));
+        Assert.Contains("Off. Nothing outside this computer", page.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_host_with_no_switch_of_its_own_says_where_it_is_turned_on()
+    {
+        var page = RenderDevices(browserPort: null, shell: new SwitchShell(Library) { HasSwitch = false });
+
+        page.WaitForAssertion(() => Assert.Contains("It is turned on when NeonSift starts", page.Markup, StringComparison.Ordinal));
+        Assert.Empty(page.FindAll("button"));
     }
 
     [Fact]
@@ -169,6 +227,36 @@ public sealed class DevicesTests : UiTestContext
 
         page.WaitForAssertion(() => Assert.Single(page.FindAll(".ns-folders li")));
         Assert.Empty(page.FindAll("button"));
+    }
+
+    /// <summary>An app with the switch: turning it changes what the engine then says, as a restart does.</summary>
+    private sealed class SwitchShell(LibraryClient library) : IHostShell
+    {
+        public bool HasSwitch { get; init; } = true;
+
+        public bool On { get; set; }
+
+        public string? Problem { get; init; }
+
+        public List<bool> Asked { get; } = [];
+
+        public bool? LanAccess => HasSwitch ? On : null;
+
+        public Task<string?> SetLanAccessAsync(bool on, CancellationToken cancellationToken = default)
+        {
+            Asked.Add(on);
+            if (Problem is null)
+            {
+                On = on;
+                library.Lan = on ? new LanStatus(true, 7311, ["192.168.4.20"], Fingerprint) : new LanStatus(false, null, [], null);
+            }
+
+            return Task.FromResult(Problem);
+        }
+
+        public Task<string?> PickFolderAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
+        public Task<string?> RevealAsync(string path, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
 
     /// <summary>A clock moved by hand, a second at a time, that fires the screen's timer as it goes.</summary>
@@ -266,6 +354,25 @@ public sealed class PairingTextTests
         Assert.Equal("#482913", link.Fragment);
         Assert.Empty(link.Query);
     }
+
+    [Fact]
+    public void The_apps_qr_holds_where_the_engine_is_the_code_and_the_certificate_to_expect()
+    {
+        var lan = new LanStatus(true, 7311, ["192.168.4.20", "10.0.0.4"], "E2:DB:01:3F:8A:69:05:13:50:02:1B:72:F5:37:B7:D4:2C:9E:82:33:F7:F7:5F:EF:4D:70:64:36:0D:E8:5D:58");
+
+        var read = PairingLink.TryParse(PairingText.AppLink(lan, "482913"));
+
+        Assert.NotNull(read);
+        Assert.Equal((7311, "482913", "E2DB013F8A69051350021B72F537B7D42C9E8233F7F75FEF4D7064360DE85D58"), (read.Port, read.Code, read.CertificateSha256));
+        Assert.Equal(["192.168.4.20", "10.0.0.4"], read.Hosts);
+    }
+
+    [Theory]
+    [InlineData(false, 7311, "192.168.4.20", "E2:DB")]      // no certificate worth the name
+    [InlineData(true, 7311, null, null)]
+    [InlineData(true, null, "192.168.4.20", null)]
+    public void Without_an_address_a_port_and_a_certificate_there_is_no_qr_for_the_app(bool enabled, int? port, string? address, string? fingerprint) =>
+        Assert.Null(PairingText.AppLink(new LanStatus(enabled, port, address is null ? [] : [address], fingerprint), "482913"));
 
     [Fact]
     public void A_qr_is_a_square_path_with_a_quiet_border()

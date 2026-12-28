@@ -50,3 +50,30 @@ export function scrollToRow(element, row, rowHeight) {
     const top = element.getBoundingClientRect().top + window.scrollY + row * rowHeight;
     window.scrollTo({ top: Math.max(0, top - window.innerHeight / 3) });
 }
+
+// Back (a phone's button or gesture, a browser's arrow) closes the photo that is open, where
+// it would otherwise leave the page behind it, or on a phone the whole app. An entry is put
+// in the history while the photo is open; going back over it is the signal. Closed any other
+// way, the entry is taken out again so that Back does not then do nothing once.
+export function closeOnBack(dotnet) {
+    let open = true;
+    history.pushState({ neonsiftPhoto: true }, "");
+    const onBack = () => {
+        if (open) {
+            open = false;
+            dotnet.invokeMethodAsync("OnBack");
+        }
+    };
+    window.addEventListener("popstate", onBack);
+    return {
+        dispose: () => {
+            window.removeEventListener("popstate", onBack);
+            if (open) {
+                open = false;
+                if (history.state && history.state.neonsiftPhoto) {
+                    history.back();
+                }
+            }
+        }
+    };
+}

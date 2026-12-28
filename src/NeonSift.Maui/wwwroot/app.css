@@ -14,3 +14,12 @@ html, body { background: var(--ns-ground); }
 
 #blazor-error-ui { display: none; position: fixed; inset: auto 0 0 0; z-index: 100; padding: .6rem 1.25rem; background: var(--ns-neon); color: var(--ns-ground); }
 #blazor-error-ui a { color: inherit; margin-left: .75rem; }
+
+/* The phone's pairing screen: one thing per line, each field under its own label. */
+.ns-gate form { display: grid; gap: .75rem; }
+.ns-gate .ns-field { margin: 0; }
+.ns-gate .ns-field label { flex-basis: 100%; color: var(--ns-muted); }
+.ns-gate .ns-field input { flex-basis: 100%; min-width: 0; }
+.ns-gate .ns-fingerprint code { overflow-wrap: anywhere; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.ns-gate-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 720px) { .ns-gate { padding: 1.25rem .9rem; place-content: start; padding-top: 3rem; } }

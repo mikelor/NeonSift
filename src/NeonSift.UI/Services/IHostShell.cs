@@ -15,4 +15,21 @@ public interface IHostShell
     /// selected. Returns null when it did, otherwise why not, in words for a person.
     /// </summary>
     Task<string?> RevealAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether access from other devices is switched on in this app, or null when this app
+    /// has no such switch (it did not start the engine, so it is not its to restart).
+    /// <para>
+    /// The switch is here and not in the engine's API on purpose: it is something only the
+    /// person at the machine does, and nothing a page or a paired device can reach.
+    /// </para>
+    /// </summary>
+    bool? LanAccess => null;
+
+    /// <summary>
+    /// Switches access from other devices on or off and starts the engine again with the
+    /// choice. Returns null when done, otherwise why not, in words for a person.
+    /// </summary>
+    Task<string?> SetLanAccessAsync(bool on, CancellationToken cancellationToken = default) =>
+        Task.FromResult<string?>("This app cannot change that.");
 }

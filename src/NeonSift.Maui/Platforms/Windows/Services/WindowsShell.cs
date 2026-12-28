@@ -7,8 +7,44 @@ using Windows.Storage.Pickers;
 namespace NeonSift.Maui.Services;
 
 /// <summary>The folder dialog and Explorer, for the screens that ask through <see cref="IHostShell"/>.</summary>
-internal sealed partial class WindowsShell(ILogger<WindowsShell> logger) : IHostShell
+internal sealed partial class WindowsShell(ILogger<WindowsShell> logger, HostSettings? settings = null, EngineSupervisor? supervisor = null) : IHostShell
 {
+    // Only where this app started the engine: an engine the AppHost started is the AppHost's to configure.
+    public bool? LanAccess => settings is not null && supervisor is not null ? settings.LanAccess : null;
+
+    public Task<string?> SetLanAccessAsync(bool on, CancellationToken cancellationToken = default)
+    {
+        if (settings is null || supervisor is null)
+        {
+            return Task.FromResult<string?>("NeonSift was started by another program here, and that program decides this.");
+        }
+
+        try
+        {
+            if (settings.LanAccess != on)
+            {
+                settings.SetLanAccess(on);
+                LogLanAccess(on);
+
+                // The engine reads the switch only when it starts.
+                supervisor.Restart();
+            }
+
+            return Task.FromResult<string?>(null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogSettingNotKept(ex);
+            return Task.FromResult<string?>($"The setting could not be saved: {ex.Message}");
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Access from other devices set to {On}; the engine is being started again")]
+    private partial void LogLanAccess(bool on);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The setting for access from other devices could not be saved")]
+    private partial void LogSettingNotKept(Exception exception);
+
     public async Task<string?> PickFolderAsync(CancellationToken cancellationToken = default)
     {
         if (Application.Current?.Windows.FirstOrDefault()?.Handler?.PlatformView is not Microsoft.UI.Xaml.Window window)
