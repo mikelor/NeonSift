@@ -17,24 +17,47 @@ public sealed class EngineIdentity
 
     public bool IsKnown { get; private set; }
 
-    public void BecomeOwner(string? launchToken) => (IsKnown, Token) = (true, launchToken);
+    /// <summary>Whether the session is a paired device, not the owner.</summary>
+    public bool IsDevice { get; private set; }
+
+    /// <summary>
+    /// Raised once, when the engine has refused this device's token: the device was removed
+    /// while its page was open. The page is then sent to start again, which ends at pairing.
+    /// Raised on whatever thread the refused call finished on.
+    /// </summary>
+    public event Action? DeviceRefused;
+
+    /// <summary>Whether the engine has refused this device's token.</summary>
+    public bool WasRefused => Volatile.Read(ref _refused) != 0;
+
+    private int _refused;
+
+    public void BecomeOwner(string? launchToken) => (IsKnown, IsDevice, Token) = (true, false, launchToken);
 
     public void BecomeDevice(string deviceToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(deviceToken);
-        (IsKnown, Token) = (true, deviceToken);
+        (IsKnown, IsDevice, Token) = (true, true, deviceToken);
+    }
+
+    internal void NoteRefused()
+    {
+        if (IsDevice && Interlocked.Exchange(ref _refused, 1) == 0)
+        {
+            DeviceRefused?.Invoke();
+        }
     }
 }
 
 /// <summary>Puts the session's token on each call to the engine, and stops the calls of a session that is nobody.</summary>
 internal sealed class IdentityHandler(EngineIdentity identity) : DelegatingHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (!identity.IsKnown)
         {
             // Never sent: an engine started by hand with no token would answer it as the owner.
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request });
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request };
         }
 
         if (identity.Token is { Length: > 0 } token)
@@ -42,6 +65,14 @@ internal sealed class IdentityHandler(EngineIdentity identity) : DelegatingHandl
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
-        return base.SendAsync(request, cancellationToken);
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            // Only a removed device's token is answered so. The screen that asked still gets
+            // its answer; the session is told, and leaves for the pairing page.
+            identity.NoteRefused();
+        }
+
+        return response;
     }
 }
