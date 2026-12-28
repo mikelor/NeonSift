@@ -62,7 +62,8 @@ a { color: inherit; }
 .ns-cell { position: relative; flex: 0 0 var(--ns-cell); width: var(--ns-cell); height: var(--ns-cell); padding: 0 var(--ns-gap) var(--ns-gap) 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ns-cell img, .ns-cell .ns-blank { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--ns-surface); }
 .ns-cell:focus-visible { outline: none; }
-.ns-cell:focus-visible::after { content: ""; position: absolute; inset: 0 var(--ns-gap) var(--ns-gap) 0; border: 3px solid var(--ns-neon); pointer-events: none; }
+.ns-cell:focus-visible::after { content: ""; position: absolute; inset: 0 var(--ns-gap) var(--ns-gap) 0; border: 3px solid var(--ns-neon); box-shadow: inset 0 0 0 2px var(--ns-ground); pointer-events: none; }
+/* The dark line inside the ring is for photographs of sky and water, which are the ring's own colour. */
 .ns-blank { display: grid; place-items: center; padding: .5rem; color: var(--ns-muted); font-size: .8rem; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ns-month { position: absolute; left: 0; top: 0; padding: .15rem .55rem .2rem; background: var(--ns-ground); font-family: var(--ns-display); font-size: .82rem; font-weight: 600; border-bottom-right-radius: 6px; pointer-events: none; }
 .ns-mark { position: absolute; left: .4rem; bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); pointer-events: none; }

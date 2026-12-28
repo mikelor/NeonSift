@@ -21,7 +21,8 @@
 
     <!-- The icon beside NeonSift under Installed apps: the app's own icon file, which holds
          the small mark at the sizes that list is drawn in. The Start menu shortcut needs
-         nothing here: it shows the icon inside NeonSift.exe, made from the same file. -->
+         nothing here: it shows the icon inside NeonSift.exe, which the app build puts there
+         from this same appicon.ico (ApplicationIcon in NeonSift.Maui.csproj). -->
     <Icon Id="NeonSiftIcon.ico" SourceFile="$(sys.SOURCEFILEDIR)..\src\NeonSift.Maui\Platforms\Windows\appicon.ico" />
     <Property Id="ARPPRODUCTICON" Value="NeonSiftIcon.ico" />
 

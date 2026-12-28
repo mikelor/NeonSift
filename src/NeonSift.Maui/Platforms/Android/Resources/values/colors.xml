@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The bars at the top and bottom of the phone, and what MainPage.xaml paints behind
+         them, stay the app's grey ground on purpose: they are there the whole time the
+         photographs are, and the Night screens (splash, pairing, waiting) are passed
+         through. On those the bars are a shade apart from the page (1.08 : 1). -->
     <color name="colorPrimary">#1a1a1b</color>
     <color name="colorPrimaryDark">#1a1a1b</color>
     <color name="colorAccent">#5fd8e8</color>

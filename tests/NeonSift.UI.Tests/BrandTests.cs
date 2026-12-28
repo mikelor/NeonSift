@@ -64,7 +64,43 @@ public sealed class BrandTests : UiTestContext
         Assert.DoesNotContain("#ff5a36", css, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string Stylesheet()
+    [Fact]
+    public void Without_motion_the_mark_is_lit_and_still()
+    {
+        var css = Stylesheet();
+        var motion = css.IndexOf("@media (prefers-reduced-motion: no-preference)", StringComparison.Ordinal);
+        var rule = css.IndexOf(".ns-pulse-mark-glow { opacity: .3; }", StringComparison.Ordinal);
+
+        // The plain rules come first and say nothing of the prism, which is then fully lit.
+        Assert.True(rule >= 0 && rule < motion);
+        Assert.DoesNotContain(".ns-pulse-mark-prism", css[..motion], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_drawings_of_the_mark_that_are_kept_in_two_places_agree()
+    {
+        // The pulsing mark: the brand file and the component.
+        Assert.Equal(Shapes(Read("docs", "brand", "neonsift-mark-pulse.svg")), Shapes(Read("src", "NeonSift.UI", "Components", "PulsingMark.razor")));
+
+        // The small mark's hexagon and prism are the pulsing mark's and the one-colour mark's hexagon.
+        var small = Shapes(Read("docs", "brand", "neonsift-mark-small.svg"));
+        Assert.Equal(small, Shapes(Read("docs", "brand", "neonsift-mark-pulse.svg")).Distinct());
+        Assert.Contains(small[0], Shapes(Read("docs", "brand", "neonsift-mark-mono.svg")));
+
+        // The phone's splash is the icon's foreground on a larger canvas.
+        Assert.Equal(Drawing(Read("src", "NeonSift.Maui", "Resources", "AppIcon", "appiconfg.svg")), Drawing(Read("src", "NeonSift.Maui", "Resources", "Splash", "splash.svg")));
+    }
+
+    /// <summary>The d of every path, in order.</summary>
+    private static string[] Shapes(string svg) =>
+        [.. System.Text.RegularExpressions.Regex.Matches(svg, " d=\"([^\"]+)\"").Select(m => m.Groups[1].Value)];
+
+    /// <summary>Everything from the definitions on: what is drawn, without the canvas or the comment.</summary>
+    private static string Drawing(string svg) => svg[svg.IndexOf("<defs>", StringComparison.Ordinal)..];
+
+    private static string Stylesheet() => Read("src", "NeonSift.UI", "wwwroot", "neonsift.css");
+
+    private static string Read(params string[] path)
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "NeonSift.slnx")))
@@ -73,6 +109,6 @@ public sealed class BrandTests : UiTestContext
         }
 
         Assert.NotNull(folder);
-        return File.ReadAllText(Path.Combine(folder.FullName, "src", "NeonSift.UI", "wwwroot", "neonsift.css")).ReplaceLineEndings("\n");
+        return File.ReadAllText(Path.Combine([folder.FullName, .. path])).ReplaceLineEndings("\n");
     }
 }
