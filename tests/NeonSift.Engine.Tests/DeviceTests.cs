@@ -71,7 +71,7 @@ public sealed class DeviceTests : IAsyncDisposable
             Assert.Equal("pairing_refused", (await refused.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.ApiError, Token))!.Code);
         }
 
-        // The right code, too late: it went with the fifth wrong one, and the answer is the same.
+        // The right code, too late: it went with the last wrong one allowed, and the answer is the same.
         Assert.Null(await new NeonSiftHttpClient(http).ClaimPairingAsync(code.Code, "Guesser", Token));
         Assert.Empty(await Owner().GetDevicesAsync(Token));
     }
@@ -317,6 +317,61 @@ public sealed class PairingLogicTests
         Assert.False(codes.TryRedeem(code));
         clock.Now = expires.AddMinutes(-1);
         Assert.False(codes.TryRedeem(code));        // gone for good, not waiting for the clock to go back
+    }
+
+    [Fact]
+    public void One_address_guessing_wrong_is_shut_out_and_cannot_take_the_code_from_the_person_pairing()
+    {
+        var codes = new PairingCodes(new Clock());
+        var (code, _) = codes.Create();
+        var wrong = code == "000000" ? "000001" : "000000";
+        var guesser = System.Net.IPAddress.Parse("192.168.4.99");
+        var phone = System.Net.IPAddress.Parse("192.168.4.20");
+
+        // Far more guesses than one address is allowed: only the first few count against the code.
+        for (var guess = 0; guess < PairingCodes.WrongGuessesAllowed * 3; guess++)
+        {
+            Assert.False(codes.TryRedeem(wrong, guesser));
+        }
+
+        // Shut out even with the right code, and as an IPv4 address seen through IPv6.
+        Assert.False(codes.TryRedeem(code, guesser));
+        Assert.False(codes.TryRedeem(code, guesser.MapToIPv6()));
+
+        // The person pairing is not affected.
+        Assert.True(codes.TryRedeem(code, phone));
+    }
+
+    [Fact]
+    public void Wrong_guesses_from_many_addresses_withdraw_the_code_in_the_end()
+    {
+        var codes = new PairingCodes(new Clock());
+        var (code, _) = codes.Create();
+        var wrong = code == "000000" ? "000001" : "000000";
+
+        for (var guess = 0; guess < PairingCodes.WrongGuessesAllowed; guess++)
+        {
+            Assert.False(codes.TryRedeem(wrong, System.Net.IPAddress.Parse($"192.168.4.{100 + guess}")));
+        }
+
+        Assert.False(codes.TryRedeem(code, System.Net.IPAddress.Parse("192.168.4.20")));
+    }
+
+    [Fact]
+    public void A_new_code_gives_every_address_its_guesses_back()
+    {
+        var codes = new PairingCodes(new Clock());
+        var (first, _) = codes.Create();
+        var wrong = first == "000000" ? "000001" : "000000";
+        var address = System.Net.IPAddress.Parse("192.168.4.20");
+        for (var guess = 0; guess < PairingCodes.WrongGuessesPerAddress; guess++)
+        {
+            Assert.False(codes.TryRedeem(wrong, address));
+        }
+
+        var (second, _) = codes.Create();
+
+        Assert.True(codes.TryRedeem(second, address));
     }
 
     [Fact]

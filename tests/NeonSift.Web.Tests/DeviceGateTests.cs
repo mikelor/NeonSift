@@ -143,6 +143,26 @@ public sealed class DeviceGateTests : IDisposable
     }
 
     [Fact]
+    public async Task An_address_that_keeps_sending_wrong_codes_is_no_longer_passed_on_to_the_engine()
+    {
+        _engine.CodeIsRight = false;
+        await using var host = Host(from: Phone);
+        var browser = Browser(host);
+        for (var guess = 0; guess < 8; guess++)
+        {
+            using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["code"] = "000000" });
+            using var response = await browser.PostAsync("/pair", form, Token);
+
+            // The same answer every time: nothing says the guesses ran out.
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Contains("That code is not right, or it has run out", await response.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
+        }
+
+        // The engine heard only the first few, so the code's own guesses are not used up.
+        Assert.Equal(5, _engine.Seen.Count(seen => seen.Path == "/api/v1/pairing/claim"));
+    }
+
+    [Fact]
     public async Task Pairing_is_asked_of_the_engine_as_nobody_and_gives_the_browser_a_cookie_that_does_not_show_the_token()
     {
         await using var host = Host(from: Phone);
