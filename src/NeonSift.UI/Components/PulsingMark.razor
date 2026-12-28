@@ -1,0 +1,20 @@
+@* The mark as a neon tube that breathes: shown while the app waits on something it cannot
+   hurry (its engine starting, the phone looking for the computer). Decoration only: the
+   words beside it say what is happening, so it is hidden from a screen reader. The drawing
+   is docs/brand/neonsift-mark-pulse.svg; the motion is in neonsift.css and stops when the
+   system asks for reduced motion. *@
+<svg class="ns-pulse-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <defs>
+        <linearGradient id="ns-pulse-mark-neon" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="14" y2="0">
+            <stop offset="0" stop-color="#5FD8E8" />
+            <stop offset="0.5" stop-color="#7AA6DC" />
+            <stop offset="1" stop-color="#B07CF0" />
+        </linearGradient>
+    </defs>
+    <path class="ns-pulse-mark-glow" d="M8,2 L13.2,5 V11 L8,14 L2.8,11 V5 Z" fill="none" stroke="url(#ns-pulse-mark-neon)" stroke-width="3.4" stroke-linejoin="round" />
+    <path d="M8,2 L13.2,5 V11 L8,14 L2.8,11 V5 Z" fill="none" stroke="url(#ns-pulse-mark-neon)" stroke-width="1.2" stroke-linejoin="round" />
+    <g class="ns-pulse-mark-prism">
+        <path d="M8,5 L5.5,9.5 L8,11 Z" fill="#BDF1F8" />
+        <path d="M8,5 L10.5,9.5 L8,11 Z" fill="#DCC6FB" />
+    </g>
+</svg>

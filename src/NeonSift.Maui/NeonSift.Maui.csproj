@@ -68,6 +68,13 @@
               Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
   </ItemGroup>
 
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <!-- What the phone shows while the app loads: the mark on Night, no text. Windows has
+         no splash for an unpackaged app; its window is Night until the first screen is
+         drawn (MainPage.xaml, app.css). -->
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B1220" BaseSize="160,160" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />

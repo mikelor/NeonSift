@@ -39,12 +39,12 @@ else
                 <p class="ns-gate-detail">The engine's log is in @Engine.LogPath</p>
                 break;
             case EngineState.Waiting waiting:
-                <div class="ns-gate-pulse" aria-hidden="true"></div>
+                <PulsingMark />
                 <h1>Starting again…</h1>
                 <p class="ns-gate-detail">@waiting.Reason</p>
                 break;
             default:
-                <div class="ns-gate-pulse" aria-hidden="true"></div>
+                <PulsingMark />
                 <h1>Starting NeonSift…</h1>
                 <p class="ns-gate-detail">Opening your catalog.</p>
                 break;

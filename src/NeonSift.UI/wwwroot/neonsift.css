@@ -1,5 +1,8 @@
 /* NeonSift. A light table for photographs: neutral greys so the pictures keep their own
-   colour, one accent (the red-orange of real neon), system type so nothing is fetched. */
+   colour, system type so nothing is fetched. The colours are the style guide's
+   (docs/brand/STYLE_GUIDE.md): cyan for focus and the active item, violet for "like this
+   photo", coral for what is wrong or cannot be undone. Night is the brand ground, used
+   only where the app is not yet showing photographs: starting, waiting and pairing. */
 
 :root {
     color-scheme: dark;
@@ -8,7 +11,10 @@
     --ns-rule: #34363a;
     --ns-text: #eceae6;
     --ns-muted: #9b9993;
-    --ns-neon: #ff5a36;
+    --ns-neon: #5fd8e8;
+    --ns-violet: #b07cf0;
+    --ns-coral: #ff6b5a;
+    --ns-night: #0b1220;
     --ns-amber: #e2a93b;
     --ns-ok: #8fbf9a;
     --ns-bar: 2.25rem;
@@ -61,7 +67,7 @@ a { color: inherit; }
 .ns-month { position: absolute; left: 0; top: 0; padding: .15rem .55rem .2rem; background: var(--ns-ground); font-family: var(--ns-display); font-size: .82rem; font-weight: 600; border-bottom-right-radius: 6px; pointer-events: none; }
 .ns-mark { position: absolute; left: .4rem; bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); pointer-events: none; }
 .ns-mark-offline { color: var(--ns-amber); }
-.ns-mark-missing { color: var(--ns-neon); }
+.ns-mark-missing { color: var(--ns-coral); }
 .ns-mark-failed, .ns-mark-pending { color: var(--ns-muted); }
 .ns-cell-offline img { filter: saturate(.35) brightness(.8); }
 .ns-cell-missing img { filter: grayscale(1) brightness(.55); }
@@ -74,7 +80,7 @@ a { color: inherit; }
 .ns-search-box { flex: 1 1 auto; min-width: 0; max-width: 46rem; font: inherit; font-size: 1.05rem; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .5rem .8rem; }
 .ns-search-box::placeholder { color: var(--ns-muted); }
 .ns-search-box:focus-visible { outline-offset: 0; border-color: transparent; }
-.ns-like { flex: none; display: flex; align-items: center; gap: .5rem; max-width: 40%; padding-right: .75rem; background: var(--ns-surface); border: 1px solid var(--ns-neon); border-radius: 6px; overflow: hidden; }
+.ns-like { flex: none; display: flex; align-items: center; gap: .5rem; max-width: 40%; padding-right: .75rem; background: var(--ns-surface); border: 1px solid var(--ns-violet); border-radius: 6px; overflow: hidden; }
 .ns-like img { width: 2.3rem; height: 2.3rem; object-fit: cover; display: block; }
 .ns-like-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-like:not(:has(img)) { padding: .5rem .75rem; }
@@ -106,7 +112,7 @@ a { color: inherit; }
 .ns-close { position: absolute; top: .75rem; right: .75rem; }
 .ns-position { color: var(--ns-muted); font-variant-numeric: tabular-nums; margin: 0 0 1.25rem; }
 .ns-notice { border-left: 3px solid var(--ns-amber); padding: .1rem 0 .1rem .75rem; margin: 0 0 1.25rem; }
-.ns-notice-missing { border-left-color: var(--ns-neon); }
+.ns-notice-missing { border-left-color: var(--ns-coral); }
 
 .ns-facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; margin: 0; }
 .ns-facts dt { color: var(--ns-muted); }
@@ -117,11 +123,11 @@ a { color: inherit; }
 .ns-button:hover { border-color: var(--ns-muted); }
 .ns-button:disabled { opacity: .5; cursor: default; }
 .ns-button-primary { background: var(--ns-text); color: var(--ns-ground); border-color: var(--ns-text); font-weight: 600; }
-.ns-button-danger { border-color: var(--ns-neon); color: var(--ns-neon); }
+.ns-button-danger { border-color: var(--ns-coral); color: var(--ns-coral); }
 .ns-button-quiet { background: none; border-color: transparent; color: var(--ns-muted); }
 .ns-field { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 .5rem; }
 .ns-field input { flex: 1 1 18rem; font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .4rem .7rem; }
-.ns-error { color: var(--ns-neon); }
+.ns-error { color: var(--ns-coral); }
 .ns-section { margin: 0 0 2.5rem; }
 
 /* Folder list */
@@ -144,10 +150,25 @@ a { color: inherit; }
 .ns-statusbar-spacer { flex: 1; }
 .ns-statusbar .ns-button { padding: .1rem .6rem; font-size: .82rem; }
 
+/* The pulsing mark (PulsingMark.razor): the tube stays lit, a wider one behind it swells
+   and fades, and the prism brightens with it. Still, and fully lit, without motion. */
+.ns-pulse-mark { display: block; width: 3.5rem; height: 3.5rem; overflow: visible; }
+.ns-pulse-mark-glow { opacity: .3; }
+
 @media (prefers-reduced-motion: no-preference) {
     .ns-lamp-busy { animation: ns-pulse 1.6s ease-in-out infinite; }
     @keyframes ns-pulse { 50% { opacity: .35; } }
+    .ns-pulse-mark-glow { opacity: .12; animation: ns-mark-glow 1.8s ease-in-out infinite; }
+    .ns-pulse-mark-prism { opacity: .7; animation: ns-mark-prism 1.8s ease-in-out infinite; }
+    @keyframes ns-mark-glow { 50% { opacity: .5; } }
+    @keyframes ns-mark-prism { 50% { opacity: 1; } }
 }
+
+/* Brand ground: the screens shown before there are photographs to judge (the app waiting
+   for its engine, the phone pairing or looking for the computer, a browser pairing) sit
+   on Night with the guide's text colours, not on the grey table. */
+body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
+.ns-gate, .ns-pair { --ns-ground: var(--ns-night); --ns-surface: #101b2b; --ns-rule: #24344a; --ns-text: #f2fbff; --ns-muted: #9fb1c7; color: var(--ns-text); }
 
 @media (max-width: 720px) {
     .ns-header { gap: 1rem; padding: .6rem .75rem; }
@@ -186,7 +207,7 @@ a { color: inherit; }
 .ns-pair input { font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .5rem .7rem; width: 100%; }
 .ns-pair input.ns-pair-code { font-family: var(--ns-display); font-size: 2rem; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; text-align: center; }
 .ns-pair button { margin-top: 1rem; padding: .6rem .9rem; font-size: 1.05rem; }
-.ns-pair-problem { color: var(--ns-neon); border-left: 3px solid var(--ns-neon); padding-left: .75rem; }
+.ns-pair-problem { color: var(--ns-coral); border-left: 3px solid var(--ns-coral); padding-left: .75rem; }
 .ns-pair-where, .ns-pair-detail, .ns-pair-optional { color: var(--ns-muted); }
 .ns-choice { display: flex; gap: .5rem; margin: 0 0 1rem; }
 .ns-choice .ns-button[aria-pressed="true"] { border-color: var(--ns-neon); color: var(--ns-text); }

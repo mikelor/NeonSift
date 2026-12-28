@@ -1277,8 +1277,11 @@ As built in sprint 5 (browse):
   saver to be turned off or the machine to cool.
 * **Engine** names the backend in use ("Snapdragon NPU", "CPU") and, under it, any backend
   that was preferred but could not be used, with the reason.
-* The look is deliberately quiet so the photos carry the colour: neutral dark greys, one
-  accent, system fonts only. Nothing is fetched from the network.
+* The look is deliberately quiet so the photos carry the colour: neutral dark greys,
+  system fonts only, and the style guide's colours used sparingly (`docs/brand/STYLE_GUIDE.md`):
+  cyan for focus and the active item, violet for "like this photo", coral for what is wrong
+  or cannot be undone. The screens shown before there are photographs (starting, waiting,
+  pairing) sit on the brand's Night with the pulsing mark. Nothing is fetched from the network.
 
 ### 10. Milestones
 
@@ -1315,6 +1318,8 @@ The reference hardware is a Snapdragon X2 Elite PC and an Android phone.
 | 10 | Feb 27 – Mar 5 | LAN access and pairing | M5 |
 | 11 | Mar 6 – Mar 12 | Android companion | M5 |
 | 12 | Mar 13 – Mar 19 | Hardening and v0.1 | v0.1 |
+| 13 | Mar 20 – Mar 26 | Backlog after v0.1 | after v0.1 |
+| 14 | Mar 27 – Apr 2 | Branding | after v0.1 |
 
 Spikes to run during M0, because their answers can change the plan:
 WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under Native AOT ·

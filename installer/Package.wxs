@@ -19,6 +19,12 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/mikelor/NeonSift" />
     <Property Id="ARPNOMODIFY" Value="1" />
 
+    <!-- The icon beside NeonSift under Installed apps: the app's own icon file, which holds
+         the small mark at the sizes that list is drawn in. The Start menu shortcut needs
+         nothing here: it shows the icon inside NeonSift.exe, made from the same file. -->
+    <Icon Id="NeonSiftIcon.ico" SourceFile="$(sys.SOURCEFILEDIR)..\src\NeonSift.Maui\Platforms\Windows\appicon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="NeonSiftIcon.ico" />
+
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="NeonSift" />
