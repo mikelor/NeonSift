@@ -1,6 +1,8 @@
 @inject EngineIdentity Identity
 @inject LaunchToken Launch
 @inject WebLan Lan
+@inject NavigationManager Navigation
+@implements IDisposable
 
 <CascadingValue Value="_host" IsFixed="true">
     <Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="[UiAssembly.Assembly]">
@@ -34,7 +36,38 @@
             Identity.BecomeDevice(device);
         }
 
+        Identity.DeviceRefused += OnDeviceRefused;
+
         // Where another device's browser goes, for the Devices screen to say and to draw.
         _host = new HostContext(IsOnEngineMachine, BrowserPort: Lan.Enabled ? Lan.Port : null);
     }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _live = true;
+            if (Identity.WasRefused)
+            {
+                StartAgain();
+            }
+        }
+    }
+
+    private bool _live;
+
+    // The device was removed while this page was open. Loading the site afresh has the gate
+    // look at the cookie, find the device gone, take the cookie away and show the pairing
+    // page; left alone, every screen would say the engine is not answering.
+    private void OnDeviceRefused() => _ = InvokeAsync(() =>
+    {
+        if (_live)
+        {
+            StartAgain();
+        }
+    });
+
+    private void StartAgain() => Navigation.NavigateTo(Navigation.BaseUri, forceLoad: true);
+
+    public void Dispose() => Identity.DeviceRefused -= OnDeviceRefused;
 }

@@ -70,9 +70,49 @@ public sealed class EngineTokenTests
         Assert.Empty(engine.Authorizations);
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.Unauthorized, 1)]      // removed while its page was open
+    [InlineData(true, HttpStatusCode.Forbidden, 0)]         // asked for something a device may not have
+    [InlineData(true, HttpStatusCode.NotFound, 0)]
+    [InlineData(false, HttpStatusCode.Unauthorized, 0)]     // the owner is never sent to pair
+    public async Task A_device_the_engine_no_longer_knows_is_told_so_once_however_many_calls_are_refused(bool device, HttpStatusCode answer, int told)
+    {
+        using var engine = new RecordingEngine { Answer = answer };
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("services:engine:http:0", "http://engine.test:5310");
+            builder.ConfigureTestServices(services => services.AddHttpClient("INeonSiftClient").ConfigurePrimaryHttpMessageHandler(() => engine));
+        });
+        using var scope = factory.Services.CreateScope();
+        var identity = scope.ServiceProvider.GetRequiredService<EngineIdentity>();
+        var raised = 0;
+        identity.DeviceRefused += () => raised++;
+        if (device)
+        {
+            identity.BecomeDevice(new string('d', 64));
+        }
+        else
+        {
+            identity.BecomeOwner(EngineTokenValue);
+        }
+
+        var client = scope.ServiceProvider.GetRequiredService<INeonSiftClient>();
+        for (var call = 0; call < 3; call++)
+        {
+            // The screen that asked still gets the engine's answer, as an error it shows.
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetVolumesAsync(Token));
+        }
+
+        Assert.Equal(3, engine.Authorizations.Count);
+        Assert.Equal(told, raised);
+        Assert.Equal(told == 1, identity.WasRefused);
+    }
+
     private sealed class RecordingEngine : HttpMessageHandler
     {
         public List<string?> Authorizations { get; } = [];
+
+        public HttpStatusCode Answer { get; init; } = HttpStatusCode.NotFound;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -81,7 +121,7 @@ public sealed class EngineTokenTests
                 Authorizations.Add(request.Headers.Authorization?.ToString());
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return Task.FromResult(new HttpResponseMessage(Answer));
         }
     }
 }
