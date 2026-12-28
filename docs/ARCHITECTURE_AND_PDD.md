@@ -333,10 +333,12 @@ As built in sprint 10 (LAN access and pairing):
     never holds the address or the token. They are answered `no-store`: nothing of the
     library is kept on the phone, and forgetting the computer leaves no pictures behind.
   * *Removed, or out of reach.* A 401 from the engine means the device was removed: the
-    library goes and the app offers to pair again. No answer when the app starts means
-    *Your computer is not answering*, retried every five seconds; a computer that stops
-    while the library is open is said in the status strip, and the library comes back by
-    itself. Why an address did not answer goes to the phone's own log, never the token. *Forget this computer* (on Engine) deletes what
+    library goes and the app offers to pair again. No answer, when the app starts or
+    while the library is open, means *Your computer is not answering*, retried every five
+    seconds, with *Forget this computer* beside it; the library comes back by itself. A
+    connection attempt that runs out of time counts as no answer, as a refusal does: a
+    computer that is off refuses nothing (found on the phone in sprint 11, where the
+    library stayed up over an engine that was gone). Why an address did not answer goes to the phone's own log, never the token. *Forget this computer* (on Engine) deletes what
     the phone keeps; the computer lists the phone until it is removed there, because a
     device cannot remove devices.
 * **Still open after sprint 11:** a code can be withdrawn by anyone on the network who

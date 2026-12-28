@@ -317,6 +317,42 @@ public sealed class RemoteGateTests : UiTestContext
     }
 
     [Fact]
+    public async Task A_computer_that_goes_silent_is_not_answering_just_as_one_that_refuses_is()
+    {
+        AlreadyPaired();
+        await _connection.StartAsync(Token);
+        var gate = RenderGate();
+        gate.WaitForElement("#library");
+
+        // Switched off, or gone from the network: connecting runs out of time and nothing refuses.
+        _computer.Silent = true;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _connection.Client.GetAsync(new Uri("api/v1/assets", UriKind.Relative), Token));
+        gate.WaitForAssertion(() => Assert.Contains("Your computer is not answering", gate.Markup, StringComparison.Ordinal));
+        Assert.Contains("Forget this computer", gate.Markup, StringComparison.Ordinal);
+
+        _computer.Silent = false;
+        gate.Find("button.ns-button-primary").Click();
+        gate.WaitForElement("#library");
+    }
+
+    [Fact]
+    public async Task A_request_the_screen_gave_up_itself_says_nothing_about_the_computer()
+    {
+        AlreadyPaired();
+        await _connection.StartAsync(Token);
+        var gate = RenderGate();
+        gate.WaitForElement("#library");
+
+        using var left = new CancellationTokenSource();
+        await left.CancelAsync();
+        _computer.Silent = true;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _connection.Client.GetAsync(new Uri("api/v1/assets", UriKind.Relative), left.Token));
+
+        Assert.IsType<RemoteState.Connected>(_connection.State);
+        Assert.NotEmpty(gate.FindAll("#library"));
+    }
+
+    [Fact]
     public async Task A_phone_that_has_not_let_the_app_onto_the_network_is_told_and_nothing_is_tried()
     {
         AlreadyPaired();
@@ -412,6 +448,9 @@ public sealed class RemoteGateTests : UiTestContext
 
         public bool Up { get; set; } = true;
 
+        /// <summary>Connecting runs out of time, as the real handler's connect timeout does.</summary>
+        public bool Silent { get; set; }
+
         public bool Knows { get; set; } = true;
 
         public string Code { get; set; } = "123456";
@@ -424,6 +463,11 @@ public sealed class RemoteGateTests : UiTestContext
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (Silent)
+            {
+                throw new TaskCanceledException("The connection attempt timed out.", new TimeoutException());
+            }
+
             if (!Up || Deaf.Contains(request.RequestUri!.Host))
             {
                 throw new HttpRequestException("Nothing answered.");

@@ -412,6 +412,15 @@ public sealed class RemoteConnection : IDisposable
                 owner.Lost(saved, new RemoteState.Unreachable(IsCertificate(ex)));
                 throw;
             }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Nobody gave this request up, so the connection attempt ran out of time: a
+                // computer that is off or has left the network does not refuse, it says
+                // nothing. That is not answering, the same as a refusal.
+                owner.AddressFailed?.Invoke(host, ex);
+                owner.Lost(saved, new RemoteState.Unreachable(CertificateChanged: false));
+                throw;
+            }
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
