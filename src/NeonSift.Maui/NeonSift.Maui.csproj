@@ -38,6 +38,11 @@
          needs an architecture even for a plain build: the machine's own unless one is given. -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
 
+    <!-- MAUI makes every icon size from one drawing, and the full mark is a blur below
+         48 px. This file holds the small mark at 16 to 40 px and the full mark above;
+         docs/brand/make-icons.py writes it. -->
+    <ApplicationIcon>Platforms\Windows\appicon.ico</ApplicationIcon>
+
     <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 

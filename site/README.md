@@ -9,8 +9,10 @@ One static page, published to <https://mikelor.github.io/NeonSift/> by
 * Colours, type and voice follow `docs/brand/STYLE_GUIDE.md`. The numbers come from
   section 5.2 of the design document, with the machine they were measured on.
 * Links are relative, because the page lives under `/NeonSift/`, not at the root.
-* `assets/icon.png` and `favicon.png` are the app icon (`docs/brand/neonsift-icon.svg`) as
-  the app build renders it, with rounded corners. `banner.jpg` is
+* `assets/icon.png` is the app icon (`docs/brand/neonsift-icon.svg`) as the app build
+  renders it, with rounded corners. The tab icon is the small mark: `favicon.svg` is a copy
+  of `docs/brand/neonsift-mark-small.svg`, and `favicon.png` is the same at 32 px for
+  browsers that want a picture, written by `docs/brand/make-icons.py`. `banner.jpg` is
   `docs/brand/neonsift-social.jpg`. `photos-grid.jpg` is the README's screenshot of
   generated pictures.
 * The pictures under the search box are drawn in `index.html` itself (the `<defs>` at the
