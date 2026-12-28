@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/neonsift-banner.jpg" alt="NeonSift: fast photo indexing, Neon SIMD cosine search" width="720"></p>
+
 # NeonSift
 
 [![CI](https://github.com/mikelor/NeonSift/actions/workflows/ci.yml/badge.svg)](https://github.com/mikelor/NeonSift/actions/workflows/ci.yml)
