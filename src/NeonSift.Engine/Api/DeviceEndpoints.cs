@@ -30,9 +30,10 @@ internal static partial class DeviceEndpoints
     }
 
     private static async Task<Results<Ok<PairedDevice>, JsonHttpResult<ApiError>>> ClaimAsync(
-        ClaimPairingRequest request, PairingCodes codes, DeviceRegistry devices, ILoggerFactory loggers, CancellationToken cancellationToken)
+        ClaimPairingRequest request, HttpContext context, PairingCodes codes, DeviceRegistry devices, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        if (!codes.TryRedeem(request.Code))
+        // The address is the connection's own, never one a header claims.
+        if (!codes.TryRedeem(request.Code, context.Connection.RemoteIpAddress))
         {
             // One answer for wrong, expired, used and withdrawn: a guesser learns nothing from it.
             LogRefused(loggers.CreateLogger("NeonSift.Engine.Api.DeviceEndpoints"));

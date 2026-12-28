@@ -1,0 +1,76 @@
+name: Release
+
+# Runs when a version tag is pushed. Builds the Windows installers and puts them on a
+# DRAFT release with their SHA-256 sums: a person reads the draft and publishes it by hand.
+# Nothing here signs anything (there is no certificate), and the Android app is not built
+# (it needs a signing key that is kept nowhere yet); see docs/ARCHITECTURE_AND_PDD.md 11.
+on:
+  push:
+    tags: ['v*']
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  NeonSiftAndroid: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Installer (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: win-x64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: The tag and the version in Directory.Build.props agree
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.NeonSiftVersion
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          if (-not ($version -eq $tag -or $version.StartsWith("$tag."))) {
+            throw "Tag ${{ github.ref_name }} does not match NeonSiftVersion $version."
+          }
+      - run: dotnet workload install maui-windows
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -Rid ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.rid }}
+          path: artifacts/installer/*.msi
+          if-no-files-found: error
+
+  draft-release:
+    name: Draft release
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the draft with the installers and their sums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd out
+          sha256sum *.msi > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          notes="../docs/release-notes/$TAG.md"
+          if [ -f "$notes" ]; then
+            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --notes-file "$notes" *.msi SHA256SUMS.txt
+          else
+            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --generate-notes *.msi SHA256SUMS.txt
+          fi

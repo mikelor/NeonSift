@@ -16,11 +16,21 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > photo is embedded (on the Snapdragon NPU where there is one, otherwise on the CPU) and you
 > can search by describing a picture in words, or ask for photos that look like one you have
 > open.
+> To install and use it without building anything, read the [user guide](docs/USER_GUIDE.md).
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
 ![The photo grid](docs/images/photos-grid.jpg)
 
 *Generated pictures, not anyone's photos.*
+
+## What stays on your machine
+
+Everything. NeonSift reads your photos where they are and never changes, moves or uploads
+them. The catalog, the thumbnails and the search index are files on your own disk. It has
+no account, no telemetry and no update check, and it downloads nothing: the search model
+is a file you put there yourself. Other devices reach it only if you turn that on, only on
+your own network, and only after you pair them. The one link the app can open, to the
+guide's page on adding the model, opens in your browser when you choose it.
 
 ## Prerequisites
 
@@ -177,9 +187,27 @@ where it is put:
 ./scripts/publish-app.ps1
 ```
 
-The folder (`artifacts\app\win-arm64`) is about 557 MB on ARM64 and needs nothing installed
+The folder (`artifacts\app\win-arm64`) is about 558 MB on ARM64 and needs nothing installed
 first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put it in
 `%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
+
+Make the installer from that folder (the WiX build tools come from NuGet the first time):
+
+```powershell
+./scripts/build-installer.ps1
+```
+
+The result is `artifacts\installer\NeonSift-<version>-arm64.msi`, about 150 MB. It installs
+for the person who runs it, without an administrator, and is not signed. The version is
+`NeonSiftVersion` in `Directory.Build.props`. Pushing a `v*` tag builds both installers and
+leaves a draft release ([release.yml](.github/workflows/release.yml)).
+
+Make a library of 100,000 generated photos to measure against (5 GB; the design document,
+5.2, has the numbers from the reference machine):
+
+```powershell
+dotnet run -c Release --project tests/NeonSift.Benchmarks -- make-library D:\NeonSiftTestLibrary
+```
 
 Publish the engine alone as a single native executable:
 

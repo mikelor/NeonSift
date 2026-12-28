@@ -6,4 +6,8 @@
     <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="NeonSift.Web.Tests" />
+  </ItemGroup>
+
 </Project>

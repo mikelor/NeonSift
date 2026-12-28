@@ -1,0 +1,28 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    The Windows installer: one MSI per architecture, made from the folder that
+    scripts/publish-app.ps1 builds (the app with the native engine beside it).
+    Not part of the solution: `dotnet build` of the repository never needs WiX.
+    Build it with scripts/build-installer.ps1.
+  -->
+  <PropertyGroup>
+    <InstallerPlatform Condition="'$(InstallerPlatform)' == ''">arm64</InstallerPlatform>
+    <AppFolder Condition="'$(AppFolder)' == ''">$(MSBuildThisFileDirectory)..\artifacts\app\win-$(InstallerPlatform)</AppFolder>
+    <OutputName>NeonSift-$(NeonSiftVersion)-$(InstallerPlatform)</OutputName>
+    <DefineConstants>AppFolder=$(AppFolder);NeonSiftVersion=$(NeonSiftVersion)</DefineConstants>
+    <!--
+      A per-user install puts files under the person's profile, which the validation
+      rules written for per-machine installs object to: ICE38 and ICE64 want a registry
+      key path and a RemoveFolder entry for every folder, ICE91 warns that the files
+      are per-user. The install is per-user on purpose (no administrator needed).
+
+      ICE03 and ICE60 are about the Language column, which WiX fills from each file's own
+      version resource: a few libraries the app carries (not NeonSift's own) declare a
+      language list Windows Installer's table cannot hold, or none. That column only
+      matters for patching a file in place, which a major upgrade never does.
+    -->
+    <SuppressIces>ICE03;ICE38;ICE60;ICE64;ICE91</SuppressIces>
+  </PropertyGroup>
+
+</Project>

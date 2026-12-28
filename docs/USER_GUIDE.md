@@ -1,0 +1,190 @@
+# Using NeonSift
+
+NeonSift keeps a catalog of the photos on your computer and its drives, and finds them by
+date or by describing what is in them. Everything happens on your own machine.
+
+This guide is for someone who has installed NeonSift and wants to use it. Building it from
+source is in the [README](../README.md).
+
+## What stays on your machine
+
+Everything. NeonSift never uploads a photo, a thumbnail, a search or a statistic, and it
+has no account and no telemetry. The catalog, the small copies it makes for browsing and
+the search data are files in a folder on your computer (see [Where things are kept](#where-things-are-kept)).
+
+Two things can cross a network, both only when you turn them on:
+
+* **Access from other devices** lets a phone or another computer *on your own network*
+  look through the library. It is off until you turn it on, and each device has to be
+  paired with a code shown on your screen.
+* **The search model** is a file you fetch once yourself (see [Search](#search-and-the-search-model)).
+  NeonSift does not download it for you.
+
+## What you need
+
+* Windows 11 on an ARM64 (Snapdragon) or x64 computer.
+* For search on a Snapdragon X computer, the built-in NPU is used when it is there; other
+  computers use the processor, which is slower but gives the same results.
+* For the phone app, Android 8 or later on the same Wi-Fi network as the computer.
+
+## Install
+
+Download the installer for your computer from the release page: `NeonSift-<version>-arm64.msi`
+for a Snapdragon computer, `NeonSift-<version>-x64.msi` for an Intel or AMD one. Open it.
+It installs for you alone and does not ask for an administrator.
+
+Windows may say the file is from an unknown publisher. NeonSift's installers are not
+signed with a paid certificate yet; choose **More info**, then **Run anyway**, if you
+trust where you got the file.
+
+Start NeonSift from the Start menu. To remove it, use **Settings > Apps > Installed apps**.
+Removing the app leaves your catalog where it is; see [Removing everything](#removing-everything).
+
+## Add your photo folders
+
+Open **Folders** and choose **Add a folder**. Pick a folder of photos: on the internal
+disk, an external drive or a network share. NeonSift starts looking through it at once,
+and you can add more while it works.
+
+NeonSift only reads your folders. It never moves, renames, changes or deletes a photo, and
+it writes nothing into them.
+
+What happens to each photo, in order:
+
+1. **Found and fingerprinted.** The file is noted with a fingerprint of its contents, so
+   a copy or a moved file is recognised and not treated as new.
+2. **Made browsable.** Its date, camera and size are read and two small copies are made:
+   one for the grid and one for looking at it large. The photo now appears under **Photos**.
+3. **Made searchable.** The search model looks at the photo once. After this it can be
+   found by describing it.
+
+The strip along the bottom of the window says what is going on and how many photos are
+left. You can browse and search while it works. On battery NeonSift slows the third step
+down so it does not drain the machine; plugged in, it runs at full speed.
+
+Formats: JPEG, PNG, TIFF and WebP always; HEIF and AVIF when Windows has the codec for
+them (free in the Microsoft Store as "HEIF Image Extensions" and "AV1 Video Extension");
+camera RAW files through the preview picture the camera stored in them. A file that cannot
+be read is listed with the reason and does not stop the rest.
+
+## Browse
+
+**Photos** shows everything, newest first, grouped by month. Scroll, or select a photo to
+see it large with what is known about it: when it was taken, the camera and lens, its
+size, and which folder and drive it is on. The arrow keys step through photos and Escape
+closes the photo.
+
+In the Windows app, **Show in Explorer** opens the photo's folder with the file selected.
+
+## Search and the search model
+
+Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
+night*, *birthday cake*. NeonSift shows the photos that match best, best first. You can
+narrow a search by the dates photos were taken, and by drive when you have more than one, with the filters under the box.
+
+From an open photo, **Find similar photos** searches by the picture itself.
+
+Search needs a model: a 1.4 GB set of files that NeonSift does not ship and does not
+download. This is the one part of setting up that is still a job for someone at ease with
+a command line; doing it from inside the app is on the list for after v0.1. Until it is there, everything else works and **Engine** says "the model is not
+installed" and which file is missing. To add it:
+
+1. Get the two halves of the SigLIP2 base (patch 16, 224) model from Qualcomm AI Hub.
+   This needs Python: `pip install qai-hub-models`, then
+   `qai-hub-models fetch siglip2 -r onnx -p float`. It is published under the Apache 2.0
+   licence.
+2. Get `tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face.
+3. Put the files in the `models` folder inside NeonSift's data folder
+   (`%LOCALAPPDATA%\NeonSift\models`), laid out like this:
+
+   ```
+   models\siglip2-float\siglip2-onnx-float\image_encoder_onnx\image_encoder.onnx  (and image_encoder.data)
+   models\siglip2-float\siglip2-onnx-float\text_encoder_onnx\text_encoder.onnx    (and text_encoder.data)
+   models\siglip2-tokenizer\tokenizer.model
+   ```
+4. Restart NeonSift. **Engine** now names the model, and the strip at the bottom counts
+   photos as they become searchable.
+
+## Drives that come and go
+
+Photos on an external drive or a network share stay in the catalog when the drive is not
+connected. You can still browse and search them, with their small copies; they are marked
+as not connected, and the photo's details say which drive holds the original. When the
+drive is connected again NeonSift notices and checks it for changes.
+
+A photo whose file has gone from a connected drive is marked as missing. It is not removed
+from the catalog by itself.
+
+## The phone app and other devices
+
+You can look through the library from an Android phone on the same Wi-Fi network.
+
+There are two ways. Any phone, tablet or other computer can use its **browser**: choose
+**A browser** when you show a pairing code and open the address it gives. The **NeonSift
+app for Android** is not among the v0.1 downloads yet; it is built from the source (the
+README says how), and the steps below are for it.
+
+1. On the computer, open **Devices** and turn on **access from other devices**. NeonSift
+   restarts its engine, which takes a few seconds. If Windows asks whether to allow
+   NeonSift on your network, allow it for private networks.
+2. Choose **Show a pairing code**, then **The NeonSift app**. A square code appears.
+3. On the phone, open the camera, point it at the square and open the link it offers. The
+   NeonSift app opens and asks whether to pair with that computer. Choose **Pair**.
+   On Android 17 the phone first asks whether NeonSift may reach devices on your network;
+   say yes, since that is how it reaches your computer.
+
+A code works once and for five minutes. If the camera will not read it, the phone app also
+lets you type the address, port and code shown on the computer; it then shows the
+computer's certificate fingerprint for you to compare with the one on **Devices** before
+it pairs.
+
+A paired device can browse and search. It cannot add or remove folders, and it never
+receives your original files, only the small copies.
+
+To stop a device, open **Devices** on the computer and remove it. It loses access at once.
+To stop all access, turn **access from other devices** off: nothing outside the computer
+can reach NeonSift then. On the phone, **Engine > Forget this computer** removes what the
+phone keeps about the computer.
+
+If the phone says **Your computer is not answering**, NeonSift is not running on the
+computer, access from other devices is off, or the phone is on another network. The phone
+keeps trying and comes back by itself.
+
+## Where things are kept
+
+Everything NeonSift makes is in one folder, `%LOCALAPPDATA%\NeonSift` (paste that into
+Explorer's address bar):
+
+| In it | What it is |
+|---|---|
+| `catalog.db` | The catalog: what was found, where, and what is known about each photo |
+| `thumbs` | The small copies used for browsing |
+| `models` | The search model, once you have put it there |
+| `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
+| `logs` | What the engine reported, for when something goes wrong |
+| `app-settings.json` | Whether access from other devices is on |
+| `lan-certificate.pfx` | The certificate other devices recognise your computer by |
+
+As a guide to size: 100,000 photos need about 7 GB here, most of it the small copies,
+plus the model.
+
+## Removing everything
+
+Uninstalling NeonSift removes the app and leaves the data folder, so installing again
+finds your catalog as it was. To remove everything, uninstall and then delete
+`%LOCALAPPDATA%\NeonSift`. Your photos are never touched by either.
+
+## When something is wrong
+
+* **Search finds nothing, or the box says photos are not searchable yet:** open **Engine**.
+  It says whether the model is installed and how many photos are still to be made
+  searchable.
+* **A folder shows fewer photos than it holds:** files NeonSift could not read are listed
+  with the reason; a format may need a codec from the Microsoft Store.
+* **The app says the engine is not answering:** it restarts its engine by itself. If it
+  keeps happening, the newest file in `%LOCALAPPDATA%\NeonSift\logs` says why.
+* **The phone will not pair:** check that both are on the same network, that access from
+  other devices is on, and that the code is less than five minutes old.
+
+Report a problem at <https://github.com/mikelor/NeonSift/issues>. Leave out photos and
+folder names you would not want public.

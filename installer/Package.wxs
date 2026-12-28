@@ -1,0 +1,50 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <!--
+    Installs for the person who runs it, without an administrator: the files go to
+    %LOCALAPPDATA%\Programs\NeonSift and a shortcut to the Start menu. A later version
+    replaces an earlier one. Removing it takes the program away and leaves the catalog,
+    thumbnails and model in %LOCALAPPDATA%\NeonSift, which the user guide says how to delete.
+  -->
+  <Package Name="NeonSift"
+           Manufacturer="NeonSift contributors"
+           Version="$(NeonSiftVersion)"
+           UpgradeCode="BE518CAF-2FDE-437E-B82E-2B2D8E09EE30"
+           Scope="perUser">
+
+    <SummaryInformation Description="NeonSift: a photo catalog and search that stays on this computer" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of NeonSift is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/mikelor/NeonSift" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="NeonSift" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(AppFolder)\**" />
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="NeonSiftShortcut"
+                  Name="NeonSift"
+                  Description="Photo catalog and search that stays on this computer"
+                  Target="[INSTALLFOLDER]NeonSift.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\NeonSift" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="NeonSift">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+  </Package>
+
+</Wix>

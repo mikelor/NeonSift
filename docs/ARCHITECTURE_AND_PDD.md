@@ -90,18 +90,53 @@ any design decision here and they go stale.
 **Non-goals for MVP:** editing, cloud sync, multi-user accounts, face recognition, video,
 full-resolution RAW development, writing to originals or sidecars.
 
-#### 5.2 Performance targets (to be confirmed by `NeonSift.Benchmarks`)
+#### 5.2 Performance targets (verified in sprint 12 on a 100,000-photo library)
 
-| Metric | Target | Notes |
+| Metric | Target | Where it stands |
 |---|---|---|
-| Vector scan, 100k assets | p95 < 10 ms | Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
-| End-to-end text search | p95 < 100 ms | Includes text encoder; cache recent queries. Sprint 7: p95 30 ms on a small library; the measurements are listed under this table |
-| Embedding throughput on NPU | Measure first | Sprint 8, X2 Elite, native build, mains power: 89 photos/s end to end on 360 synthetic photos (4.0 s against 25.0 s on the CPU), 3.8 ms in the image encoder per photo. Reading and resizing the picture is now the larger part. The measurements are in 8.2. X Elite not yet measured |
-| Embedding throughput on CPU | Measure first | Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
-| Scan and hash (before thumbnails) | Measure first | Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
-| Thumbnail stage (metadata + grid and preview thumbnails) | Measure first | Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk are not yet measured |
-| Engine cold start to "ready to search" | < 1 s at 100k assets | Includes loading the vector index. Sprint 7, X2 Elite: the index alone loads 100,000 vectors in 0.7 to 1.0 s, in the background; the whole start is not yet measured on a library that size |
-| Grid scroll | 60 fps with 100k assets | Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. Frame rate while scrolling is not yet measured |
+| Vector scan, 100k assets | p95 < 10 ms | **Met.** Engine-side, excludes text encoding. Sprint 7, X2 Elite, 12 cores: 2.9 ms mean for 100,000 vectors of 768-d (10.3 ms on one core); see 8.3 |
+| End-to-end text search | p95 < 100 ms | **Met.** Includes the text encoder. Sprint 12, 100,000 photos, NPU, over HTTP on the same machine: p95 7.7 ms for 60 different queries, 4.7 ms repeated. The first search after a start is separate: about 1.2 s while the index and the encoders load, see cold start |
+| Embedding throughput on NPU | 100 photos/s or more on the X2 Elite on mains, with thumbnails already made (was "measure first") | **Met: 168 photos/s** over the 100,000-photo library once thumbnails were done, 78 photos/s while the thumbnail stage was still running beside it (sprint 12). On battery it is slowed on purpose (8.1) and has no target. Sprint 8, X2 Elite, native build, mains power: 89 photos/s end to end on 360 synthetic photos (4.0 s against 25.0 s on the CPU), 3.8 ms in the image encoder per photo. Reading and resizing the picture is now the larger part. The measurements are in 8.2. The X Elite was not measured: the project has no such machine (carried past v0.1, 11) |
+| Embedding throughput on CPU | 10 photos/s or more on the X2 Elite (was "measure first") | **Met on 360 photos, not run over the whole library:** at 14 photos/s the 100,000 would take two hours, which a v0.1 check did not need. Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
+| Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
+| Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
+| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured |
+| Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
+
+Sprint 12, the whole pipeline on 100,000 photos. X2 Elite (12 cores, 64 GB), native
+engine, NPU (`qnn-htp`), mains power; the library on one internal SSD and the engine's data
+on another. The photos are **synthetic** (`make-library` in `NeonSift.Benchmarks`: 1280 × 960
+generated landscapes of about 52 KB with dates and cameras, 2% PNG screenshots, and per
+thousand one exact copy, one JPEG cut short and one empty file), so decode times are
+far below a camera's files; the counts, the catalog, the index and search are real.
+
+* **Making the library:** `dotnet run -c Release --project tests/NeonSift.Benchmarks -- make-library <folder>`
+  wrote 100,000 files, 5.2 GB, in 161 s. The same seed gives the same files.
+* **Ingestion from an empty catalog:** 13 min 9 s to everything searchable. 100,000 found,
+  99,900 browsable and searchable, 100 failed with their reasons (the empty files), which is
+  what the library plants. Scan, hash and thumbnails were done after 366 s.
+* **Disk:** 7.5 GB of engine data for 5.2 GB of photos: catalog 489 MB, thumbnails 6.3 GB,
+  compiled NPU models 722 MB. With camera-sized originals the thumbnails stay about this
+  size and the originals grow, so plan for roughly 7 GB per 100,000 photos.
+* **Memory:** engine working set 1.6 to 1.9 GB while ingesting (peak 3.5 GB), 1.2 GB
+  (480 MB private) after a restart and a search, with both NPU encoders and the index
+  loaded. The Windows app and the phone were not measured against this library.
+* **Search over HTTP:** 60 different text queries p50 6.3 ms, p95 7.7 ms, slowest 8.2 ms;
+  the same again from the cache p50 4.1 ms, p95 4.7 ms; with a date range p95 4.7 ms;
+  by a photo p95 4.4 ms.
+* **Cold start:** the engine answered its first request after 6.1 s. All but a second of
+  that was one statement in the start-up check (`EmbeddingStore.Reconcile`), which asked
+  for every photo in turn whether an embedding exists and walked the embeddings, vectors
+  and all, each time: 5.4 s. Asked once as "content that has an embedding" it takes
+  0.14 s, and the start is 1.04 to 1.13 s to the first answer, 2.25 to 2.45 s to the first
+  search answered, 8 to 22 ms for the second.
+* **Not measured, and carried past v0.1 (11):** frame rate while scrolling; the CPU
+  backend over the whole library; ingestion on battery; the phone over Wi-Fi against this
+  library; a stop and restart in the middle of an ingestion at this size; real photos on a
+  local disk; the first launch after the machine restarts.
+* **What needs the reference machine:** every number above. `NeonSift.Benchmarks` repeats
+  the parts that need no library (vector scan, hashing, thumbnails, preprocessing) on any
+  machine; the NPU numbers need a Snapdragon PC and the model.
 
 Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
 
@@ -110,7 +145,7 @@ Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native bui
 * The first query after start-up took about 330 ms while the text encoder loaded.
 * A large library adds the scan (2.9 ms at 100,000 photos) and nothing else: once reading
   the rows takes longer than 20 ms, a search does not wait for the index to catch up with
-  the catalog (8.3). End to end on a real library of that size is not yet measured.
+  the catalog (8.3). Sprint 12 measured it end to end at that size: see above.
 
 Embedding on the CPU, measured in sprint 6 on the X2 Elite (12 cores, 6 inference threads),
 SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
@@ -278,8 +313,11 @@ As built in sprint 10 (LAN access and pairing):
   own name at 127.0.0.1 (DNS rebinding) and reach the library through the person's browser.
   It reads the connection and the name, never a forwarded header.
 * **Pairing.** The owner asks for a code on the Devices screen: six digits, good for five
-  minutes and for one device, kept in memory only. Five wrong guesses withdraw it, and every
-  refusal looks the same. The QR holds `https://<address>:7321/pair#<code>`; the code is
+  minutes and for one device, kept in memory only. Wrong guesses are counted per address:
+  after five from one address that address is refused without the code being looked at,
+  and after twenty in all the code is withdrawn. Every refusal looks the same. The web host
+  counts too, per browser address, and stops passing guesses on after five, since the
+  engine sees the web host's own address for all of them. The QR holds `https://<address>:7321/pair#<code>`; the code is
   after the `#`, which a browser does not send, so it is in no request log.
 * **Device tokens** are 256 random bits. The catalog keeps only their SHA-256 (migration
   005), with the device's name, when it paired and when it was last seen.
@@ -341,8 +379,22 @@ As built in sprint 10 (LAN access and pairing):
     library stayed up over an engine that was gone). Why an address did not answer goes to the phone's own log, never the token. *Forget this computer* (on Engine) deletes what
     the phone keeps; the computer lists the phone until it is removed there, because a
     device cannot remove devices.
-* **Still open after sprint 11:** a code can be withdrawn by anyone on the network who
-  guesses wrong five times; they gain nothing, and the owner asks for another.
+* **Closed in sprint 12:** one device guessing wrong could withdraw a code from the person
+  pairing. It now uses up its own five guesses and no one else's. Twenty wrong
+  guesses in all still withdraw a code, so four addresses can do it, and one device can
+  have several (IPv6 gives it as many as it likes): the limit makes the nuisance harder
+  and an accident impossible, not more. Whoever does it gains nothing, a code being one
+  in a million, and the owner asks for another.
+* **Seen on a real listener (sprint 12):** with access from other devices off, each host is
+  started by its own listener code on a real port and asked on every other address of the
+  machine; it answers on loopback only (`ListenerTests` in both test projects). With access
+  off a host listens where its `urls` setting says, which the app and the AppHost always
+  set to loopback; someone who starts the engine by hand with another address has chosen it.
+* **Left as it is, on purpose:** the phone pins the whole certificate, so when it is renewed
+  (every five years) each phone pairs again. Pinning the key would save that at the price
+  of a key that never changes. A removed device's open event stream is not cut: the next
+  request of any kind is refused, and the phone's watcher reconnects within seconds and
+  learns it then.
 * No endpoint ever returns or accepts an absolute file-system path from a remote client.
   One endpoint accepts a path at all: `POST /api/v1/roots`, because the engine has to be told
   which folder to watch. It answers the owner on loopback only (never a paired device), accepts only a plain absolute path
@@ -1181,8 +1233,8 @@ native), a catalog of 360 **synthetic** photos already embedded, files in the OS
 * The folder is 557 MB: app 272 MB, engine 285 MB, of which Qualcomm's `QnnHtpPrepare.dll`
   is 185 MB. The Windows App SDK's own AI libraries (53 MB the app never loads) are left
   out. The x64 folder is 290 MB (no NPU libraries) and runs, tried under emulation on the
-  same machine. Trimming the app is not tried. A first launch after a restart of the machine, and a
-  large catalog, are not yet measured.
+  same machine. Trimming the app is not tried. The engine's start on a large catalog was measured in sprint 12 (5.2); the app's
+  first launch after a restart of the machine was not.
 
 As built in sprint 7 (search):
 
@@ -1240,7 +1292,7 @@ rather than sitting on the critical path.
 | M3 | **NPU backend** | QNN backend behind `IEmbeddingBackend`; context caching; throttling; cross-backend recall test passes; throughput numbers recorded for X Elite and X2 Elite. |
 | M4 | **Windows app** | MAUI Windows host, engine supervision, folder picker, drive notifications, installer. |
 | M5 | **Mobile companion** | LAN opt-in, pairing, Android app. |
-| v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. |
+| v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. Sprint 12: done except for what only the owner can do (a real install on a clean machine, publishing the release, the tag). |
 
 #### 10.1 Sprint plan
 
@@ -1294,13 +1346,70 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    resumable). Indexing with the window closed (tray, startup task) is vNext; it would mean
    an engine that outlives its supervisor and a token that outlives a launch.
 6. **x64 as a supported product target** or only a development convenience.
-8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9:** it is a folder, made by
-   `scripts/publish-app.ps1`, that runs where it is put: no installer, no package identity,
-   nothing to install first (the app carries .NET and the Windows App SDK; WebView2 is part
-   of Windows 11). The catalog is in `%LOCALAPPDATA%\NeonSift` and the model goes in
-   `models` under it. What this leaves for later: a Start menu entry and uninstall, updates,
-   signing (an unsigned exe gets a SmartScreen warning when downloaded), and fetching the
-   model on first run; an MSIX is the likely answer to the first three.
+8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9, changed in sprint 12:** an MSI per
+   architecture (`NeonSift-<version>-arm64.msi`, `-x64.msi`), made by
+   `scripts/build-installer.ps1` with the WiX Toolset from the folder that
+   `scripts/publish-app.ps1` builds. It installs for one person without an administrator:
+   files in `%LOCALAPPDATA%\Programs\NeonSift`, a Start menu shortcut, an entry under
+   Installed apps to remove it, and a later version replaces an earlier one. Removing it
+   leaves the catalog, thumbnails and model in `%LOCALAPPDATA%\NeonSift`; the user guide
+   says how to delete them. Nothing has to be installed first (the app carries .NET and the
+   Windows App SDK; WebView2 is part of Windows 11).
+   * **Why not MSIX:** it must be signed to install at all, and there is no certificate; a
+     self-signed one means asking people to trust a certificate by hand, which is worse
+     than a warning. So there is still no package identity, and the drive notification that
+     wants one stays unproven.
+   * **Not signed.** Windows SmartScreen warns on a downloaded MSI from an unknown
+     publisher; the guide says so. The release carries SHA-256 sums. Signing needs a
+     certificate the owner buys or is given, and is carried past v0.1.
+   * **Checked in sprint 12, X2 Elite:** the arm64 MSI is 150 MB for a 558 MB folder of 634
+     files; unpacked with `msiexec /a` it holds every file, and the unpacked app starts,
+     starts its engine and stops it. **Not checked:** a real install, upgrade and removal,
+     and all of it on a clean machine or a fresh Windows user; the x64 MSI (CI builds it).
+     These are the owner's to try before the tag, since an install changes the machine.
+   * **The firewall:** turning on access from other devices makes Windows ask, once, whether
+     NeonSift may be reached on private networks; saying no leaves the phone unable to
+     connect, and the guide says where to change the answer.
+   * **The Android app** is not on the v0.1 release: an APK people install has to be signed
+     with a key that is kept safe and used for every later version, and that key does not
+     exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release -f
+     net11.0-android`); a Release build is what was tried on the phone in sprint 11, on
+     Android 17 only.
+   * **The version** is set once, `NeonSiftVersion` in `Directory.Build.props`; the engine,
+     both apps and the installer read it. `release.yml` runs on a `v*` tag, checks the tag
+     against it, builds both installers and leaves a draft release for a person to publish.
+9. ~~**How the search model reaches a clean machine.**~~ **Decided in sprint 12 for v0.1:** by
+   hand. Nothing downloads it. A download would be the first thing NeonSift ever fetched,
+   and doing that properly (asking first, resuming, checking every file against a hash the
+   manifest does not carry yet, and being sure the export's terms allow fetching it from
+   where it would come from) is more than v0.1 needs. **Engine** says the model is missing,
+   which file, and links to the steps in the user guide; the engine picks the model up at
+   its next start. The steps need Python and a command line, which is the weakest part of
+   v0.1 for someone who only installs it. A download with the person's yes is carried past
+   v0.1.
+10. **Carried past v0.1**, each known and none losing data, leaking beyond the machine or
+   stopping a run:
+   * From the reviews of #68 and #74: a model's identity is its id and version, not its
+     files (and with it the per-backend files of decision 7, and model files checked by
+     size, not content): one schema change, with a re-embed rule. *Find similar photos* is
+     offered for a photo not embedded yet; the app then says "This photo cannot be compared
+     yet". A search is not in the address bar and does not re-run as more photos become
+     searchable. An idle encoder is never unloaded. Vectors of content no photo has any
+     more stay in memory until a restart. The embed stage runs two photos at a time on the
+     NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
+     (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. A scan
+     request that arrives while a run is in progress is covered by reading the code and by
+     the idle case in tests, not by a test of its own.
+   * Measurements: recall on a labelled set (#26); the Snapdragon X Elite; heat and battery
+     behaviour seen live; and the list at the end of the sprint 12 measurements in 5.2.
+   * Never tried: typing the address, port and code by hand on a real phone (component
+     tests only); the drive notification with a real drive; the `app` resource started
+     from the Aspire dashboard after sprint 11; Android 8 to 16.
+   * Qualcomm's AI Stack License covers the NPU libraries the app carries. It allows them
+     to be distributed in object code as part of an application and not on their own, and
+     it puts conditions on whoever distributes (among them export rules and an indemnity).
+     The licence travels in the app folder. Publishing a release is accepting those terms,
+     which is the owner's decision and the reason the release workflow stops at a draft.
 7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
    made by the NPU and by the CPU from the same model files are stored under one model id
    and version, although they are not bit-identical. This is the stated exception to "vectors

@@ -277,6 +277,7 @@ public static partial class DeviceGate
     public static void MapPairing(this WebApplication app)
     {
         var protector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("NeonSift.Web.DeviceCookie.v1");
+        var guesses = new PairingGuesses(app.Services.GetService<TimeProvider>() ?? TimeProvider.System);
 
         app.MapGet(PairPath, (HttpContext context) =>
             HostLocality.IsOnEngineMachine(context.Connection.RemoteIpAddress)
@@ -299,6 +300,14 @@ public static partial class DeviceGate
                 name = DeviceLabel(context.Request.Headers.UserAgent.ToString());
             }
 
+            // An address that has sent too many wrong codes gets the same answer without the
+            // engine being asked, so it cannot use up the code's guesses for everyone else.
+            const string Refused = "That code is not right, or it has run out. Ask for a new one on the computer NeonSift runs on.";
+            if (!guesses.MayTry(context.Connection.RemoteIpAddress))
+            {
+                return Page(Refused, name, StatusCodes.Status403Forbidden);
+            }
+
             PairedDevice? paired;
             try
             {
@@ -312,7 +321,8 @@ public static partial class DeviceGate
 
             if (paired is null)
             {
-                return Page("That code is not right, or it has run out. Ask for a new one on the computer NeonSift runs on.", name, StatusCodes.Status403Forbidden);
+                guesses.Wrong(context.Connection.RemoteIpAddress);
+                return Page(Refused, name, StatusCodes.Status403Forbidden);
             }
 
             var options = CookieOptions();

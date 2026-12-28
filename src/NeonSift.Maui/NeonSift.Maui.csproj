@@ -22,7 +22,7 @@
 
     <ApplicationTitle>NeonSift</ApplicationTitle>
     <ApplicationId>app.neonsift</ApplicationId>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>$(NeonSiftVersion)</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
   </PropertyGroup>
 

@@ -42,6 +42,25 @@ public sealed class SystemInfoCardTests : BunitContext
             Assert.Contains("Photos are not being made searchable.", card.Markup, StringComparison.Ordinal);
             Assert.Contains("image_encoder.onnx is missing", card.Markup, StringComparison.Ordinal);
         });
+
+        // Nothing downloads the model, so the page says where the steps are.
+        var help = card.Find(".ns-model-help a");
+        Assert.Equal("How to add the search model", help.TextContent);
+        Assert.EndsWith("docs/USER_GUIDE.md#search-and-the-search-model", help.GetAttribute("href"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Says_nothing_about_adding_a_model_when_the_model_is_in_use()
+    {
+        var info = new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "cpu", ["jpeg"], DateTimeOffset.UtcNow,
+            Model: "siglip2-base-patch16-224 (qaihub-float-1)");
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() => Assert.Contains("siglip2-base-patch16-224", card.Markup, StringComparison.Ordinal));
+        Assert.Empty(card.FindAll(".ns-model-help"));
     }
 
     [Fact]
