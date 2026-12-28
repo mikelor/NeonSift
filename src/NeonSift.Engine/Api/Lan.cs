@@ -25,6 +25,9 @@ internal sealed class LanOptions
     /// <summary>The certificate the LAN listener presents; null when LAN access is off.</summary>
     public X509Certificate2? Certificate { get; set; }
 
+    /// <summary>Why the certificate kept from before was not used at this start; null when it was, or there was none.</summary>
+    public string? CertificateReplaced { get; set; }
+
     public static LanOptions FromConfiguration(IConfiguration configuration)
     {
         var port = configuration.GetValue(PortKey, DefaultPort);
@@ -95,7 +98,8 @@ internal static class LanListener
         // Naming a listener in code replaces the addresses given in configuration, so the
         // loopback ones are restated here. Anything not loopback among them is refused.
         var loopback = LanCertificate.LoopbackUrls(builder.Configuration["urls"], "http://127.0.0.1:5310");
-        lan.Certificate = LanCertificate.GetOrCreate(CatalogOptions.FromConfiguration(builder.Configuration).DataDirectory);
+        lan.Certificate = LanCertificate.GetOrCreate(CatalogOptions.FromConfiguration(builder.Configuration).DataDirectory, out var replaced);
+        lan.CertificateReplaced = replaced;
 
         builder.WebHost.UseKestrelHttpsConfiguration();
         builder.WebHost.ConfigureKestrel(kestrel =>

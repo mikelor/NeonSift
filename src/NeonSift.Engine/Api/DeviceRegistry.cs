@@ -111,7 +111,9 @@ internal sealed partial class DeviceRegistry(CatalogDatabase database, TimeProvi
         }
 
         _seen.TryRemove(deviceId, out _);
-        if (_open.TryGetValue(deviceId, out var requests))
+        // Taken out of the list, so the list holds only devices that are still paired. A
+        // request listed after this asks about its token again and is refused (TokenGate).
+        if (_open.TryRemove(deviceId, out var requests))
         {
             foreach (var request in requests.Keys)
             {

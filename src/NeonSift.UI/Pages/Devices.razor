@@ -236,9 +236,9 @@
 
                 _devices = now;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException)
             {
-                // The engine is restarting or gone. The code died with it; say so by taking it down.
+                // The engine is restarting or gone, or answers as a new one that does not know this screen. The code died with it; say so by taking it down.
                 _code = null;
                 _codeError = $"The engine is not answering: {ex.Message}";
             }

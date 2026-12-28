@@ -50,7 +50,8 @@ internal static partial class DeviceEndpoints
     /// <summary>A name fit to show in a list and write in a log: no control characters, one line, not long.</summary>
     internal static string TidyName(string? given)
     {
-        var kept = new string([.. (given ?? "").Where(c => !char.IsControl(c) && !char.IsSurrogate(c) && c is not ('\u2028' or '\u2029'))]).Trim();
+        // A tab or a line break stood between two words: it becomes the space that keeps them apart.
+        var kept = new string([.. (given ?? "").Where(c => !char.IsSurrogate(c)).Select(c => char.IsControl(c) || char.IsWhiteSpace(c) ? ' ' : c)]);
         kept = string.Join(' ', kept.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         return kept.Length == 0 ? "A device" : kept.Length <= MaxNameLength ? kept : kept[..MaxNameLength].TrimEnd();
     }

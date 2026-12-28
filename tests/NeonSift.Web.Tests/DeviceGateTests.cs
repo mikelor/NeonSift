@@ -261,6 +261,73 @@ public sealed class DeviceGateTests : IDisposable
         Assert.All(_engine.Seen, seen => Assert.Equal("Bearer " + Launch, seen.Authorization));
     }
 
+    [Theory]
+    [InlineData("X-Forwarded-For", "127.0.0.1")]
+    [InlineData("Forwarded", "for=127.0.0.1")]
+    [InlineData("X-Real-IP", "::1")]
+    public async Task A_header_that_claims_to_come_from_this_machine_changes_nothing(string header, string value)
+    {
+        await using var host = Host(from: Phone);
+        var request = Page("/folders");
+        request.Headers.Add(header, value);
+        using var response = await Browser(host).SendAsync(request, Token);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/pair", response.Headers.Location?.OriginalString);
+        Assert.Empty(_engine.Seen);
+    }
+
+    [Theory]
+    [InlineData("rebound.example")]
+    [InlineData("rebound.example:5320")]
+    [InlineData("localhost.rebound.example")]
+    [InlineData("192.168.4.20")]
+    public async Task A_page_elsewhere_whose_name_was_pointed_at_this_machine_is_not_the_owner(string name)
+    {
+        await using var host = Host(from: "127.0.0.1");
+        var browser = Browser(host);
+
+        foreach (var path in (string[])["/folders", "/thumbs/" + Key, "/_blazor/negotiate", "/pair"])
+        {
+            var request = Page(path);
+            request.Headers.Host = name;
+            using var response = await browser.SendAsync(request, Token);
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync(Token));
+        }
+
+        Assert.Empty(_engine.Seen);
+    }
+
+    [Theory]
+    [InlineData("localhost", true)]
+    [InlineData("LOCALHOST", true)]
+    [InlineData("web.dev.localhost", true)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("127.8.9.10", true)]
+    [InlineData("[::1]", true)]
+    [InlineData("::1", true)]
+    [InlineData("rebound.example", false)]
+    [InlineData("localhost.rebound.example", false)]
+    [InlineData("notlocalhost", false)]
+    [InlineData("192.168.4.20", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_a_name_that_can_mean_nothing_but_this_machine_is_taken_for_it(string? name, bool expected) =>
+        Assert.Equal(expected, HostLocality.IsThisMachinesName(name));
+
+    [Fact]
+    public async Task What_another_device_is_sent_may_not_be_shown_inside_another_sites_page()
+    {
+        await using var host = Host(from: Phone);
+        using var response = await Browser(host).SendAsync(Page("/pair"), Token);
+
+        Assert.Equal("frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Contains("compare the certificate's SHA-256 fingerprint", await response.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_connection_from_nowhere_known_is_treated_as_another_device()
     {

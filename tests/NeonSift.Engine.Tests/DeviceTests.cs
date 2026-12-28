@@ -45,7 +45,7 @@ public sealed class DeviceTests : IAsyncDisposable
         var anyone = new NeonSiftHttpClient(Http(token: null));
         var paired = Assert.IsType<PairedDevice>(await anyone.ClaimPairingAsync(code.Code, "  Kitchen\ttablet\r\n ", Token));
 
-        Assert.Equal("Kitchentablet", paired.Name);
+        Assert.Equal("Kitchen tablet", paired.Name);
         Assert.Equal(64, paired.Token.Length);
         Assert.NotEqual(s_launch, paired.Token);
         Assert.DoesNotContain(paired.Token, paired.ToString(), StringComparison.Ordinal);
@@ -54,7 +54,7 @@ public sealed class DeviceTests : IAsyncDisposable
         Assert.Null(await anyone.ClaimPairingAsync(code.Code, "Someone else", Token));
 
         var listed = Assert.Single(await Owner().GetDevicesAsync(Token));
-        Assert.Equal((paired.DeviceId, "Kitchentablet", null), (listed.DeviceId, listed.Name, listed.LastSeenUtc));
+        Assert.Equal((paired.DeviceId, "Kitchen tablet", null), (listed.DeviceId, listed.Name, listed.LastSeenUtc));
     }
 
     [Fact]
@@ -364,8 +364,10 @@ public sealed class PairingLogicTests
     [InlineData(null, "A device")]
     [InlineData("   ", "A device")]
     [InlineData("Pat's  phone", "Pat's phone")]
-    [InlineData("line one\nline two", "line oneline two")]
+    [InlineData("line one\nline two", "line one line two")]
+    [InlineData("tab\there\u2028and\u00a0there", "tab here and there")]
     [InlineData("\u001b[31mred\u0007", "[31mred")]
+    [InlineData("\u0007\u0007", "A device")]
     public void A_device_name_is_made_fit_to_list_and_to_log(string? given, string expected) =>
         Assert.Equal(expected, DeviceEndpoints.TidyName(given));
 

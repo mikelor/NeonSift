@@ -53,6 +53,14 @@ internal static partial class TokenGate
     /// status stream. Listed, not excluded, so an endpoint added later is the owner's until
     /// someone decides otherwise.
     /// </summary>
+    /// <remarks>
+    /// "Reading" is what the device asks for, not a promise that nothing is written. Asking
+    /// for a thumbnail whose file has gone from the cache marks that photo to have its
+    /// thumbnail made again and wakes the scan that makes it, for a device as for the owner.
+    /// That is meant: it repairs what the device is looking at, is found by a key from the
+    /// catalog and takes no path, and without it a paired device would see a gap that only
+    /// someone at the computer could fill.
+    /// </remarks>
     public static bool DeviceMay(string method, PathString path)
     {
         var value = path.Value ?? "";
@@ -85,6 +93,11 @@ internal static partial class TokenGate
         else
         {
             LogClosed(logger);
+        }
+
+        if (app.Services.GetRequiredService<LanOptions>().CertificateReplaced is { } why)
+        {
+            LogCertificateReplaced(logger, why);
         }
 
         var launch = string.IsNullOrEmpty(configured) ? null : Encoding.UTF8.GetBytes(configured);
@@ -140,9 +153,20 @@ internal static partial class TokenGate
 
             context.Items[s_callerKey] = Api.Caller.Device;
             context.Items[s_deviceKey] = deviceId;
-            await devices.SeenAsync(deviceId, context.RequestAborted).ConfigureAwait(false);
+
+            // Listed as open first, then asked about once more. A removal either finds this
+            // request in the list and ends it, or was finished before the second look and is
+            // seen there. Looked up only once, a removal between the look and the listing
+            // would leave this request, and an event stream is a long one, running.
             using (devices.Track(deviceId, context))
             {
+                if (devices.Find(Bearer(request)) != deviceId)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+
+                await devices.SeenAsync(deviceId, context.RequestAborted).ConfigureAwait(false);
                 await next(context).ConfigureAwait(false);
             }
         });
@@ -179,6 +203,9 @@ internal static partial class TokenGate
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No Engine:Token is set: the API answers any program on this machine. The NeonSift app and the Aspire dev loop always set one")]
     private static partial void LogOpen(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A new LAN certificate was made because {Why}. Its fingerprint has changed: a browser on another device will warn again, and the Devices screen shows the new one")]
+    private static partial void LogCertificateReplaced(ILogger logger, string why);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The API answers only requests that carry this launch's token")]
     private static partial void LogClosed(ILogger logger);

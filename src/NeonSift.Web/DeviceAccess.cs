@@ -21,6 +21,9 @@ internal sealed class WebLan
 
     public int Port { get; init; } = DefaultPort;
 
+    /// <summary>Why the certificate kept from before was not used at this start; null when it was, or there was none.</summary>
+    public string? CertificateReplaced { get; private set; }
+
     /// <summary>
     /// Adds the LAN listener when LAN access is on; otherwise changes nothing, and the web
     /// host listens where it was told to, which is this machine only.
@@ -32,6 +35,11 @@ internal sealed class WebLan
             Enabled = builder.Configuration.GetValue(EnabledKey, false),
             Port = builder.Configuration.GetValue(PortKey, DefaultPort),
         };
+        if (lan.Port is < 1 or > 65535)
+        {
+            throw new InvalidOperationException($"{PortKey} is {lan.Port}; a LAN port is a number from 1 to 65535.");
+        }
+
         builder.Services.AddSingleton(lan);
         if (!lan.Enabled)
         {
@@ -42,7 +50,8 @@ internal sealed class WebLan
         var directory = builder.Configuration[DataDirectoryKey] is { Length: > 0 } configured
             ? Environment.ExpandEnvironmentVariables(configured)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeonSift");
-        var certificate = LanCertificate.GetOrCreate(Path.GetFullPath(directory));
+        var certificate = LanCertificate.GetOrCreate(Path.GetFullPath(directory), out var replaced);
+        lan.CertificateReplaced = replaced;
 
         // Naming a listener in code replaces the addresses given in configuration, so those
         // are restated. Anything among them that is not this machine alone is refused.
@@ -98,7 +107,7 @@ public enum GateAnswer
 /// browser gets the pairing page and the files that page needs; the rest waits until it has
 /// paired. A browser on the engine's machine is not looked at.
 /// </summary>
-public static class DeviceGate
+public static partial class DeviceGate
 {
     public const string CookieName = "__Host-neonsift-device";
     public const string PairPath = "/pair";
@@ -134,18 +143,36 @@ public static class DeviceGate
             : wantsPage ? GateAnswer.AllowIfStillPaired : GateAnswer.Refuse;
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A new LAN certificate was made because {Why}. Its fingerprint has changed: a browser on another device will warn again, and the Devices screen shows the new one")]
+    private static partial void LogCertificateReplaced(ILogger logger, string why);
+
     public static IApplicationBuilder UseDeviceGate(this WebApplication app)
     {
         var protector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("NeonSift.Web.DeviceCookie.v1");
         var lan = app.Services.GetRequiredService<WebLan>();
+        if (lan.CertificateReplaced is { } why)
+        {
+            LogCertificateReplaced(app.Logger, why);
+        }
 
         return app.Use(async (context, next) =>
         {
             if (HostLocality.IsOnEngineMachine(context.Connection.RemoteIpAddress))
             {
+                // The owner, but only under a name that means this machine (HostLocality).
+                if (!HostLocality.IsThisMachinesName(context.Request.Host.Host))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+
                 await next(context);
                 return;
             }
+
+            // Nothing from here is shown inside another site's page.
+            context.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+            context.Response.Headers.XFrameOptions = "DENY";
 
             if (!lan.Enabled)
             {
@@ -338,6 +365,7 @@ public static class DeviceGate
                         <button type="submit" class="ns-button ns-button-primary">Pair</button>
                     </form>
                     <p class="ns-pair-detail">Pairing lets this device browse and search the library. It cannot add or remove folders, and it can be removed again from the Devices screen.</p>
+                    <p class="ns-pair-detail">If your browser warned about this site's certificate on the way here, that is expected: the certificate was made on that computer. To be sure you have reached it and nothing in between, compare the certificate's SHA-256 fingerprint in the browser with the one its Devices screen shows, before you enter the code.</p>
                 </main>
                 <script>
                     // A scanned code arrives after the # of the address, which is never sent to a server.

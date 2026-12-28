@@ -271,6 +271,12 @@ As built in sprint 10 (LAN access and pairing):
   the engine *as that device*, with that token, so the engine's rules and its list of
   devices are the only ones there are; the web host never lends a device the launch token.
   A paired browser sees no Devices screen and nothing that adds, removes or scans folders.
+* **The owner is a loopback connection under a loopback name.** The web host takes a
+  connection from loopback for the owner only when the name the browser asked for is
+  `localhost`, a name under it, or a loopback address (`HostLocality.IsThisMachinesName`);
+  anything else from loopback is 403. Without this a page on any web site could point its
+  own name at 127.0.0.1 (DNS rebinding) and reach the library through the person's browser.
+  It reads the connection and the name, never a forwarded header.
 * **Pairing.** The owner asks for a code on the Devices screen: six digits, good for five
   minutes and for one device, kept in memory only. Five wrong guesses withdraw it, and every
   refusal looks the same. The QR holds `https://<address>:7321/pair#<code>`; the code is
@@ -281,7 +287,9 @@ As built in sprint 10 (LAN access and pairing):
   open, the event stream included, are ended. Its browser is back at the pairing page.
 * **The certificate** is self-signed (ECDSA P-256, five years), made on first use and kept
   as `lan-certificate.pfx` in the data folder; the engine and the web host use the same
-  one. The Devices screen shows its SHA-256 fingerprint. *A browser cannot pin it*: the
+  one. One that is damaged, has lost its key or has under thirty days left is replaced
+  at start, and each host logs a warning that says why, because the fingerprint changes.
+  The Devices screen shows its SHA-256 fingerprint. *A browser cannot pin it*: the
   person sees the browser's warning once and can compare the fingerprint by hand. Pinning
   at pairing time is for the Android app (sprint 11), which can.
 * **Not done in sprint 10:** the installed Windows app has no switch for LAN access and

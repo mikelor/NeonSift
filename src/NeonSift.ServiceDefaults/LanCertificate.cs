@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -20,8 +21,17 @@ public static class LanCertificate
     /// profile, with the rest of what is theirs. It is not encrypted beyond that: whoever
     /// can read the folder can read the catalog too.
     /// </remarks>
-    public static X509Certificate2 GetOrCreate(string directory)
+    public static X509Certificate2 GetOrCreate(string directory) => GetOrCreate(directory, out _);
+
+    /// <param name="directory">The data folder.</param>
+    /// <param name="replaced">
+    /// Why a certificate that was there was not used, for the host to log: the fingerprint a
+    /// person compared has changed, and that must not happen without a word. Null when the
+    /// kept one was used or there was none yet.
+    /// </param>
+    public static X509Certificate2 GetOrCreate(string directory, out string? replaced)
     {
+        replaced = null;
         var path = Path.Combine(directory, FileName);
         if (File.Exists(path))
         {
@@ -33,11 +43,15 @@ public static class LanCertificate
                     return kept;
                 }
 
+                replaced = kept.HasPrivateKey
+                    ? string.Create(CultureInfo.InvariantCulture, $"the one kept in the data folder runs out on {kept.NotAfter:yyyy-MM-dd}")
+                    : "the one kept in the data folder has no private key";
                 kept.Dispose();
             }
             catch (CryptographicException)
             {
                 // Damaged. A new one is made below; devices that pinned the old one pair again.
+                replaced = "the one kept in the data folder could not be read";
             }
         }
 
