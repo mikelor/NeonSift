@@ -139,6 +139,7 @@ internal static class AssetEndpoints
             row.LensModel,
             row.Latitude,
             row.Longitude,
-            row.FailureReason);
+            row.FailureReason,
+            IsSearchable: row.ContentHash is not null && row.PipelineState is PipelineState.Embedded);
     }
 }

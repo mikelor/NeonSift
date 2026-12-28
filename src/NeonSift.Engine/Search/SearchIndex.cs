@@ -267,8 +267,36 @@ internal sealed partial class SearchIndex(
         var sorted = rows.ToArray();
         Array.Sort(sorted, static (a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.AssetId.CompareTo(b.AssetId));
 
-        return (new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})"), loaded, all, unreadable);
+        var snapshot = new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})");
+
+        // Vectors are only ever added: one whose photos have all gone keeps its place. When
+        // a quarter of them (and more than a handful) belong to no photo, the block is let
+        // go, so the next time the catalog changes everything is read afresh and the memory
+        // comes back. This snapshot keeps the block it was built on until then.
+        var inUse = 0;
+        for (var i = 0; i < sorted.Length; i++)
+        {
+            if (i == 0 || sorted[i].Slot != sorted[i - 1].Slot)
+            {
+                inUse++;
+            }
+        }
+
+        var unused = vectors.Count - inUse;
+        if (unused > UnusedVectorsAlwaysKept && unused * 4L > vectors.Count)
+        {
+            _vectors = null;
+            _slots = [];
+        }
+
+        return (snapshot, loaded, all, unreadable);
     }
+
+    /// <summary>Below this many, vectors no photo uses are not worth reading the index again for.</summary>
+    internal const int UnusedVectorsAlwaysKept = 1024;
+
+    /// <summary>How many vectors the next refresh would build on; zero when it will read them all again.</summary>
+    internal int VectorsHeld => _vectors?.Count ?? 0;
 
     /// <summary>The Julian day number of 1 January of year 1, which is <see cref="DateOnly.DayNumber"/> zero.</summary>
     private const long JulianDayOfDayNumberZero = 1_721_426;

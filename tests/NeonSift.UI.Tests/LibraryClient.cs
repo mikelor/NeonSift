@@ -57,7 +57,8 @@ internal sealed class LibraryClient : FakeNeonSiftClient
         bool online = true,
         bool missing = false,
         string? failure = null,
-        int? offsetMinutes = null) =>
+        int? offsetMinutes = null,
+        bool searchable = true) =>
         new(
             id,
             s_volume,
@@ -76,7 +77,8 @@ internal sealed class LibraryClient : FakeNeonSiftClient
             null,
             null,
             null,
-            failure);
+            failure,
+            searchable && thumbnail && failure is null);
 
     public static RootInfo Root(long id, string path, bool online = true, long photos = 0) =>
         new(id, s_volume, "Pictures", path, online, photos);

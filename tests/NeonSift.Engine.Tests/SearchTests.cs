@@ -316,6 +316,64 @@ public sealed class SearchIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task When_many_photos_have_gone_their_vectors_are_let_go_at_the_next_change()
+    {
+        await using var database = Open();
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var gone = SearchIndex.UnusedVectorsAlwaysKept + 1;
+        static byte[] Numbered(int n) => [.. BitConverter.GetBytes(n), .. new byte[12]];
+        await database.WriteAsync(
+            (c, t) =>
+            {
+                for (var n = 1; n <= gone + 2; n++)
+                {
+                    EmbeddingStore.Save(c, t, Numbered(n), model, Axis(n % 8));
+                }
+            },
+            Token);
+        for (var n = 1; n <= gone + 2; n++)
+        {
+            await AddAssetAsync(database, s_volumeA, $"{n}.jpg", Numbered(n));
+        }
+
+        using var index = new SearchIndex(database, new ManualClock(), NullLogger<SearchIndex>.Instance);
+        Assert.Equal(gone + 2, (await index.GetAsync(Token)).Rows.Count);
+        Assert.Equal(gone + 2, index.VectorsHeld);
+
+        // A folder is removed: its photos go, and their embeddings with them.
+        await ExecuteAsync(database, $"DELETE FROM Assets WHERE AssetId > 2;");
+        var after = await index.GetAsync(Token);
+        Assert.Equal(2, after.Rows.Count);
+        Assert.Equal(0, index.VectorsHeld);     // the old block is let go; this snapshot still reads from it
+        Assert.True(TensorPrimitives.Dot<float>(Axis(1), after.VectorOf(after.Rows[0].AssetId)) > 0.999f);
+
+        // The next change reads only what photos still use.
+        await database.WriteAsync((c, t) => EmbeddingStore.PruneOrphans(c, t), Token);
+        await AddAssetAsync(database, s_volumeA, "new.jpg", Numbered(1));
+        var later = await index.GetAsync(Token);
+        Assert.Equal(3, later.Rows.Count);
+        Assert.Equal(2, index.VectorsHeld);
+    }
+
+    [Fact]
+    public async Task A_few_vectors_no_photo_uses_are_not_worth_reading_everything_again()
+    {
+        await using var database = Open();
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
+        var first = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
+        await AddAssetAsync(database, s_volumeA, "b.jpg", Hash(2));
+
+        using var index = new SearchIndex(database, new ManualClock(), NullLogger<SearchIndex>.Instance);
+        await index.GetAsync(Token);
+        await ExecuteAsync(database, $"DELETE FROM Assets WHERE AssetId = {first};");
+
+        Assert.Single((await index.GetAsync(Token)).Rows);
+        Assert.Equal(2, index.VectorsHeld);
+    }
+
+    [Fact]
     public async Task While_reading_the_rows_is_slow_a_search_uses_rows_a_little_old_and_then_catches_up()
     {
         await using var database = Open();
@@ -595,7 +653,9 @@ public sealed class SearchServiceTests
     {
         await using var harness = await LibraryAsync();
         harness.Backend.TextAnswer = s_towardsBlue;
-        Assert.Equal(2, (await FoundAsync(harness, new SearchRequest("blue", MinScore: 0.5f))).Hits.Count);
+        var first = await FoundAsync(harness, new SearchRequest("blue", MinScore: 0.5f));
+        Assert.Equal(2, first.Hits.Count);
+        Assert.All(first.Hits, hit => Assert.True(hit.Asset.IsSearchable));     // what "find similar" is offered on
 
         Photo(harness, "new-blue.jpg", 10, 10, 250);
         await harness.RunAsync(Token);

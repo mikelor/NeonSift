@@ -405,4 +405,25 @@ public sealed class HomeSearchTests : UiTestContext
         Assert.Contains("Like IMG_0002.jpg", home.Find(".ns-like").TextContent, StringComparison.Ordinal);
         Assert.Empty(home.FindAll(".ns-viewer"));
     }
+
+    [Fact]
+    public void A_photo_that_is_not_searchable_yet_is_not_offered_for_find_similar()
+    {
+        // Found by an engine that has since been told otherwise, or shown from the grid: either
+        // way the button is only there when the photo can be compared.
+        Library.Assets[0] = LibraryClient.Photo(1, new DateTime(2026, 6, 1, 10, 0, 0), searchable: false);
+        var home = Render<Home>();
+        var box = home.Find("input[type=search]");
+        box.Input("dog");
+        box.KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        home.WaitForAssertion(() => Assert.Equal(4, home.FindAll(".ns-found-grid .ns-cell").Count));
+
+        home.FindAll(".ns-found-grid .ns-cell")[0].Click();
+        home.WaitForAssertion(() => Assert.Equal("IMG_0001.jpg", home.Find(".ns-viewer h2").TextContent));
+        Assert.Empty(home.FindAll(".ns-find-similar"));
+
+        home.Find(".ns-step-next").Click();
+        home.WaitForAssertion(() => Assert.Equal("IMG_0002.jpg", home.Find(".ns-viewer h2").TextContent));
+        Assert.Single(home.FindAll(".ns-find-similar"));
+    }
 }

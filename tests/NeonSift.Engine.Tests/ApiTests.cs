@@ -91,6 +91,7 @@ public sealed class ApiTests : IAsyncDisposable
         var page = await client.GetAssetsAsync(cancellationToken: Token);
 
         Assert.Equal((4L, 0, 4), (page.Total, page.Skip, page.Items.Count));
+        Assert.All(page.Items, asset => Assert.False(asset.IsSearchable));      // browsable, but nothing here embeds
         var broken = page.Items.Single(asset => asset.FileName == "broken.jpg");
         Assert.Equal(((string?)null, (string?)null, true), (broken.ThumbnailKey, broken.PreviewKey, broken.FailureReason!.StartsWith("thumbnail: cannot decode", StringComparison.Ordinal)));
 
