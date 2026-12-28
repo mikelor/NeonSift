@@ -248,10 +248,39 @@ public sealed class DeviceGateTests : IDisposable
     }
 
     [Theory]
+    [InlineData("/_content/NeonSift.UI/favicon.svg", "image/svg+xml")]
+    [InlineData("/_content/NeonSift.UI/favicon.png", "image/png")]
+    public async Task The_pairing_page_has_a_tab_icon_that_a_device_can_fetch_before_it_pairs(string path, string type)
+    {
+        await using var host = Host(from: Phone);
+        var browser = Browser(host);
+
+        var html = await browser.GetStringAsync("/pair", Token);
+        Assert.Contains($"<link rel=\"icon\" href=\"{path.TrimStart('/')}\"", html, StringComparison.Ordinal);
+
+        using var icon = await browser.SendAsync(Page(path), Token);
+        Assert.Equal(HttpStatusCode.OK, icon.StatusCode);
+        Assert.Equal(type, icon.Content.Headers.ContentType?.MediaType);
+        Assert.NotEmpty(await icon.Content.ReadAsByteArrayAsync(Token));
+        Assert.Empty(_engine.Seen);
+    }
+
+    [Fact]
+    public async Task The_apps_own_page_has_a_tab_icon()
+    {
+        await using var host = Host(from: "127.0.0.1");
+        var html = await Browser(host).GetStringAsync("/", Token);
+
+        Assert.Contains("rel=\"icon\"", html, StringComparison.Ordinal);
+        Assert.Contains("favicon", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("/")]
     [InlineData("/pair")]
     [InlineData("/thumbs/" + Key)]
     [InlineData("/_content/NeonSift.UI/neonsift.css")]
+    [InlineData("/_content/NeonSift.UI/favicon.svg")]
     public async Task With_lan_access_off_another_device_gets_nothing_at_all(string path)
     {
         await using var host = Host(from: Phone, lan: false);

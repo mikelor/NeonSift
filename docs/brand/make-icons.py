@@ -7,6 +7,7 @@ Writes:
                                                     mark at 48, 64 and 256 px
   site/assets/favicon.png                           the small mark at 32 px
   site/assets/favicon.svg                           a copy of neonsift-mark-small.svg
+  src/NeonSift.UI/wwwroot/favicon.png, favicon.svg  the same two, for the engine's own pages
 
 The small mark is drawn here with Pillow from the same numbers as neonsift-mark-small.svg
 (change both together). The full mark is not redrawn: its pictures are the ones the app
@@ -85,8 +86,9 @@ def main() -> None:
     pictures = [small_mark(size) for size in (16, 20, 24, 32, 40)]
     pictures += [full.resize((size, size), Image.LANCZOS) for size in (48, 64)] + [full]
     write_ico(Path("src/NeonSift.Maui/Platforms/Windows/appicon.ico"), pictures)
-    small_mark(32).save("site/assets/favicon.png", optimize=True)
-    shutil.copyfile("docs/brand/neonsift-mark-small.svg", "site/assets/favicon.svg")
+    for folder in ("site/assets", "src/NeonSift.UI/wwwroot"):
+        small_mark(32).save(f"{folder}/favicon.png", optimize=True)
+        shutil.copyfile("docs/brand/neonsift-mark-small.svg", f"{folder}/favicon.svg")
 
 
 main()
