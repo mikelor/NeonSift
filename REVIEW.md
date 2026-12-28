@@ -22,7 +22,9 @@ Report as Important (fix before merging):
   - traffic between a client and the engine;
   - downloading a model or an execution provider the way the design document describes;
   - OpenTelemetry export in `src/NeonSift.ServiceDefaults`, which only runs when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the Aspire development loop).
-- The engine listening on anything other than loopback by default, or a LAN endpoint that can be reached without the pairing token (design document, section 6.3).
+- The engine or the web host listening on anything other than loopback by default, a way to turn LAN access on through the API or a page, or a LAN endpoint that can be reached without a paired device's token (design document, section 6.3). On the LAN listener the launch token must stay refused.
+- A new engine endpoint added to what a paired device may call (`TokenGate.DeviceMay`) without the pull request saying why a device needs it. Anything that changes the catalog, names a path, or manages devices stays with the owner.
+- The web host calling the engine with the launch token on behalf of a browser that is not on the engine's machine, a device token or pairing code written to a log, a URL's path or query, or the catalog, or a device token stored anywhere unhashed.
 - An endpoint that takes a file path from the client, or builds one from client input, instead of looking the file up by an id in the catalog. The one exception is `POST /api/v1/roots`, which has to be told which folder to watch: it must stay limited to loopback callers, validate through `RootPath.Canonicalize`, and only ever read the folder. A second endpoint that takes a path is still a finding.
 - A secret, key, token or personal path committed. Committed build output (`artifacts/`, `bin/`, `obj/`) or model files that belong outside git (`models/` is ignored for this reason).
 

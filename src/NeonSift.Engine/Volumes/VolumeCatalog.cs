@@ -7,7 +7,9 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
 {
     private static readonly TimeSpan s_sightingInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan s_mountsMaxAge = TimeSpan.FromSeconds(10);
+    private readonly Lock _mountsGate = new();
     private MountSnapshot? _mounts;
+    private int _volumesChanged;
 
     /// <summary>
     /// Where known volumes are mounted, as of a recent look, so listing photos does not probe
@@ -52,6 +54,14 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
             },
             cancellationToken).ConfigureAwait(false);
 
+        // A look taken before this volume was known does not have it, and would show its
+        // photos as offline until the next one. Drop that look, and any still under way.
+        lock (_mountsGate)
+        {
+            _volumesChanged++;
+            _mounts = null;
+        }
+
         var relative = canonicalPath.Length <= mounted.MountPath.Length
             ? string.Empty
             : canonicalPath[mounted.MountPath.Length..].Trim(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -65,6 +75,7 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
     /// </summary>
     public async Task<IReadOnlyDictionary<Guid, string>> RefreshMountsAsync(CancellationToken cancellationToken)
     {
+        var asOf = Volatile.Read(ref _volumesChanged);
         var known = database.Read(connection => VolumeStore.ListVolumes(connection));
         var online = new Dictionary<Guid, VolumeIdentity>();
 
@@ -116,7 +127,15 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
         }
 
         var mounts = online.ToDictionary(pair => pair.Key, pair => pair.Value.MountPath);
-        Volatile.Write(ref _mounts, new MountSnapshot(mounts, now));
+        lock (_mountsGate)
+        {
+            // Kept only if no volume became known while this look was being taken.
+            if (asOf == _volumesChanged)
+            {
+                _mounts = new MountSnapshot(mounts, now);
+            }
+        }
+
         return mounts;
     }
 

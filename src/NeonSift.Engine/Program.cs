@@ -29,6 +29,11 @@ if (!OperatingSystem.IsWindowsVersionAtLeast(10))
 
 builder.Services.AddHostedService<StopWhenInputCloses>();
 
+// Other devices: off unless whoever starts the engine turns it on (design 6.3).
+builder.AddLanListener();
+builder.Services.AddSingleton<PairingCodes>();
+builder.Services.AddSingleton<DeviceRegistry>();
+
 builder.Services.AddSingleton<IVolumeProbe, WindowsVolumeProbe>();
 builder.Services.AddSingleton<VolumeCatalog>();
 builder.Services.AddHostedService<VolumeMonitor>();
@@ -84,6 +89,7 @@ api.MapRootEndpoints();
 api.MapIngestionEndpoints();
 api.MapAssetEndpoints();
 api.MapSearchEndpoints();
+api.MapDeviceEndpoints();
 
 app.Run();
 

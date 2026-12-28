@@ -17,4 +17,20 @@ public static class HostLocality
     /// </para>
     /// </summary>
     public static bool IsOnEngineMachine(IPAddress? remote) => remote is not null && IPAddress.IsLoopback(remote);
+
+    /// <summary>
+    /// Whether the name a browser asked for is one that can only mean this machine:
+    /// <c>localhost</c>, a name under it, or a loopback address.
+    /// <para>
+    /// A connection from loopback is not enough by itself. A page on any web site can have
+    /// its own name answer with 127.0.0.1 (DNS rebinding); the person's browser then reaches
+    /// this host over loopback, and that page's scripts could read the library and name
+    /// folders. Such a request still carries the site's name, and is refused for it.
+    /// </para>
+    /// </summary>
+    public static bool IsThisMachinesName(string? host) =>
+        host is { Length: > 0 }
+        && (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address)));
 }

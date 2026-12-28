@@ -63,6 +63,26 @@ public interface INeonSiftClient
     /// next status means it is back.
     /// </summary>
     IAsyncEnumerable<IngestionStatus?> WatchIngestionAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the engine can be reached from other devices, and how. For the engine's own machine.</summary>
+    Task<LanStatus> GetLanStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Makes a new pairing code; any earlier one stops working. For the engine's own machine.</summary>
+    Task<PairingCode> CreatePairingCodeAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Pairs a device with a code. Needs no token: the code is what is judged.</summary>
+    /// <returns>The device and its token, or null when the code was refused (wrong, used or run out).</returns>
+    Task<PairedDevice?> ClaimPairingAsync(string code, string? deviceName, CancellationToken cancellationToken = default);
+
+    /// <summary>The paired devices, newest first. For the engine's own machine.</summary>
+    Task<IReadOnlyList<DeviceInfo>> GetDevicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Takes a device's access away. For the engine's own machine.</summary>
+    /// <returns>False when there is no such paired device.</returns>
+    Task<bool> RemoveDeviceAsync(long deviceId, CancellationToken cancellationToken = default);
+
+    /// <summary>The device this client is, when it is a paired device; null for anything else, a removed device included.</summary>
+    Task<DeviceInfo?> GetThisDeviceAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>The engine answered a request with an error it could explain.</summary>
@@ -70,4 +90,5 @@ public sealed class NeonSiftApiException(ApiError error) : Exception(error.Messa
 {
     /// <summary>What the engine said.</summary>
     public ApiError Error { get; } = error;
+
 }

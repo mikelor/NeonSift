@@ -41,7 +41,11 @@
                             }
                         </span>
                         <span class="ns-folder-actions">
-                            @if (_confirming == root.RootId)
+                            @if (!Host.IsOnEngineMachine)
+                            {
+                                @* A paired device looks; it does not change what is cataloged, and the engine would refuse it. *@
+                            }
+                            else if (_confirming == root.RootId)
                             {
                                 <button type="button" class="ns-button ns-button-danger" @onclick="() => RemoveAsync(root)">Remove from catalog</button>
                                 <button type="button" class="ns-button" @onclick="() => _confirming = null">Keep</button>
@@ -58,7 +62,10 @@
                     </li>
                 }
             </ul>
-            <button type="button" class="ns-button" disabled="@IsScanning" @onclick="ScanAsync">@(IsScanning ? "Scanning…" : "Scan for changes")</button>
+            @if (Host.IsOnEngineMachine)
+            {
+                <button type="button" class="ns-button" disabled="@IsScanning" @onclick="ScanAsync">@(IsScanning ? "Scanning…" : "Scan for changes")</button>
+            }
         }
     </section>
 
@@ -189,6 +196,11 @@
     private async Task RemoveAsync(RootInfo root)
     {
         _confirming = null;
+        if (!Host.IsOnEngineMachine)
+        {
+            return;
+        }
+
         try
         {
             await Client.RemoveRootAsync(root.RootId);
@@ -204,6 +216,11 @@
 
     private async Task ScanAsync()
     {
+        if (!Host.IsOnEngineMachine)
+        {
+            return;
+        }
+
         try
         {
             await Client.StartScanAsync();

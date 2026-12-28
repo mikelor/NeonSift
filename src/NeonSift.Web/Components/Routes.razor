@@ -1,3 +1,7 @@
+@inject EngineIdentity Identity
+@inject LaunchToken Launch
+@inject WebLan Lan
+
 <CascadingValue Value="_host" IsFixed="true">
     <Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="[UiAssembly.Assembly]">
         <Found Context="routeData">
@@ -14,5 +18,23 @@
     [Parameter]
     public bool IsOnEngineMachine { get; set; }
 
-    protected override void OnInitialized() => _host = new HostContext(IsOnEngineMachine);
+    /// <summary>The paired device this browser is, when it is not on the engine's machine.</summary>
+    [Parameter]
+    public string? DeviceToken { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // Before any screen asks the engine for anything: who this session is to it.
+        if (IsOnEngineMachine)
+        {
+            Identity.BecomeOwner(Launch.Value);
+        }
+        else if (DeviceToken is { Length: > 0 } device)
+        {
+            Identity.BecomeDevice(device);
+        }
+
+        // Where another device's browser goes, for the Devices screen to say and to draw.
+        _host = new HostContext(IsOnEngineMachine, BrowserPort: Lan.Enabled ? Lan.Port : null);
+    }
 }

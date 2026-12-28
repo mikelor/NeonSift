@@ -22,7 +22,7 @@ public sealed class CatalogDatabaseTests : IDisposable
 
         Assert.True(File.Exists(database.Path));
         Assert.Equal(Migrator.Embedded.Count, database.SchemaVersion);
-        Assert.Equal(["Assets", "Embeddings", "Models", "Roots", "Volumes"], database.Read(Tables));
+        Assert.Equal(["Assets", "Devices", "Embeddings", "Models", "Roots", "Volumes"], database.Read(Tables));
         Assert.Equal("wal", database.Read(connection => Scalar(connection, "PRAGMA journal_mode;")));
     }
 

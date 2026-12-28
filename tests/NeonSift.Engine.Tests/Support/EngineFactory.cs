@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -24,6 +25,12 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     /// <summary>Further settings for the engine, as configuration keys.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
+    /// <summary>
+    /// The port requests are played as arriving on. Set to the LAN port (with LAN access on
+    /// in <see cref="Settings"/>) they are requests from the network; left at zero they are loopback's.
+    /// </summary>
+    public int ArrivesOnPort { get; set; }
+
     /// <summary>The real volume probe behind a switch, to play a drive being unplugged.</summary>
     internal SwitchableProbe Probe { get; } = new();
 
@@ -43,7 +50,24 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
-        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IVolumeProbe>(Probe)));
+        builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IVolumeProbe>(Probe));
+            services.AddSingleton<IStartupFilter>(new ArrivalPort(this));
+        });
+    }
+
+    private sealed class ArrivalPort(EngineFactory factory) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, following) =>
+            {
+                context.Connection.LocalPort = factory.ArrivesOnPort;
+                return following(context);
+            });
+            next(app);
+        };
     }
 
     public override async ValueTask DisposeAsync()

@@ -1,0 +1,272 @@
+@page "/devices"
+@implements IDisposable
+@inject INeonSiftClient Client
+
+<PageTitle>Devices · NeonSift</PageTitle>
+
+<main class="ns-main">
+    <h1>Devices</h1>
+    @if (!Host.IsOnEngineMachine)
+    {
+        <p>Devices are paired and removed from the computer NeonSift runs on. Open NeonSift there.</p>
+    }
+    else if (_loadError is not null)
+    {
+        <p class="ns-error" role="alert">The engine is not answering: @_loadError</p>
+    }
+    else if (_lan is null || _devices is null)
+    {
+        <p class="ns-muted">Loading…</p>
+    }
+    else
+    {
+        <p class="ns-muted">Look through this library from a phone, a tablet or another computer on the same network. A paired device can browse and search. It cannot add or remove folders, and the photos stay on this computer.</p>
+
+        <section class="ns-section" aria-labelledby="ns-lan-heading">
+            <h2 id="ns-lan-heading">Access from other devices</h2>
+            @if (!_lan.Enabled)
+            {
+                <p><span class="ns-lamp ns-lamp-inline" aria-hidden="true"></span>Off. Nothing outside this computer can reach the library.</p>
+                <p class="ns-muted">It is turned on when NeonSift starts, not from here, so that nothing on a page can open this computer to the network. The README says how.</p>
+            }
+            else
+            {
+                <p><span class="ns-lamp ns-lamp-idle ns-lamp-inline" aria-hidden="true"></span>On, for devices that have been paired.</p>
+                @if (_lan.Addresses.Count == 0)
+                {
+                    <p class="ns-error" role="alert">This computer has no network address at the moment. Connect it to a network, then open this screen again.</p>
+                }
+                else if (Host.BrowserPort is { } port)
+                {
+                    <p>In a browser on the other device, open @(_lan.Addresses.Count == 1 ? "this address" : "one of these addresses"):</p>
+                    <ul class="ns-addresses">
+                        @foreach (var address in _lan.Addresses)
+                        {
+                            <li><code>@PairingText.BrowserAddress(address, port)</code></li>
+                        }
+                    </ul>
+                    <p class="ns-muted">The browser will warn that it cannot check who this computer is, because the certificate was made here and not by a company it knows. Before you continue, the warning lets you look at the certificate; its SHA-256 fingerprint should be the one below.</p>
+                }
+                else
+                {
+                    <p>This computer answers paired apps at @string.Join(", ", _lan.Addresses), port @_lan.Port.</p>
+                    <p class="ns-muted">Browsers on other devices are served by NeonSift's web host, which this app does not start yet.</p>
+                }
+
+                @if (_lan.CertificateFingerprint is { } fingerprint)
+                {
+                    <p class="ns-fingerprint"><span class="ns-muted">Certificate fingerprint</span> <code>@fingerprint</code></p>
+                }
+            }
+        </section>
+
+        @if (_lan.Enabled)
+        {
+            <section class="ns-section" aria-labelledby="ns-pair-heading">
+                <h2 id="ns-pair-heading">Pair a device</h2>
+                @if (_code is { } code && Left > TimeSpan.Zero)
+                {
+                    <div class="ns-pairing">
+                        @if (Link(code) is { } link)
+                        {
+                            var (path, side) = PairingText.Qr(link);
+                            <svg class="ns-qr" viewBox="0 0 @side @side" role="img" aria-label="QR code that opens the pairing page with this code filled in" shape-rendering="crispEdges">
+                                <rect width="@side" height="@side" fill="#fff" />
+                                <path d="@path" fill="#000" />
+                            </svg>
+                        }
+                        <div>
+                            <p class="ns-code" aria-label="Pairing code @PairingText.Spaced(code.Code)">@PairingText.Spaced(code.Code)</p>
+                            <p class="ns-code-life" role="timer">Good for @PairingText.TimeLeft(Left), for one device.</p>
+                            <p class="ns-muted">@(Link(code) is null ? "Enter it on the other device." : "Point the other device's camera at the square, or open the address above and type the code.")</p>
+                            <button type="button" class="ns-button" @onclick="() => _code = null">Hide the code</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @if (_paired is not null)
+                    {
+                        <p role="status"><span class="ns-state-online">Paired:</span> @_paired</p>
+                    }
+                    <p><button type="button" class="ns-button ns-button-primary" disabled="@_asking" @onclick="ShowCodeAsync">Show a pairing code</button></p>
+                    <p class="ns-muted">A code works once, for five minutes. Anyone who can see it in that time can pair, so show it only to the person holding the device.</p>
+                }
+                <p class="ns-error" role="alert">@_codeError</p>
+            </section>
+        }
+
+        <section class="ns-section" aria-labelledby="ns-devices-heading">
+            <h2 id="ns-devices-heading">Paired devices</h2>
+            @if (_devices.Count == 0)
+            {
+                <p>No devices are paired.</p>
+            }
+            else
+            {
+                <ul class="ns-folders">
+                    @foreach (var device in _devices)
+                    {
+                        <li @key="device.DeviceId">
+                            <span class="ns-folder-path">@device.Name</span>
+                            <span class="ns-folder-meta">Paired @device.PairedUtc.ToLocalTime().ToString("d MMM yyyy"), @PairingText.LastSeen(device.LastSeenUtc, Now())</span>
+                            <span class="ns-folder-actions">
+                                @if (_confirming == device.DeviceId)
+                                {
+                                    <button type="button" class="ns-button ns-button-danger" @onclick="() => RemoveAsync(device)">Remove this device</button>
+                                    <button type="button" class="ns-button" @onclick="() => _confirming = null">Keep</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="ns-button" @onclick="() => _confirming = device.DeviceId">Remove</button>
+                                }
+                            </span>
+                            @if (_confirming == device.DeviceId)
+                            {
+                                <span class="ns-folder-meta">It loses access at once, and would have to be paired again to get it back.</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+</main>
+
+@code {
+    private LanStatus? _lan;
+    private IReadOnlyList<DeviceInfo>? _devices;
+    private string? _loadError;
+    private PairingCode? _code;
+    private string? _codeError;
+    private string? _paired;
+    private bool _asking;
+    private long? _confirming;
+    private ITimer? _clock;
+    private int _ticks;
+
+    /// <summary>Supplied by the host; without it nothing here is offered.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    /// <summary>The clock; replaced in tests.</summary>
+    [Parameter]
+    public TimeProvider Time { get; set; } = TimeProvider.System;
+
+    private HostContext Host => HostContext ?? Services.HostContext.Unknown;
+
+    private DateTimeOffset Now() => Time.GetUtcNow();
+
+    private TimeSpan Left => _code is { } code ? code.ExpiresUtc - Now() : TimeSpan.Zero;
+
+    private string? Link(PairingCode code) =>
+        Host.BrowserPort is { } port && _lan is { Addresses: [var address, ..] } ? PairingText.PairingLink(address, port, code.Code) : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Host.IsOnEngineMachine)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _lan = await Client.GetLanStatusAsync();
+            _devices = await Client.GetDevicesAsync();
+            _loadError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _loadError = ex.Message;
+        }
+    }
+
+    private async Task ShowCodeAsync()
+    {
+        // Checked here as well as hidden above: this runs on the host, so it is the rule, not decoration.
+        if (!Host.IsOnEngineMachine || _asking)
+        {
+            return;
+        }
+
+        _asking = true;
+        _codeError = null;
+        _paired = null;
+        try
+        {
+            _code = await Client.CreatePairingCodeAsync();
+            _clock ??= Time.CreateTimer(_ => _ = InvokeAsync(TickAsync), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _codeError = $"The engine is not answering: {ex.Message}";
+        }
+        finally
+        {
+            _asking = false;
+        }
+    }
+
+    /// <summary>Once a second while a code shows: counts it down, and notices the device that used it.</summary>
+    private async Task TickAsync()
+    {
+        if (_code is null || Left <= TimeSpan.Zero)
+        {
+            _code = null;
+            _clock?.Dispose();
+            _clock = null;
+            StateHasChanged();
+            return;
+        }
+
+        if (++_ticks % 2 == 0 && _devices is { } before)
+        {
+            try
+            {
+                var now = await Client.GetDevicesAsync();
+                if (now.FirstOrDefault(device => before.All(known => known.DeviceId != device.DeviceId)) is { } arrived)
+                {
+                    // The code has been used; it is of no further use to anyone.
+                    _paired = arrived.Name;
+                    _code = null;
+                }
+
+                _devices = now;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException)
+            {
+                // The engine is restarting or gone, or answers as a new one that does not know this screen. The code died with it; say so by taking it down.
+                _code = null;
+                _codeError = $"The engine is not answering: {ex.Message}";
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task RemoveAsync(DeviceInfo device)
+    {
+        _confirming = null;
+        if (!Host.IsOnEngineMachine)
+        {
+            return;
+        }
+
+        try
+        {
+            await Client.RemoveDeviceAsync(device.DeviceId);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _loadError = ex.Message;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    public void Dispose() => _clock?.Dispose();
+}

@@ -6,9 +6,19 @@
         <nav class="ns-nav" aria-label="Sections">
             <NavLink href="" Match="NavLinkMatch.All">Photos</NavLink>
             <NavLink href="folders">Folders</NavLink>
+            @if (HostContext is { IsOnEngineMachine: true })
+            {
+                <NavLink href="devices">Devices</NavLink>
+            }
             <NavLink href="engine">Engine</NavLink>
         </nav>
     </header>
     @Body
     <IngestionStatusBar />
 </div>
+
+@code {
+    /// <summary>Supplied by the host. Devices are looked after only at the engine's machine.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+}

@@ -18,4 +18,10 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(SearchRequest))]
 [JsonSerializable(typeof(SearchResponse))]
 [JsonSerializable(typeof(ApiError))]
+[JsonSerializable(typeof(PairingCode))]
+[JsonSerializable(typeof(ClaimPairingRequest))]
+[JsonSerializable(typeof(PairedDevice))]
+[JsonSerializable(typeof(DeviceInfo))]
+[JsonSerializable(typeof(IReadOnlyList<DeviceInfo>))]
+[JsonSerializable(typeof(LanStatus))]
 public sealed partial class NeonSiftJsonContext : JsonSerializerContext;

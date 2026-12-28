@@ -13,7 +13,7 @@
 <body>
     @* Interactivity is set once here so shared components carry no render-mode
        attributes and run unchanged inside the MAUI BlazorWebView. *@
-    <Routes @rendermode="InteractiveServer" IsOnEngineMachine="IsOnEngineMachine" />
+    <Routes @rendermode="InteractiveServer" IsOnEngineMachine="IsOnEngineMachine" DeviceToken="@DeviceToken" />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
@@ -26,4 +26,9 @@
     // Decided here, from the connection, and handed to the interactive components as a
     // parameter: a page cannot claim it for itself.
     private bool IsOnEngineMachine => HostLocality.IsOnEngineMachine(HttpContext?.Connection.RemoteIpAddress);
+
+    // A paired device's token, found by the gate in the browser's cookie. It travels to the
+    // interactive session inside the component's protected descriptor (encrypted by this
+    // host, opened only by this host), the same way the flag above does.
+    private string? DeviceToken => HttpContext?.DeviceToken();
 }

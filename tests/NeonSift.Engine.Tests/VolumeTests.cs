@@ -125,3 +125,27 @@ public sealed class WindowsVolumeProbeTests
         Assert.Contains(probe.GetMounted(), mounted => mounted.MountPath.Equals(volume.MountPath, StringComparison.OrdinalIgnoreCase));
     }
 }
+
+public sealed class VolumeCatalogTests
+{
+    [Fact]
+    public async Task A_volume_first_seen_just_after_a_look_at_the_drives_is_online_at_once()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var data = new NeonSift.Engine.Tests.Support.TempFolder("neonsift-data");
+        using var photos = new NeonSift.Engine.Tests.Support.TempFolder("neonsift-photos");
+        await using var database = new NeonSift.Engine.Data.CatalogDatabase(
+            new NeonSift.Engine.Data.CatalogOptions(data.Path),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<NeonSift.Engine.Data.CatalogDatabase>.Instance);
+        var volumes = new VolumeCatalog(database, new NeonSift.Engine.Tests.Support.SwitchableProbe(), TimeProvider.System);
+
+        // A look while the catalog knows no volume, as the monitor takes when the engine starts.
+        Assert.Empty(await volumes.GetMountsAsync(token));
+
+        // Then a folder is added, moments later. The earlier look is still fresh, and wrong.
+        var canonical = RootPath.Canonicalize(photos.Path, out _)!;
+        var (volume, _) = (await volumes.ResolveAsync(canonical, token))!.Value;
+
+        Assert.Contains(volume.VolumeId, (await volumes.GetMountsAsync(token)).Keys);
+    }
+}

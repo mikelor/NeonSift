@@ -120,6 +120,28 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     public override Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Details.GetValueOrDefault(assetId));
 
+    public LanStatus Lan { get; set; } = new(false, null, [], null);
+
+    public List<DeviceInfo> Devices { get; } = [];
+
+    public int CodesMade { get; private set; }
+
+    public DateTimeOffset CodeExpires { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
+
+    public override Task<LanStatus> GetLanStatusAsync(CancellationToken cancellationToken = default) => Task.FromResult(Lan);
+
+    public override Task<IReadOnlyList<DeviceInfo>> GetDevicesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DeviceInfo>>([.. Devices]);
+
+    public override Task<PairingCode> CreatePairingCodeAsync(CancellationToken cancellationToken = default)
+    {
+        CodesMade++;
+        return Task.FromResult(new PairingCode("482913", CodeExpires));
+    }
+
+    public override Task<bool> RemoveDeviceAsync(long deviceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Devices.RemoveAll(device => device.DeviceId == deviceId) > 0);
+
     public override Task<IReadOnlyList<RootInfo>> GetRootsAsync(CancellationToken cancellationToken = default) =>
         Unreachable
             ? Task.FromException<IReadOnlyList<RootInfo>>(new HttpRequestException("connection refused"))
