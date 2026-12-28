@@ -91,3 +91,15 @@ jobs:
           foreach ($file in 'NeonSift.exe', 'engine/NeonSift.Engine.exe', 'wwwroot/index.html') {
             if (-not (Test-Path "$folder/$file")) { throw "$file is missing from the app folder." }
           }
+      # The installer made from that folder, kept with the run for a week so a pull request
+      # can be tried by hand. Nothing is published from here; a release is made by
+      # release.yml, and only from a tag.
+      - name: Build the installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -Rid ${{ matrix.rid }} -SkipPublish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeonSift-installer-${{ matrix.rid }}
+          path: artifacts/installer/*.msi
+          retention-days: 7
+          if-no-files-found: error

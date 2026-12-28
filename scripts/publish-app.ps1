@@ -53,6 +53,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Publishing the engine failed.' }
 # Debug symbols are for developers; they stay under artifacts\publish, not in the folder people run.
 Get-ChildItem $Output -Recurse -Filter *.pdb | Remove-Item -Force
 
+# The licences travel with the app. Qualcomm's terms for its runtime libraries say its
+# notices are not to be removed, so its licence goes wherever those libraries go.
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $Output 'LICENSE.txt')
+Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.md') $Output
+if (Test-Path (Join-Path $engineOut 'QnnHtp.dll')) {
+    $packages = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
+    $version = (Select-Xml -Path (Join-Path $root 'Directory.Packages.props') -XPath "//PackageVersion[@Include='Qualcomm.ML.OnnxRuntime.QNN']").Node.Version
+    $licence = Join-Path $packages "qualcomm.ml.onnxruntime.qnn\$version\Qualcomm_LICENSE.pdf"
+    if (-not (Test-Path $licence)) { throw "The Qualcomm licence was not found at $licence; the folder must not ship its libraries without it." }
+    Copy-Item $licence $Output
+}
+
 if (-not (Test-Path (Join-Path $Output 'NeonSift.exe'))) { throw 'NeonSift.exe is missing from the published folder.' }
 if (-not (Test-Path (Join-Path $engineOut 'NeonSift.Engine.exe'))) { throw 'The engine is missing from the published folder.' }
 

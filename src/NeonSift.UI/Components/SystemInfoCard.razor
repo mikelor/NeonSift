@@ -41,6 +41,15 @@
                 {
                     <p class="ns-error ns-model-problem">Photos are being made searchable, but search itself will not work. @searchProblem</p>
                 }
+                @if (_info.ModelProblem is not null || _info.SearchProblem is not null)
+                {
+                    @* Nothing fetches the model: it is a step the person takes, and the guide says how. *@
+                    <p class="ns-muted ns-model-help">
+                        The search model is not part of NeonSift; you add it once.
+                        <a href="@ModelGuide" target="_blank" rel="noopener">How to add the search model</a>.
+                        NeonSift finds it the next time it starts. Browsing works without it.
+                    </p>
+                }
             </dd>
             <dt>Image formats</dt>
             <dd>@FormatDecoders(_info.Decoders)</dd>
@@ -51,6 +60,9 @@
 </section>
 
 @code {
+    /// <summary>Opens in the person's browser, and only when they choose it.</summary>
+    internal const string ModelGuide = "https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md#search-and-the-search-model";
+
     private SystemInfo? _info;
     private string? _error;
 
