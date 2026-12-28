@@ -1,0 +1,37 @@
+name: Site
+
+# Publishes the site folder to GitHub Pages (https://mikelor.github.io/NeonSift/).
+# Nothing is built: the folder is uploaded as it is. Pages has to be switched on once by
+# the repository's owner, under Settings > Pages, with "GitHub Actions" as the source;
+# until then the deploy job fails and nothing else is affected.
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
