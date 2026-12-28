@@ -29,43 +29,46 @@ public sealed class HostLocalityTests
     public void An_unknown_caller_is_refused() => Assert.False(HostLocality.IsOnEngineMachine(null));
 
     [Theory]
-    [InlineData("127.0.0.1", true)]
-    [InlineData("192.168.1.20", false)]
-    [InlineData(null, false)]
-    public async Task The_add_folder_form_is_only_sent_to_a_browser_on_this_machine(string? remote, bool expected)
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")]
+    public async Task The_add_folder_form_is_sent_to_a_browser_on_this_machine(string remote)
     {
         using var engine = new EmptyEngine();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("services:engine:http:0", "http://engine.test:5310");
-            builder.ConfigureTestServices(services =>
-            {
-                services.AddHttpClient("INeonSiftClient").ConfigurePrimaryHttpMessageHandler(() => engine);
-                services.AddSingleton<IStartupFilter>(new RemoteAddress(remote is null ? null : IPAddress.Parse(remote)));
-            });
-        });
+        using var factory = Host(engine, remote);
         using var browser = factory.CreateClient();
 
         var html = await browser.GetStringAsync("/folders", TestContext.Current.CancellationToken);
 
         Assert.Contains("Add a folder", html, StringComparison.Ordinal);
-        Assert.Equal(expected, html.Contains("id=\"ns-path\"", StringComparison.Ordinal));
-        Assert.Equal(!expected, html.Contains("Open NeonSift there to add one", StringComparison.Ordinal));
+        Assert.Contains("id=\"ns-path\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open NeonSift there to add one", html, StringComparison.Ordinal);
     }
 
-    /// <summary>Plays the address the browser's connection comes from.</summary>
-    private sealed class RemoteAddress(IPAddress? address) : IStartupFilter
+    // What a paired browser on another device is sent instead is in DeviceGateTests.
+    [Theory]
+    [InlineData("192.168.1.20")]
+    [InlineData(null)]
+    public async Task With_lan_access_off_no_page_at_all_is_sent_anywhere_else(string? remote)
     {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use((context, following) =>
-            {
-                context.Connection.RemoteIpAddress = address;
-                return following(context);
-            });
-            next(app);
-        };
+        using var engine = new EmptyEngine();
+        using var factory = Host(engine, remote);
+        using var browser = factory.CreateClient();
+
+        using var response = await browser.GetAsync("/folders", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
     }
+
+    private static WebApplicationFactory<Program> Host(EmptyEngine engine, string? remote) => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    {
+        builder.UseSetting("services:engine:http:0", "http://engine.test:5310");
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddHttpClient("INeonSiftClient").ConfigurePrimaryHttpMessageHandler(() => engine);
+            services.AddSingleton<IStartupFilter>(ComesFrom.Address(remote));
+        });
+    });
 
     /// <summary>An engine with nothing in it.</summary>
     private sealed class EmptyEngine : HttpMessageHandler

@@ -35,6 +35,22 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual string GetThumbnailUrl(string key) => $"thumbs/{key}";
 
+    public virtual Task<LanStatus> GetLanStatusAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new LanStatus(false, null, [], null));
+
+    public virtual Task<PairingCode> CreatePairingCodeAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PairingCode("000000", DateTimeOffset.UtcNow.AddMinutes(5)));
+
+    public virtual Task<PairedDevice?> ClaimPairingAsync(string code, string? deviceName, CancellationToken cancellationToken = default) =>
+        Task.FromResult<PairedDevice?>(null);
+
+    public virtual Task<IReadOnlyList<DeviceInfo>> GetDevicesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DeviceInfo>>([]);
+
+    public virtual Task<bool> RemoveDeviceAsync(long deviceId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public virtual Task<DeviceInfo?> GetThisDeviceAsync(CancellationToken cancellationToken = default) => Task.FromResult<DeviceInfo?>(null);
+
     public virtual Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IngestionStatus>(new Idle(0, 0, 0));
 

@@ -11,10 +11,16 @@ var models = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..",
 // keeps it in the AppHost's user secrets, as a secret parameter the dashboard does not show.
 var token = builder.AddParameter("engine-token", new GenerateParameterDefault { MinLength = 48, Special = false }, secret: true);
 
+// Off unless asked for: with NeonSift__Lan=true in the environment, the engine and the web
+// host also listen for paired devices on the network (design 6.4). Both read the one switch,
+// and the web host reads the data folder for the certificate the two of them share.
+var lan = string.Equals(builder.Configuration["NeonSift:Lan"], "true", StringComparison.OrdinalIgnoreCase) ? "true" : "false";
+
 var engine = builder.AddDotnetProject("engine", "../NeonSift.Engine/NeonSift.Engine.csproj")
     .WithEnvironment("Engine__DataDirectory", devData)
     .WithEnvironment("Engine__ModelsDirectory", models)
     .WithEnvironment("Engine__Token", token)
+    .WithEnvironment("Engine__Lan__Enabled", lan)
     .WithHttpHealthCheck("/health");
 
 builder.AddDotnetProject("web", "../NeonSift.Web/NeonSift.Web.csproj")
@@ -22,6 +28,8 @@ builder.AddDotnetProject("web", "../NeonSift.Web/NeonSift.Web.csproj")
     .WithHttpHealthCheck("/health")
     .WithReference(engine)
     .WithEnvironment("Engine__Token", token)
+    .WithEnvironment("Engine__Lan__Enabled", lan)
+    .WithEnvironment("Engine__DataDirectory", devData)
     .WaitFor(engine);
 
 // The Windows app, pointed at this run's engine instead of starting its own (it does that

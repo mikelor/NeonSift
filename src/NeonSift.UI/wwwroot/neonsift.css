@@ -167,3 +167,24 @@ a { color: inherit; }
 
 .ns-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ns-model-problem, .ns-backend-note { margin: .25rem 0 0; }
+
+/* Devices */
+.ns-lamp-inline { display: inline-block; margin-right: .6rem; vertical-align: .08em; }
+.ns-addresses { list-style: none; margin: 0 0 1rem; padding: 0; }
+.ns-addresses code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 1.05rem; user-select: all; }
+.ns-fingerprint { max-width: none; }
+.ns-fingerprint code { display: block; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .82rem; overflow-wrap: anywhere; user-select: all; }
+.ns-pairing { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 2rem; margin: 0 0 1rem; }
+.ns-qr { flex: none; width: 13rem; height: 13rem; border-radius: 6px; }
+.ns-code { margin: 0; font-family: var(--ns-display); font-size: 3.4rem; font-weight: 600; line-height: 1.1; letter-spacing: .04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ns-code-life { margin: .25rem 0 1rem; color: var(--ns-amber); font-variant-numeric: tabular-nums; }
+
+/* The pairing page: sent whole to a browser that is not yet paired, with nothing of the app. */
+.ns-pair { max-width: 26rem; margin: 0 auto; padding: 3rem 1.25rem; }
+.ns-pair form { display: grid; gap: .4rem; margin: 1.5rem 0; }
+.ns-pair label { margin-top: .6rem; }
+.ns-pair input { font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .5rem .7rem; width: 100%; }
+.ns-pair input.ns-pair-code { font-family: var(--ns-display); font-size: 2rem; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; text-align: center; }
+.ns-pair button { margin-top: 1rem; padding: .6rem .9rem; font-size: 1.05rem; }
+.ns-pair-problem { color: var(--ns-neon); border-left: 3px solid var(--ns-neon); padding-left: .75rem; }
+.ns-pair-where, .ns-pair-detail, .ns-pair-optional { color: var(--ns-muted); }

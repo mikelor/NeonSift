@@ -97,6 +97,29 @@ engine's `appsettings.json`.
 NeonSift only reads from watched folders. Its own data (a SQLite catalog and a thumbnail cache) lives in
 `%LOCALAPPDATA%\NeonSift`, or `%LOCALAPPDATA%\NeonSift-Dev` when started through Aspire.
 
+## Open the library from another device
+
+Off unless you ask for it. Start NeonSift with access from other devices turned on:
+
+```powershell
+$env:NeonSift__Lan = 'true'; dotnet run --project src/NeonSift.AppHost
+```
+
+Windows may ask whether to let NeonSift through the firewall the first time; allow it on
+private networks only. Then, on the computer NeonSift runs on, open **Devices**. It shows
+the address to open on the other device (`https://<this computer>:7321/`) and, with **Show a
+pairing code**, a six-digit code and a QR code. The code works once, for five minutes.
+
+On the phone, tablet or other computer, scan the QR code or open the address and type the
+code. The browser warns first that it cannot check who the computer is, because the
+certificate was made on your computer and not by a company the browser knows; **Devices**
+shows the certificate's fingerprint to compare. A paired device can browse and search. It
+cannot add, remove or scan folders, and **Devices** lists it with a **Remove** button that
+takes its access away at once.
+
+Without `NeonSift__Lan` nothing listens beyond the computer itself. The installed Windows
+app does not offer this yet.
+
 ## Run against an Android phone
 
 The engine only listens on loopback. To let a phone reach it during development without

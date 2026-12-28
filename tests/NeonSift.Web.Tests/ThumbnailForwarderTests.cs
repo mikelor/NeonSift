@@ -24,7 +24,10 @@ public sealed class ThumbnailForwarderTests : IDisposable
             // Where service discovery would find the engine under Aspire.
             builder.UseSetting("services:engine:http:0", "http://engine.test:5310");
             builder.ConfigureTestServices(services =>
-                services.AddHttpClient("engine-thumbnails").ConfigurePrimaryHttpMessageHandler(() => _engine));
+            {
+                services.AddHttpClient("engine-thumbnails").ConfigurePrimaryHttpMessageHandler(() => _engine);
+                services.AddSingleton<IStartupFilter>(ComesFrom.ThisMachine);
+            });
         });
         _browser = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
     }

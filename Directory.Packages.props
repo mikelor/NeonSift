@@ -39,6 +39,8 @@
 
   <ItemGroup Label="UI">
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
+    <!-- Draws the pairing QR code on the Devices screen (MIT). No dependencies; nothing leaves the machine. -->
+    <PackageVersion Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
   </ItemGroup>
 
   <ItemGroup Label="App">

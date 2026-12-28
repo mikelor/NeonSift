@@ -236,22 +236,61 @@ The engine exposes a private photo library, so the defaults are closed:
 * The web view gets thumbnails from an address only the app answers
   (`https://thumbs.neonsift.invalid/`); the app fetches them from the engine itself, so the
   page never holds the token or the engine's address either.
-* **LAN access is opt-in** from settings. Enabling it starts a second listener and shows a
-  pairing code / QR. A paired device gets a long-lived, revocable token.
+* **LAN access is opt-in.** Enabling it starts a second listener and shows a pairing
+  code / QR. A paired device gets a long-lived, revocable token.
 * TLS on the LAN listener with a self-signed certificate pinned at pairing time.
 * Blazor Web reaches the engine over loopback and proxies thumbnails, so browsers never see
   the engine token.
-* **The web host also listens on loopback only** until the LAN work in sprint 10
-  (`localhost:7320` and `localhost:5320` in development). That matters because a browser
-  that can reach the web host can see thumbnails, start a scan and remove a folder from the
-  catalog (never files); pairing has to be in place before it listens anywhere else.
-  Naming a folder path is held tighter still: the web host offers and accepts the
-  add-folder form only on a connection that comes from loopback (`HostLocality`), and
+* Naming a folder path is held tighter than anything else: the web host offers and accepts
+  the add-folder form only on a connection that comes from loopback (`HostLocality`), and
   refuses when the address is unknown. It reads the connection, not a forwarded header, so
   the web host must not be put behind a reverse proxy or port forward on the same machine.
+
+As built in sprint 10 (LAN access and pairing):
+
+* **Off by default, and a launch setting.** `Engine:Lan:Enabled=true` is read when the
+  engine and the web host start. Nothing in the API turns it on, so nothing a page or a
+  paired device can do opens the machine to the network. With it off, neither process
+  listens anywhere but loopback and the web host answers a connection from elsewhere with
+  403 and nothing more.
+* **Two callers.** The *owner* holds the launch token and is only ever on loopback. A
+  *device* holds its own token. The engine lets a device read and search (an explicit list
+  in `TokenGate.DeviceMay`: system, volumes, folders, photos, thumbnails, ingestion status
+  and events, search, and its own entry); everything else is 403, so an endpoint added
+  later is closed to devices until it is put on the list.
+* **The engine's LAN listener** (`https://<any address>:7311`, `Engine:Lan:Port`) takes
+  device tokens and the pairing claim, and nothing else: the launch token is refused there
+  even when right, `/health` is not found, and an engine started with no token is still
+  closed to the network. It tells a LAN request by the port it arrived on. This listener is
+  for the Android app of sprint 11.
+* **Browsers go through the web host** (`https://<any address>:7321`, `Web:LanPort`). A
+  browser that is not on the engine's machine and has not paired is sent to a plain pairing
+  page and gets nothing else: no screen, no live connection, no thumbnail. Pairing sets a
+  cookie (`__Host-`, HttpOnly, Secure, SameSite=Strict, a year) that holds the device's
+  token encrypted with the web host's data-protection key. From then on the web host calls
+  the engine *as that device*, with that token, so the engine's rules and its list of
+  devices are the only ones there are; the web host never lends a device the launch token.
+  A paired browser sees no Devices screen and nothing that adds, removes or scans folders.
+* **Pairing.** The owner asks for a code on the Devices screen: six digits, good for five
+  minutes and for one device, kept in memory only. Five wrong guesses withdraw it, and every
+  refusal looks the same. The QR holds `https://<address>:7321/pair#<code>`; the code is
+  after the `#`, which a browser does not send, so it is in no request log.
+* **Device tokens** are 256 random bits. The catalog keeps only their SHA-256 (migration
+  005), with the device's name, when it paired and when it was last seen.
+* **Removing a device** takes effect at once: its token stops working and requests it has
+  open, the event stream included, are ended. Its browser is back at the pairing page.
+* **The certificate** is self-signed (ECDSA P-256, five years), made on first use and kept
+  as `lan-certificate.pfx` in the data folder; the engine and the web host use the same
+  one. The Devices screen shows its SHA-256 fingerprint. *A browser cannot pin it*: the
+  person sees the browser's warning once and can compare the fingerprint by hand. Pinning
+  at pairing time is for the Android app (sprint 11), which can.
+* **Not done in sprint 10:** the installed Windows app has no switch for LAN access and
+  does not start the web host, so browsers on other devices are served only when NeonSift
+  is run from source through the AppHost. A code can be withdrawn by anyone on the network
+  who guesses wrong five times; they gain nothing, and the owner asks for another.
 * No endpoint ever returns or accepts an absolute file-system path from a remote client.
   One endpoint accepts a path at all: `POST /api/v1/roots`, because the engine has to be told
-  which folder to watch. It answers loopback callers only, accepts only a plain absolute path
+  which folder to watch. It answers the owner on loopback only (never a paired device), accepts only a plain absolute path
   to an existing folder (no `\\?\` or `\\.\` device paths), and only reads. Responses carry the
   volume and a path relative to it, plus the volume's mount point (`E:\`).
 
@@ -277,6 +316,9 @@ Aspire is the **inner dev loop**, not the shipping topology.
   Dev Tunnels are not used, because a tunnel publishes the engine on a public URL. Instead
   `scripts/dev-phone.ps1` attaches the phone over wireless debugging or USB and forwards the
   phone's `localhost:5310` to the engine with `adb reverse`, so the engine stays on loopback.
+* As built in sprint 10: `NeonSift__Lan=true` in the environment of the AppHost starts the
+  engine and the web host with LAN access on (off otherwise), for trying pairing from a
+  second device against the development catalog.
 * The MAUI project must not inherit a single `TargetFramework` from `Directory.Build.props`;
   that breaks restore for a multi-targeted project (found in spike #25).
 * In production there is no AppHost: the Windows MAUI app launches and supervises
@@ -1028,7 +1070,9 @@ content, at most every two seconds, and keeps its scroll position.
 * **`NeonSift.Maui` on Android** (iOS after v0.1) — the same UI as a companion. Pairs by scanning the QR
   shown on the desktop. In v0.1 it is a remote client only.
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
-  proxies thumbnails.
+  proxies thumbnails. Since sprint 10 it is also where a browser on another device pairs
+  (section 6.3), and the **Devices** screen (in `NeonSift.UI`, shown only at the engine's
+  machine) is where the owner shows a code and removes devices.
 
 As built in sprint 9 (the Windows app):
 

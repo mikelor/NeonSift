@@ -56,6 +56,60 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         return true;
     }
 
+    public async Task<LanStatus> GetLanStatusAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/lan", NeonSiftJsonContext.Default.LanStatus, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned an empty LAN status.");
+
+    public async Task<PairingCode> CreatePairingCodeAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsync("api/v1/pairing/codes", content: null, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.PairingCode, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty pairing code.");
+    }
+
+    public async Task<PairedDevice?> ClaimPairingAsync(string code, string? deviceName, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/pairing/claim", new ClaimPairingRequest(code, deviceName), NeonSiftJsonContext.Default.ClaimPairingRequest, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.PairedDevice, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<DeviceInfo>> GetDevicesAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/devices", NeonSiftJsonContext.Default.IReadOnlyListDeviceInfo, cancellationToken)
+            .ConfigureAwait(false) ?? [];
+
+    public async Task<bool> RemoveDeviceAsync(long deviceId, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.DeleteAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/devices/{deviceId}"), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    public async Task<DeviceInfo?> GetThisDeviceAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync("api/v1/devices/me", cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.DeviceInfo, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task StartScanAsync(CancellationToken cancellationToken = default) => PostAsync("api/v1/ingestion/scan", cancellationToken);
 
     public Task CancelScanAsync(CancellationToken cancellationToken = default) => PostAsync("api/v1/ingestion/cancel", cancellationToken);

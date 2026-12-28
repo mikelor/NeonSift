@@ -6,11 +6,25 @@ using NeonSift.Contracts;
 
 namespace NeonSift.Engine.Api;
 
+/// <summary>Who a request comes from, once the gate has let it in.</summary>
+internal enum Caller
+{
+    /// <summary>A host on this machine holding this launch's token: the app, the web host, the dev loop.</summary>
+    Owner,
+
+    /// <summary>A paired device, with its own token. It may look and search, and nothing else.</summary>
+    Device,
+}
+
 /// <summary>
-/// Closes the API to everything but the hosts that were given this launch's token (design
-/// 6.3). Loopback alone keeps other machines out; it does not keep out other programs on
-/// this one. Health checks stay open, so whoever started the engine can tell "not up yet"
-/// from "wrong token"; they say nothing about the library.
+/// Decides who may call the API (design 6.3). Loopback alone keeps other machines out; it
+/// does not keep out other programs on this one, so the hosts that start the engine hold a
+/// token for this launch. A paired device holds a token of its own, good on either listener
+/// and for looking only. The LAN listener, when it is on, takes device tokens and the
+/// pairing claim and nothing else: the launch token is refused there, so nothing that can
+/// change the library is reachable from the network. Health checks stay open on loopback,
+/// so whoever started the engine can tell "not up yet" from "wrong token"; they say nothing
+/// about the library.
 /// </summary>
 internal static partial class TokenGate
 {
@@ -20,7 +34,38 @@ internal static partial class TokenGate
     /// </summary>
     public const string ListeningMark = "NEONSIFT-LISTENING ";
 
+    /// <summary>The one call a device can make before it has a token.</summary>
+    public const string ClaimPath = "/api/v1/pairing/claim";
+
     private const string Scheme = "Bearer ";
+    private static readonly object s_callerKey = new();
+
+    /// <summary>Who the gate decided this request is from. Owner for a request the gate did not look at (a path outside the API).</summary>
+    public static Caller Caller(this HttpContext context) => context.Items.TryGetValue(s_callerKey, out var caller) && caller is Caller known ? known : Api.Caller.Owner;
+
+    /// <summary>The paired device a request is from; null for the owner.</summary>
+    public static long? DeviceId(this HttpContext context) => context.Items.TryGetValue(s_deviceKey, out var id) ? id as long? : null;
+
+    private static readonly object s_deviceKey = new();
+
+    /// <summary>
+    /// What a device may call: reading the library, searching it, its pictures and the
+    /// status stream. Listed, not excluded, so an endpoint added later is the owner's until
+    /// someone decides otherwise.
+    /// </summary>
+    public static bool DeviceMay(string method, PathString path)
+    {
+        var value = path.Value ?? "";
+        if (HttpMethods.IsPost(method))
+        {
+            return value is "/api/v1/search";
+        }
+
+        return HttpMethods.IsGet(method) && (value is "/api/v1/system" or "/api/v1/volumes" or "/api/v1/roots" or "/api/v1/assets"
+            or "/api/v1/ingestion/status" or "/api/v1/ingestion/events" or "/api/v1/devices/me"
+            || value.StartsWith("/api/v1/assets/", StringComparison.Ordinal)
+            || value.StartsWith("/api/v1/thumbs/", StringComparison.Ordinal));
+    }
 
     /// <exception cref="InvalidOperationException">A token is configured and is too short to be one.</exception>
     public static void UseTokenGate(this WebApplication app)
@@ -31,43 +76,91 @@ internal static partial class TokenGate
         {
             // Development, tests and benchmarks start the engine by hand. Said at every such start.
             LogOpen(logger);
-            return;
         }
-
-        if (configured.Length < EngineToken.MinimumLength)
+        else if (configured.Length < EngineToken.MinimumLength)
         {
             throw new InvalidOperationException(
                 $"{EngineToken.ConfigurationKey} is set but shorter than {EngineToken.MinimumLength} characters. The engine will not start with a token that short.");
         }
+        else
+        {
+            LogClosed(logger);
+        }
 
-        var expected = Encoding.UTF8.GetBytes(configured);
+        var launch = string.IsNullOrEmpty(configured) ? null : Encoding.UTF8.GetBytes(configured);
+        var lan = app.Services.GetRequiredService<LanOptions>();
+        var devices = app.Services.GetRequiredService<DeviceRegistry>();
+
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments("/api") && !Carries(context.Request, expected))
+            var request = context.Request;
+            var fromLan = lan.IsLan(context);
+            if (!request.Path.StartsWithSegments("/api"))
             {
-                // No detail: a caller without the token learns nothing, not even that there is one.
+                // Health checks, for whoever started the engine. Not for the network.
+                if (fromLan)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            if (HttpMethods.IsPost(request.Method) && request.Path.Equals(ClaimPath, StringComparison.Ordinal))
+            {
+                // Not a caller yet. The code in the body is what it is judged on.
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            var bearer = Bearer(request);
+
+            // The owner: this launch's token, or none where none was set, and never from the network.
+            if (!fromLan && (launch is null ? bearer.IsEmpty : Matches(bearer, launch)))
+            {
+                context.Items[s_callerKey] = Api.Caller.Owner;
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            if (devices.Find(bearer) is not { } deviceId)
+            {
+                // No detail: a caller without a token learns nothing, not even that there is one.
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
 
-            await next(context).ConfigureAwait(false);
-        });
+            if (!DeviceMay(request.Method, request.Path))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
 
-        LogClosed(logger);
+            context.Items[s_callerKey] = Api.Caller.Device;
+            context.Items[s_deviceKey] = deviceId;
+            await devices.SeenAsync(deviceId, context.RequestAborted).ConfigureAwait(false);
+            using (devices.Track(deviceId, context))
+            {
+                await next(context).ConfigureAwait(false);
+            }
+        });
     }
 
-    private static bool Carries(HttpRequest request, byte[] expected)
+    private static ReadOnlySpan<char> Bearer(HttpRequest request)
     {
         var header = request.Headers.Authorization;
-        if (header.Count != 1 || header[0] is not { } value || !value.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
+        return header.Count == 1 && header[0] is { } value && value.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)
+            ? value.AsSpan(Scheme.Length)
+            : [];
+    }
 
+    private static bool Matches(ReadOnlySpan<char> given, byte[] expected)
+    {
         // Compared in constant time for the length given, so a wrong guess says nothing about how wrong.
-        var given = value.AsSpan(Scheme.Length);
-        Span<byte> bytes = given.Length <= 256 ? stackalloc byte[Encoding.UTF8.GetMaxByteCount(given.Length)] : [];
-        return given.Length <= 256
+        Span<byte> bytes = stackalloc byte[DeviceRegistry.MaxTokenLength * 3];
+        return given.Length is > 0 and <= DeviceRegistry.MaxTokenLength
             && Encoding.UTF8.TryGetBytes(given, bytes, out var written)
             && CryptographicOperations.FixedTimeEquals(bytes[..written], expected);
     }
@@ -76,7 +169,8 @@ internal static partial class TokenGate
     public static void AnnounceAddress(this WebApplication app) => app.Lifetime.ApplicationStarted.Register(() =>
     {
         var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
-        if (addresses?.FirstOrDefault() is { } address)
+        // The loopback one: it is the app that reads this, and the app is on this machine.
+        if (addresses?.FirstOrDefault(address => address.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) is { } address)
         {
             Console.Out.WriteLine(ListeningMark + address);
             Console.Out.Flush();
