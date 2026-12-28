@@ -60,6 +60,8 @@ internal sealed class PairingGuesses(TimeProvider time)
         }
     }
 
+    // Removing from a Dictionary while walking it is allowed since .NET Core 3.0 (Remove no
+    // longer invalidates enumerators); PairingGuessesTests holds it to that.
     private void Forget(DateTimeOffset now)
     {
         foreach (var (address, seen) in _wrong)
