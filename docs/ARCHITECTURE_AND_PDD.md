@@ -380,8 +380,11 @@ As built in sprint 10 (LAN access and pairing):
     the phone keeps; the computer lists the phone until it is removed there, because a
     device cannot remove devices.
 * **Closed in sprint 12:** one device guessing wrong could withdraw a code from the person
-  pairing. It now uses up its own five guesses and no one else's; twenty addresses' worth
-  of guessing is needed to withdraw a code, and a code is one in a million.
+  pairing. It now uses up its own five guesses and no one else's. Twenty wrong
+  guesses in all still withdraw a code, so four addresses can do it, and one device can
+  have several (IPv6 gives it as many as it likes): the limit makes the nuisance harder
+  and an accident impossible, not more. Whoever does it gains nothing, a code being one
+  in a million, and the owner asks for another.
 * **Seen on a real listener (sprint 12):** with access from other devices off, each host is
   started by its own listener code on a real port and asked on every other address of the
   machine; it answers on loopback only (`ListenerTests` in both test projects). With access
