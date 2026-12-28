@@ -37,6 +37,39 @@ public sealed class LanCertificateTests : IDisposable
         Assert.True(second.HasPrivateKey);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]      // with something there that every starter would want to replace
+    public async Task Hosts_that_start_at_the_same_moment_all_present_the_same_one(bool damaged)
+    {
+        if (damaged)
+        {
+            File.WriteAllBytes(File_, [1, 2, 3, 4]);
+        }
+
+        // The engine and the web host do this, each in its own process; the file that keeps
+        // them apart works the same between threads.
+        using var together = new Barrier(8);
+        var starts = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                together.SignalAndWait(TestContext.Current.CancellationToken);
+                using var used = LanCertificate.GetOrCreate(_data.Path, out var replaced);
+                return (Fingerprint: LanCertificate.Fingerprint(used), Replaced: replaced is not null);
+            },
+            TestContext.Current.CancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)).ToArray();
+        var results = await Task.WhenAll(starts);
+
+        Assert.Single(results.Select(result => result.Fingerprint).Distinct());
+        Assert.Equal(damaged ? 1 : 0, results.Count(result => result.Replaced));      // one made it; the rest found it
+        Assert.Equal(["lan-certificate.pfx"], Directory.GetFiles(_data.Path).Select(Path.GetFileName));
+
+        using var kept = LanCertificate.GetOrCreate(_data.Path);
+        Assert.Equal(results[0].Fingerprint, LanCertificate.Fingerprint(kept));
+    }
+
     [Fact]
     public void A_damaged_file_is_replaced_and_the_host_is_told_why()
     {

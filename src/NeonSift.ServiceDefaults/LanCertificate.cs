@@ -31,6 +31,40 @@ public static class LanCertificate
     /// </param>
     public static X509Certificate2 GetOrCreate(string directory, out string? replaced)
     {
+        // The engine and the web host start together and both come here. One at a time:
+        // the second finds what the first made, and the two present the same certificate.
+        Directory.CreateDirectory(directory);
+        using (Alone(directory))
+        {
+            return GetOrCreateAlone(directory, out replaced);
+        }
+    }
+
+    /// <summary>
+    /// Holds the data folder's certificate for this process until disposed: a file no one
+    /// else can open while it is open, gone when it is closed or the process dies.
+    /// </summary>
+    /// <exception cref="IOException">Another process held it for half a minute.</exception>
+    private static FileStream Alone(string directory)
+    {
+        var path = Path.Combine(directory, FileName + ".lock");
+        var giveUp = Environment.TickCount64 + 30_000;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Environment.TickCount64 < giveUp)
+            {
+                // Held by the other host, or just being deleted by it. Making a key takes milliseconds.
+                Thread.Sleep(25);
+            }
+        }
+    }
+
+    private static X509Certificate2 GetOrCreateAlone(string directory, out string? replaced)
+    {
         replaced = null;
         var path = Path.Combine(directory, FileName);
         if (File.Exists(path))
@@ -55,7 +89,6 @@ public static class LanCertificate
             }
         }
 
-        Directory.CreateDirectory(directory);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=NeonSift on this network", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: true));
