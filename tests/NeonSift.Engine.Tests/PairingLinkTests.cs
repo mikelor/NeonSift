@@ -19,35 +19,40 @@ public sealed class PairingLinkTests
         Assert.Equal((made.Port, made.Code, made.CertificateSha256), (read.Port, read.Code, read.CertificateSha256));
         Assert.DoesNotContain("482913", made.ToString(), StringComparison.Ordinal);
         Assert.StartsWith("neonsift://pair?", made.ToUriString(), StringComparison.Ordinal);
+        Assert.EndsWith("#code=482913", made.ToUriString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("482913", made.ToUriString().Split('#')[0], StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("https://192.168.4.20:7321/pair#482913")]                                       // the browser's link is not the app's
-    [InlineData("neonsift://other?host=192.168.4.20&port=7311&code=482913&cert=" + Cert)]
+    [InlineData("neonsift://other?host=192.168.4.20&port=7311&cert=" + Cert + "#code=482913")]
     [InlineData("neonsift://pair")]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=482913")]                     // no certificate to expect
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=482913&cert=E2DB")]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=482913&cert=" + Cert + "00")]
-    [InlineData("neonsift://pair?host=photos.example&port=7311&code=482913&cert=" + Cert)]      // a name could be made to mean another machine
-    [InlineData("neonsift://pair?host=192.168.4.20:8080&port=7311&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.004.020&port=7311&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20,&port=7311&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=&port=7311&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=0&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=70000&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=+7311&code=482913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=48a913&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=12&cert=" + Cert)]
-    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=482913&cert=" + Cert + "&token=x")]   // nothing unexpected
-    [InlineData("neonsift://pair?host=192.168.4.20&host=10.0.0.4&port=7311&code=482913&cert=" + Cert)]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&code=482913&cert=" + Cert)]        // the code goes after the #, never in the query
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert)]                    // no code
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert + "#482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311#code=482913")]                     // no certificate to expect
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=E2DB#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert + "00#code=482913")]
+    [InlineData("neonsift://pair?host=photos.example&port=7311&cert=" + Cert + "#code=482913")]      // a name could be made to mean another machine
+    [InlineData("neonsift://pair?host=192.168.4.20:8080&port=7311&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.004.020&port=7311&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20,&port=7311&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=&port=7311&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=0&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=70000&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=+7311&cert=" + Cert + "#code=482913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert + "#code=48a913")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert + "#code=12")]
+    [InlineData("neonsift://pair?host=192.168.4.20&port=7311&cert=" + Cert + "&token=x#code=482913")]   // nothing unexpected
+    [InlineData("neonsift://pair?host=192.168.4.20&host=10.0.0.4&port=7311&cert=" + Cert + "#code=482913")]
     public void Anything_that_is_not_exactly_such_a_link_is_not_read(string? text) =>
         Assert.Null(PairingLink.TryParse(text));
 
     [Fact]
     public void A_link_far_too_long_to_be_one_is_not_read() =>
-        Assert.Null(PairingLink.TryParse("neonsift://pair?host=" + string.Join(',', Enumerable.Repeat("192.168.4.20", 60)) + "&port=7311&code=482913&cert=" + Cert));
+        Assert.Null(PairingLink.TryParse("neonsift://pair?host=" + string.Join(',', Enumerable.Repeat("192.168.4.20", 60)) + "&port=7311&cert=" + Cert + "#code=482913"));
 
     [Theory]
     [InlineData("E2:DB:01:3F:8A:69:05:13:50:02:1B:72:F5:37:B7:D4:2C:9E:82:33:F7:F7:5F:EF:4D:70:64:36:0D:E8:5D:58", Cert)]

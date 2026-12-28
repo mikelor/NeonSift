@@ -17,6 +17,8 @@ namespace NeonSift.Client;
 public static class ServerPin
 {
     /// <summary>The fingerprint of <paramref name="certificate"/>: SHA-256 of the whole certificate, as 64 upper-case hex digits.</summary>
+    private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(8);
+
     public static string Of(X509Certificate certificate)
     {
         ArgumentNullException.ThrowIfNull(certificate);
@@ -40,8 +42,8 @@ public static class ServerPin
         {
             ConnectTimeout = TimeSpan.FromSeconds(5),
 
-            // A connection is checked when it is made. Short-lived, so one made under an
-            // earlier pin does not outlive it by long.
+            // A connection is checked when it is made, so one made under an earlier pin can
+            // be reused for up to two minutes after the pin changes.
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             SslOptions = new SslClientAuthenticationOptions
             {
@@ -57,21 +59,29 @@ public static class ServerPin
     /// </summary>
     public static async Task<string?> ReadAsync(string host, int port, CancellationToken cancellationToken = default)
     {
+        // Something that accepts the connection and then says nothing must not keep the
+        // person waiting: the same patience as a paired connection has.
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(s_patience);
         string? seen = null;
         try
         {
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+            await tcp.ConnectAsync(host, port, patience.Token).ConfigureAwait(false);
             using var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, certificate, _, _) =>
             {
                 seen = certificate is null ? null : Of(certificate);
                 return false;
             });
-            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, cancellationToken).ConfigureAwait(false);
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, patience.Token).ConfigureAwait(false);
         }
         catch (AuthenticationException)
         {
             // Expected: the certificate was refused on purpose, after it was read.
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // It did not answer in time, which is the same answer as nothing being there.
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {

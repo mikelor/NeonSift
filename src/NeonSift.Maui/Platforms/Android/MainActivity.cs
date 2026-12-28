@@ -38,9 +38,14 @@ public class MainActivity : MauiAppCompatActivity
 
     private static void Take(Intent? intent)
     {
-        if (intent is { Action: Intent.ActionView, DataString: { } link })
+        // Opening the app again from the list of recent apps hands over the link it was
+        // first opened with, by then spent or expired: that is not someone scanning a code.
+        if (intent is { Action: Intent.ActionView, DataString: { } link } && !intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory))
         {
             IPlatformApplication.Current?.Services.GetService<RemoteConnection>()?.Offer(link);
+
+            // Taken once: the activity made again (a rotation, a theme change) does not offer it twice.
+            intent.SetData(null);
         }
     }
 }

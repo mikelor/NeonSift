@@ -278,7 +278,19 @@ public sealed class RemoteConnection : IDisposable
 
                 // The address that answered goes first: it is tried first next time.
                 var saved = new SavedConnection([host, .. link.Hosts.Where(other => other != host)], link.Port, fingerprint, paired.Token, paired.Name);
-                await _store.SaveAsync(saved, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await _store.SaveAsync(saved, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The device's store for secrets failed in whatever way it fails (each
+                    // system has its own). The computer has already listed this device, with
+                    // a token that is now held nowhere, so the person is told to remove it.
+                    AddressFailed?.Invoke(host, ex);
+                    return "The computer paired this phone, but the phone could not save the connection. On the computer, remove this phone under Devices, then try again with a new code.";
+                }
+
                 _saved = saved;
                 _host = host;
                 Offered = null;

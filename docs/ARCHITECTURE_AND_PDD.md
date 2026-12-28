@@ -302,8 +302,9 @@ As built in sprint 10 (LAN access and pairing):
 * **The Android app** (sprint 11) is a paired device of the engine itself, on the engine's
   LAN listener; no web host is involved.
   * *Pairing.* Devices shows a second QR, for the app, holding
-    `neonsift://pair?host=<addresses>&port=<port>&code=<code>&cert=<fingerprint>`
-    (`PairingLink` in `NeonSift.Contracts`; literal addresses only). The phone's own camera
+    `neonsift://pair?host=<addresses>&port=<port>&cert=<fingerprint>#code=<code>`
+    (`PairingLink` in `NeonSift.Contracts`; literal addresses only; the code after the
+    `#`, as in the browser's link, the part least often kept by whatever reads the QR). The phone's own camera
     reads it and opens the app, so the app has no camera permission and no scanner in it.
     Any app or page can open such a link, so the app does nothing with it until the person
     presses *Pair*, and it says which computer the link names. Typed by hand instead
@@ -312,7 +313,11 @@ As built in sprint 10 (LAN access and pairing):
   * *Pinning.* Every connection the app makes is completed only with the certificate
     whose SHA-256 was given at pairing (`ServerPin`); names and dates on the certificate
     are not looked at. A different certificate at the computer's address is refused before
-    the code or the token is sent, and the app says so in those words.
+    the code or the token is sent, and the app says so in those words. The pin is the
+    whole certificate, so when the engine renews it (30 days before its five years are
+    up) every paired phone is refused and must pair again; the app's message names that
+    cause too. Pinning the key and keeping it across renewals would avoid this and is
+    not done yet.
   * *What the phone keeps:* the computer's addresses, the port, the fingerprint and the
     device's token, together in Android's store for secrets (`SecureStorage`, a Keystore
     key). The app is excluded from Android backups, and cleartext traffic is off in its
@@ -320,10 +325,13 @@ As built in sprint 10 (LAN access and pairing):
     (`ACCESS_LOCAL_NETWORK`): without the person's yes to that one, every connection to
     the computer times out as if nothing were there (found on the phone in sprint 11).
     The app asks when it first needs the network, says so in words if the answer is no,
-    and tries nothing until it is yes.
+    and tries nothing until it is yes. If the store fails after the computer has
+    already paired the phone, the app says so and asks for the phone to be removed on
+    the computer, since its token is then held nowhere.
   * *Pictures* reach the page the way they do in the Windows app: the page asks for them
     at an address that does not exist and the app answers from its own client, so the page
-    never holds the address or the token.
+    never holds the address or the token. They are answered `no-store`: nothing of the
+    library is kept on the phone, and forgetting the computer leaves no pictures behind.
   * *Removed, or out of reach.* A 401 from the engine means the device was removed: the
     library goes and the app offers to pair again. No answer when the app starts means
     *Your computer is not answering*, retried every five seconds; a computer that stops

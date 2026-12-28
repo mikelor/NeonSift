@@ -152,6 +152,20 @@ public sealed class PhotoRowTests : UiTestContext
     }
 }
 
+public sealed class EnginePageTests : UiTestContext
+{
+    [Fact]
+    public void Where_nothing_is_paired_the_engine_page_has_nothing_to_forget()
+    {
+        // A browser, and the app on the engine's own machine: no connection of a paired device.
+        var page = Render<NeonSift.UI.Pages.Engine>();
+
+        Assert.Contains("The engine does the scanning", page.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("This phone", page.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Forget this computer", page.Markup, StringComparison.Ordinal);
+    }
+}
+
 public sealed class PhotoViewerTests : UiTestContext
 {
     public PhotoViewerTests()
@@ -181,6 +195,27 @@ public sealed class PhotoViewerTests : UiTestContext
         Assert.Contains("Maker Model 7", facts);
         Assert.Contains("Pictures", facts);
         Assert.Empty(viewer.FindAll(".ns-notice"));
+    }
+
+    [Fact]
+    public async Task Going_back_closes_the_photo_and_closing_it_gives_the_history_entry_back()
+    {
+        var script = JSInterop.SetupModule("./_content/NeonSift.UI/neonsift.js");
+        script.Mode = JSRuntimeMode.Loose;
+        var back = script.SetupModule(invocation => invocation.Identifier == "closeOnBack");
+        back.Mode = JSRuntimeMode.Loose;
+        var closed = 0;
+
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3).Add(p => p.OnClose, () => closed++));
+        viewer.WaitForAssertion(() => script.VerifyInvoke("closeOnBack"));
+
+        // What the page calls when the person goes back (the phone's Back) with a photo open.
+        await viewer.InvokeAsync(() => viewer.Instance.OnBack());
+        Assert.Equal(1, closed);
+
+        // Closed any other way, the viewer takes back the history entry it added.
+        await viewer.Instance.DisposeAsync();
+        back.VerifyInvoke("dispose");
     }
 
     [Fact]

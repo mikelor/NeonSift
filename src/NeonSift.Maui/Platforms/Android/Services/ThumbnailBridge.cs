@@ -25,7 +25,11 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
     {
         ["Content-Type"] = "image/jpeg",
         ["X-Content-Type-Options"] = "nosniff",
-        ["Cache-Control"] = "private, max-age=3600",
+
+        // Nothing of the library is kept on the phone: a picture is fetched again when it is
+        // shown again, and forgetting the computer leaves none behind. It also keeps the
+        // empty answer given for a picture that could not be fetched from being reused.
+        ["Cache-Control"] = "no-store",
     };
 
     public void Attach(BlazorWebView webView) => webView.WebResourceRequested += OnRequested;
@@ -53,6 +57,9 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
         args.SetResponse(200, "OK", s_headers, FetchAsync(key));
     }
 
+    // The web view gives no way to hear that the page stopped wanting a picture, so there is
+    // nothing to cancel with. The whole picture is read before it is handed over: these are
+    // thumbnails and previews, tens to hundreds of kilobytes.
     private async Task<Stream?> FetchAsync(string key)
     {
         try

@@ -76,7 +76,7 @@ else
 
                 case RemoteState.Unreachable { CertificateChanged: true }:
                     <h1>This is not the computer you paired with</h1>
-                    <p>Something answered at your computer's address with a different certificate, so nothing was sent to it. If you reinstalled NeonSift on the computer or moved its data folder, pair again. If you did not, you may be on a network that is not yours.</p>
+                    <p>Something answered at your computer's address with a different certificate, so nothing was sent to it. If you reinstalled NeonSift on the computer or moved its data folder, pair again; the same goes if the computer has been in use for years, since it renews its certificate about every five. If none of that happened, you may be on a network that is not yours.</p>
                     <p class="ns-gate-actions">
                         <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="RetryAsync">Try again</button>
                         <button type="button" class="ns-button" disabled="@_busy" @onclick="ForgetAsync">Forget this computer</button>
@@ -158,9 +158,19 @@ else
 
     private async Task TickAsync()
     {
-        if (!_busy && Connection.State is RemoteState.Unreachable { CertificateChanged: false })
+        // Nothing awaits this (a timer started it), so nothing it throws may be lost: a
+        // failure is said on the screen like any other.
+        try
         {
-            await Connection.ReconnectAsync();
+            if (!_busy && Connection.State is RemoteState.Unreachable { CertificateChanged: false })
+            {
+                await Connection.ReconnectAsync();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
+        {
+            _error = ex.Message;
+            StateHasChanged();
         }
     }
 

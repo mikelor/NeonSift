@@ -16,14 +16,19 @@ public sealed record PairingLink(IReadOnlyList<string> Hosts, int Port, string C
 {
     public const string Scheme = "neonsift";
     private const string PairHost = "pair";
+    private const string CodeKey = "code";
 
     /// <summary>Hides the code, which is a secret for as long as it lasts.</summary>
     public override string ToString() => $"PairingLink({string.Join(',', Hosts)}:{Port})";
 
-    /// <summary>As a link a phone's camera offers to open in the app.</summary>
+    /// <summary>
+    /// As a link a phone's camera offers to open in the app. The code goes after the
+    /// <c>#</c>, as in the browser's link: the part of a link least often kept or passed on
+    /// by whatever reads it.
+    /// </summary>
     public string ToUriString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"{Scheme}://{PairHost}?host={string.Join(',', Hosts)}&port={Port}&code={Code}&cert={CertificateSha256}");
+        $"{Scheme}://{PairHost}?host={string.Join(',', Hosts)}&port={Port}&cert={CertificateSha256}#{CodeKey}={Code}");
 
     /// <summary>
     /// A fingerprint as the Devices screen shows it (pairs of hex digits with colons), or as
@@ -67,12 +72,14 @@ public sealed record PairingLink(IReadOnlyList<string> Hosts, int Port, string C
             || !Uri.TryCreate(text, UriKind.Absolute, out var uri)
             || !string.Equals(uri.Scheme, Scheme, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(uri.Host, PairHost, StringComparison.OrdinalIgnoreCase)
-            || uri.Query.Length < 2)
+            || uri.Query.Length < 2
+            || !uri.Fragment.StartsWith($"#{CodeKey}=", StringComparison.Ordinal))
         {
             return null;
         }
 
-        string? hosts = null, port = null, code = null, cert = null;
+        var code = uri.Fragment[(CodeKey.Length + 2)..];
+        string? hosts = null, port = null, cert = null;
         foreach (var pair in uri.Query[1..].Split('&'))
         {
             var at = pair.IndexOf('=', StringComparison.Ordinal);
@@ -86,13 +93,12 @@ public sealed record PairingLink(IReadOnlyList<string> Hosts, int Port, string C
             {
                 case "host" when hosts is null: hosts = value; break;
                 case "port" when port is null: port = value; break;
-                case "code" when code is null: code = value; break;
                 case "cert" when cert is null: cert = value; break;
                 default: return null;
             }
         }
 
-        if (hosts is null || code is null
+        if (hosts is null
             || !int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number is < 1 or > 65535
             || code.Length is < 4 or > 12 || !code.All(char.IsAsciiDigit)
             || NormalizeFingerprint(cert) is not { } fingerprint)

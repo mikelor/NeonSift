@@ -92,6 +92,57 @@ public sealed class RemoteGateTests : UiTestContext
     }
 
     [Fact]
+    public async Task A_phone_that_cannot_save_its_pairing_says_so_and_is_not_left_half_paired()
+    {
+        await _connection.StartAsync(Token);
+        var gate = RenderGate();
+        _store.SaveFails = true;
+        string? logged = null;
+        _connection.AddressFailed += (_, ex) => logged = ex.Message;
+
+        Assert.True(_connection.Offer(Link()));
+        gate.WaitForAssertion(() => Assert.Contains("Pair with this computer?", gate.Markup, StringComparison.Ordinal));
+        gate.Find("button.ns-button-primary").Click();
+
+        // The computer did list the phone, so the person is told to remove it there.
+        gate.WaitForAssertion(() => Assert.Contains("could not save the connection", gate.Find(".ns-error").TextContent, StringComparison.Ordinal));
+        Assert.Contains("remove this phone under Devices", gate.Markup, StringComparison.Ordinal);
+        Assert.Single(_computer.Claims);
+        Assert.Empty(gate.FindAll("#library"));
+        Assert.IsNotType<RemoteState.Connected>(_connection.State);
+        Assert.Null(_store.Saved);
+        Assert.Equal("the keystore is locked", logged);
+
+        // Nothing is held to the new certificate: with no pairing there is no pin.
+        Assert.Null(_computer.Pin?.Invoke());
+    }
+
+    [Fact]
+    public async Task The_engine_page_on_a_paired_phone_offers_to_forget_the_computer_and_asks_first()
+    {
+        AlreadyPaired();
+        await _connection.StartAsync(Token);
+        var page = Render<NeonSift.UI.Pages.Engine>();
+
+        Assert.Contains("This phone", page.Markup, StringComparison.Ordinal);
+        Assert.Contains("Paired with the computer at 192.168.4.20, which lists it as “Test phone”.", page.Markup, StringComparison.Ordinal);
+
+        // The first press only asks; Keep changes nothing.
+        page.Find("#ns-paired-heading ~ p button").Click();
+        Assert.Contains("The computer goes on listing the phone until you remove it there", page.Markup, StringComparison.Ordinal);
+        page.FindAll("button").Single(button => button.TextContent == "Keep").Click();
+        Assert.NotNull(_store.Saved);
+        Assert.IsType<RemoteState.Connected>(_connection.State);
+
+        page.FindAll("button").Single(button => button.TextContent == "Forget this computer").Click();
+        page.Find("button.ns-button-danger").Click();
+
+        page.WaitForAssertion(() => Assert.IsType<RemoteState.Unpaired>(_connection.State));
+        Assert.Null(_store.Saved);
+        Assert.DoesNotContain("This phone", page.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Declining_a_link_sends_nothing_and_keeps_what_was_there()
     {
         AlreadyPaired();
@@ -405,8 +456,16 @@ public sealed class RemoteGateTests : UiTestContext
 
         public Task<SavedConnection?> LoadAsync(CancellationToken cancellationToken = default) => Task.FromResult(Saved);
 
+        public bool SaveFails { get; set; }
+
         public Task SaveAsync(SavedConnection connection, CancellationToken cancellationToken = default)
         {
+            if (SaveFails)
+            {
+                // Android's store throws exceptions of its own kinds; any kind must be handled.
+                return Task.FromException(new NotSupportedException("the keystore is locked"));
+            }
+
             Saved = connection;
             return Task.CompletedTask;
         }
