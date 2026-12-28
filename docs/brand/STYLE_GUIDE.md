@@ -156,9 +156,14 @@ proposal is to keep the neutral table and change only the accent:
 
 | File | Use |
 |---|---|
-| `docs/brand/neonsift-banner.jpg` | The lockup on Night; top of the README, social preview |
-| `docs/brand/neonsift-icon.jpg` | The app icon artwork; source for the icon set |
-| `docs/brand/neonsift-hero.jpg` | The hero image; release page and project site |
+| `docs/brand/neonsift-banner.jpg` | Wordmark, mark and sorted photos on Night, 1344 x 756; wide placements where its small text can be read |
+| `docs/brand/neonsift-social.jpg` | The lockup with the tagline on Night, 1280 x 640; top of the README, social preview, the web page's link preview |
+| `docs/brand/neonsift-hero.jpg` | The hero image, 1344 x 756; release page and project site |
+| `docs/brand/neonsift-icon.svg` | The app icon as a vector; source for the icon set |
+
+These four replaced the first three images (a banner, a hero and an icon, all JPEGs) on
+28 December 2026. The parts of this guide written from the first set, and the open
+questions about the first hero, have not been revised against the new images yet.
 
 Still to be made (the branding sprint, [#101](https://github.com/mikelor/NeonSift/issues/101)): vector masters of the mark and the small mark, the
 Windows `.ico` and MAUI icon sources, Android adaptive and themed icons, a splash screen,

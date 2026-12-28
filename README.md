@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/neonsift-banner.jpg" alt="NeonSift: fast photo indexing, Neon SIMD cosine search" width="720"></p>
+<p align="center"><img src="docs/brand/neonsift-social.jpg" alt="NeonSift: find any photo, on your own machine" width="720"></p>
 
 # NeonSift
 
