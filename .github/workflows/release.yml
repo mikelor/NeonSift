@@ -68,7 +68,12 @@ jobs:
           cd out
           sha256sum *.msi > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          # The notes file is named for the tag; a tag written out in full (v0.1.0) also
+          # finds the notes of its short form (v0.1.md).
           notes="../docs/release-notes/$TAG.md"
+          if [ ! -f "$notes" ]; then
+            notes="../docs/release-notes/${TAG%.0}.md"
+          fi
           if [ -f "$notes" ]; then
             gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --notes-file "$notes" *.msi SHA256SUMS.txt
           else
