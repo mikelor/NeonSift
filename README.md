@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/brand/neonsift-social.jpg" alt="NeonSift: find any photo, on your own machine" width="720"></p>
 
-# NeonSift
+# NeonSift: Local Photo Library
 
 [![CI](https://github.com/mikelor/NeonSift/actions/workflows/ci.yml/badge.svg)](https://github.com/mikelor/NeonSift/actions/workflows/ci.yml)
 

@@ -104,8 +104,31 @@ h1 {
 @keyframes blink { 50% { opacity: 0; } }
 .ask-note { margin: 0.9rem 0 0; color: var(--mist); font-size: 0.95rem; max-width: 52ch; }
 
+/* What comes back: drawn pictures that re-sort as the words are typed, the closest first
+   and the rest dimmed. Always eight, so nothing below moves. */
+.defs { position: absolute; }
+.found { margin: clamp(1.5rem, 3.5vw, 2.25rem) 0 0; }
+.results {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem;
+}
+.tile { border-radius: 0.4rem; overflow: hidden; background: var(--deep); transition: opacity 260ms, filter 260ms, transform 180ms; }
+.tile.dim { opacity: 0.3; filter: saturate(0.35); }
+.tile[hidden] { display: none; }
+.tile.leaving { opacity: 0; transform: scale(0.94); }
+.tile svg { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.found figcaption {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.5rem;
+  min-height: 2.2rem; margin-top: 0.8rem; color: var(--mist); font-size: 0.95rem;
+}
+.found button {
+  font: inherit; color: var(--cyan); background: none; border: 0; padding: 0.3rem 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 0.2em;
+}
+.found button[hidden] { display: none; }
+.found button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 2px; }
+
 /* The app itself */
-.shot { margin: 0; }
+.shot { margin: clamp(3.5rem, 8vw, 6rem) 0 0; }
 .shot img {
   display: block; width: 100%; height: auto;
   border: 1px solid var(--line); border-radius: 0.5rem;
@@ -143,6 +166,7 @@ footer p { margin: 0; padding-top: 2rem; border-top: 1px solid var(--line); }
 
 @media (max-width: 44rem) {
   .row { grid-template-columns: 1fr; gap: 1.25rem; }
+  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top nav { gap: 1rem; }
   .lede { font-size: 1.1rem; }
   th { padding-right: 1rem; }
