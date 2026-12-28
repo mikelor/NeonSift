@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- NeonSift app icon: the six-bladed aperture, the prism at its centre, rays entering
+       from the left. Redrawn from the mark in neonsift-social.jpg. No filters and no reused elements: the glow is the same
+       shapes drawn wider and fainter underneath, so every renderer draws it alike.
+       The app's own copies are src/NeonSift.Maui/Resources/AppIcon/appicon.svg (the ground)
+       and appiconfg.svg (the mark); change all three together. -->
+  <defs>
+    <linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="-100" y1="0" x2="100" y2="0">
+      <stop offset="0" stop-color="#5FD8E8"/>
+      <stop offset="0.5" stop-color="#7AA6DC"/>
+      <stop offset="1" stop-color="#B07CF0"/>
+    </linearGradient>
+    <linearGradient id="rayIn" gradientUnits="userSpaceOnUse" x1="-167" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#5FD8E8" stop-opacity="0"/>
+      <stop offset="0.45" stop-color="#5FD8E8" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#F2FBFF" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="rayOut" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="70" y2="0">
+      <stop offset="0" stop-color="#F2FBFF" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#B07CF0" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="150">
+      <stop offset="0" stop-color="#7AA6DC" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#7AA6DC" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="flare" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="22">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="0.35" stop-color="#F2FBFF" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#F2FBFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="240" height="240" fill="#0B1220"/>
+
+  <g transform="translate(120 120) scale(0.72)" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <circle r="150" fill="url(#halo)" stroke="none"/>
+
+    <!-- Rays in from the left, meeting at the prism; a faint fan out to the right. -->
+    <path d="M-167,-27 L-52,-27 L0,0 M-167,-13.5 L-52,-13.5 L0,0 M-167,0 L-52,0 L0,0 M-167,13.5 L-52,13.5 L0,0 M-167,27 L-52,27 L0,0" stroke="url(#rayIn)" stroke-width="5" opacity="0.18"/>
+    <path d="M-167,-27 L-52,-27 L0,0 M-167,-13.5 L-52,-13.5 L0,0 M-167,0 L-52,0 L0,0 M-167,13.5 L-52,13.5 L0,0 M-167,27 L-52,27 L0,0" stroke="url(#rayIn)" stroke-width="1.8"/>
+    <path d="M0,0 L64,-30 M0,0 L70,-11 M0,0 L70,9 M0,0 L62,27" stroke="url(#rayOut)" stroke-width="1.6"/>
+
+    <!-- The six blades, drawn four times: outer glow, inner glow, tube, hot core. -->
+    <path d="M8.0,-106.0 L90.0,-58.0 L-20.0,-58.0 Z M95.8,-46.1 L95.2,48.9 L40.2,-46.3 Z M87.8,59.9 L5.2,106.9 L60.2,11.7 Z M-8.0,106.0 L-90.0,58.0 L20.0,58.0 Z M-95.8,46.1 L-95.2,-48.9 L-40.2,46.3 Z M-87.8,-59.9 L-5.2,-106.9 L-60.2,-11.7 Z" stroke="url(#neon)" stroke-width="18" opacity="0.13"/>
+    <path d="M8.0,-106.0 L90.0,-58.0 L-20.0,-58.0 Z M95.8,-46.1 L95.2,48.9 L40.2,-46.3 Z M87.8,59.9 L5.2,106.9 L60.2,11.7 Z M-8.0,106.0 L-90.0,58.0 L20.0,58.0 Z M-95.8,46.1 L-95.2,-48.9 L-40.2,46.3 Z M-87.8,-59.9 L-5.2,-106.9 L-60.2,-11.7 Z" stroke="url(#neon)" stroke-width="9" opacity="0.3"/>
+    <path d="M8.0,-106.0 L90.0,-58.0 L-20.0,-58.0 Z M95.8,-46.1 L95.2,48.9 L40.2,-46.3 Z M87.8,59.9 L5.2,106.9 L60.2,11.7 Z M-8.0,106.0 L-90.0,58.0 L20.0,58.0 Z M-95.8,46.1 L-95.2,-48.9 L-40.2,46.3 Z M-87.8,-59.9 L-5.2,-106.9 L-60.2,-11.7 Z" stroke="url(#neon)" stroke-width="4.6"/>
+    <path d="M8.0,-106.0 L90.0,-58.0 L-20.0,-58.0 Z M95.8,-46.1 L95.2,48.9 L40.2,-46.3 Z M87.8,59.9 L5.2,106.9 L60.2,11.7 Z M-8.0,106.0 L-90.0,58.0 L20.0,58.0 Z M-95.8,46.1 L-95.2,-48.9 L-40.2,46.3 Z M-87.8,-59.9 L-5.2,-106.9 L-60.2,-11.7 Z" stroke="#F2FBFF" stroke-width="1" opacity="0.3"/>
+
+    <!-- The prism: a glass pyramid, cyan face to the left, violet to the right. -->
+    <polygon points="0,-40 -36,20 0,40" fill="#5FD8E8" fill-opacity="0.42" stroke="none"/>
+    <polygon points="0,-40 37,20 0,40" fill="#B07CF0" fill-opacity="0.42" stroke="none"/>
+    <polygon points="0,-40 -36,20 0,2" fill="#F2FBFF" fill-opacity="0.16" stroke="none"/>
+    <path d="M0,-40 L-36,20 L0,40 L37,20 Z M0,-40 L0,40" stroke="#F2FBFF" stroke-width="5" opacity="0.14"/>
+    <path d="M0,-40 L-36,20 L0,40 L37,20 Z M0,-40 L0,40" stroke="#F2FBFF" stroke-width="1.7"/>
+    <circle r="22" fill="url(#flare)" stroke="none"/>
+  </g>
+</svg>
