@@ -4,3 +4,10 @@ ShowWindow
 IsIconic
 GetForegroundWindow
 SHOW_WINDOW_CMD
+LoadImage
+GetModuleHandle
+SendMessage
+GetDpiForWindow
+WM_SETICON
+ICON_BIG
+ICON_SMALL
