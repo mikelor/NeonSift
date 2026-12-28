@@ -1,0 +1,271 @@
+@implements IDisposable
+@inject RemoteConnection Connection
+@inject TimeProvider Time
+
+@* The root of the app on a paired device (the phone). The library's screens are shown only
+   while the computer is answering and knows this device; otherwise this says where things
+   stand and what to do about it: pair, pair again, or wait for the computer. *@
+@if (Connection.State is RemoteState.Connected && Connection.Offered is null)
+{
+    <div @key="_connections">@ChildContent</div>
+}
+else
+{
+    <main class="ns-gate">
+        @if (Connection.Offered is { } offered)
+        {
+            <h1>Pair with this computer?</h1>
+            <p>A pairing link was opened for the computer at @string.Join(", ", offered.Hosts). Pair only if you just showed a code in NeonSift on your own computer.</p>
+            @if (Connection.State is RemoteState.Connected connected)
+            {
+                <p class="ns-muted">This phone is paired with the computer at @connected.Host now. Pairing replaces that.</p>
+            }
+            <p class="ns-field"><label for="ns-device-name">Name for this phone, as the computer will list it</label><input id="ns-device-name" type="text" maxlength="60" @bind="_name" autocomplete="off" /></p>
+            <p class="ns-gate-actions">
+                <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="() => PairAsync(offered)">@(_busy ? "Pairing…" : "Pair")</button>
+                <button type="button" class="ns-button" disabled="@_busy" @onclick="Decline">Not now</button>
+            </p>
+            <p class="ns-error" role="alert">@_error</p>
+        }
+        else
+        {
+            @switch (Connection.State)
+            {
+                case RemoteState.Unpaired:
+                    <h1>Pair this phone with your computer</h1>
+                    @if (_checked is { } found)
+                    {
+                        <p>The computer at @_address presents this certificate fingerprint:</p>
+                        <p class="ns-fingerprint"><code>@PairingText.Fingerprint(found)</code></p>
+                        <p>On the computer, NeonSift shows its fingerprint under Devices. Pair only if the two are the same.</p>
+                        <p class="ns-gate-actions">
+                            <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="() => PairByHandAsync(found)">@(_busy ? "Pairing…" : "They are the same: pair")</button>
+                            <button type="button" class="ns-button" disabled="@_busy" @onclick="() => _checked = null">Back</button>
+                        </p>
+                    }
+                    else
+                    {
+                        <p>On the computer, open NeonSift, go to Devices and show a pairing code. Choose “The NeonSift app”, point this phone's camera at the square, and open the link it offers.</p>
+                        <p class="ns-muted">Or type what the computer shows:</p>
+                        <form @onsubmit="CheckAsync">
+                            <p class="ns-field"><label for="ns-pair-address">The computer's address</label><input id="ns-pair-address" type="text" inputmode="decimal" placeholder="192.168.1.20" @bind="_address" autocomplete="off" spellcheck="false" /></p>
+                            <p class="ns-field"><label for="ns-pair-port">Port</label><input id="ns-pair-port" type="text" inputmode="numeric" @bind="_port" autocomplete="off" /></p>
+                            <p class="ns-field"><label for="ns-pair-code">Pairing code</label><input id="ns-pair-code" type="text" inputmode="numeric" @bind="_code" autocomplete="off" /></p>
+                            <p class="ns-field"><label for="ns-pair-name">Name for this phone</label><input id="ns-pair-name" type="text" maxlength="60" @bind="_name" autocomplete="off" /></p>
+                            <p><button type="submit" class="ns-button ns-button-primary" disabled="@_busy">@(_busy ? "Looking for the computer…" : "Continue")</button></p>
+                        </form>
+                    }
+                    <p class="ns-error" role="alert">@_error</p>
+                    break;
+
+                case RemoteState.Removed:
+                    <h1>This phone was removed</h1>
+                    <p>The computer no longer lists this phone among its devices, so it cannot see the library. To use it again, pair it again.</p>
+                    <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="ForgetAsync">Pair again</button></p>
+                    break;
+
+                case RemoteState.NotAllowed:
+                    <h1>NeonSift is not allowed onto your network</h1>
+                    <p>@RemoteConnection.NotAllowedMessage</p>
+                    <p class="ns-muted">NeonSift uses this only to reach the computer this phone is paired with.</p>
+                    <p class="ns-gate-actions">
+                        <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="RetryAsync">Try again</button>
+                        <button type="button" class="ns-button" disabled="@_busy" @onclick="ForgetAsync">Forget this computer</button>
+                    </p>
+                    break;
+
+                case RemoteState.Unreachable { CertificateChanged: true }:
+                    <h1>This is not the computer you paired with</h1>
+                    <p>Something answered at your computer's address with a different certificate, so nothing was sent to it. If you reinstalled NeonSift on the computer or moved its data folder, pair again; the same goes if the computer has been in use for years, since it renews its certificate about every five. If none of that happened, you may be on a network that is not yours.</p>
+                    <p class="ns-gate-actions">
+                        <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="RetryAsync">Try again</button>
+                        <button type="button" class="ns-button" disabled="@_busy" @onclick="ForgetAsync">Forget this computer</button>
+                    </p>
+                    break;
+
+                case RemoteState.Unreachable:
+                case RemoteState.Connecting when _waiting:
+                    <h1>Your computer is not answering</h1>
+                    <p>NeonSift has to be running there with access from other devices turned on, and this phone has to be on the same network. This screen keeps trying.</p>
+                    <p class="ns-gate-actions">
+                        <button type="button" class="ns-button ns-button-primary" disabled="@(_busy || Connection.State is RemoteState.Connecting)" @onclick="RetryAsync">@(Connection.State is RemoteState.Connecting ? "Trying…" : "Try again")</button>
+                        <button type="button" class="ns-button" disabled="@_busy" @onclick="ForgetAsync">Forget this computer</button>
+                    </p>
+                    break;
+
+                default:
+                    <div class="ns-gate-pulse" aria-hidden="true"></div>
+                    <h1>Looking for your computer…</h1>
+                    break;
+            }
+        }
+    </main>
+}
+
+@code {
+    private static readonly TimeSpan s_retryEvery = TimeSpan.FromSeconds(5);
+
+    private ITimer? _retry;
+    private int _connections;
+    private bool _wasConnected;
+    private bool _waiting;
+    private bool _busy;
+    private string? _error;
+    private string? _name;
+    private string? _address;
+    private string? _port = "7311";
+    private string? _code;
+    private string? _checked;
+
+    /// <summary>The library's screens.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>What to suggest calling this device; the person can change it.</summary>
+    [Parameter]
+    public string? DeviceName { get; set; }
+
+    /// <summary>Reads the certificate fingerprint of whatever answers at an address. Replaced in tests.</summary>
+    [Parameter]
+    public Func<string, int, CancellationToken, Task<string?>> ReadFingerprint { get; set; } = ServerPin.ReadAsync;
+
+    protected override void OnInitialized()
+    {
+        _name = DeviceName;
+        Connection.Changed += OnChanged;
+        Note();
+        _retry = Time.CreateTimer(_ => _ = InvokeAsync(TickAsync), null, s_retryEvery, s_retryEvery);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        Note();
+        StateHasChanged();
+    });
+
+    private void Note()
+    {
+        var state = Connection.State;
+        if (state is RemoteState.Connected && !_wasConnected)
+        {
+            // Every new connection means every screen asks again.
+            _connections++;
+        }
+
+        _wasConnected = state is RemoteState.Connected;
+        _waiting = state is RemoteState.Unreachable { CertificateChanged: false } || (_waiting && state is RemoteState.Connecting);
+    }
+
+    private async Task TickAsync()
+    {
+        // Nothing awaits this (a timer started it), so nothing it throws may be lost: a
+        // failure is said on the screen like any other.
+        try
+        {
+            if (!_busy && Connection.State is RemoteState.Unreachable { CertificateChanged: false })
+            {
+                await Connection.ReconnectAsync();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
+        {
+            _error = ex.Message;
+            StateHasChanged();
+        }
+    }
+
+    private Task RetryAsync() => BusyAsync(async () =>
+    {
+        await Connection.ReconnectAsync();
+        return null;
+    });
+
+    private Task ForgetAsync() => BusyAsync(async () =>
+    {
+        await Connection.ForgetAsync();
+        return null;
+    });
+
+    private Task PairAsync(PairingLink link) => BusyAsync(() => Connection.PairAsync(link, _name));
+
+    private void Decline()
+    {
+        _error = null;
+        Connection.DeclineOffer();
+    }
+
+    /// <summary>Typed by hand: first only the certificate is read, and shown for the person to compare.</summary>
+    private Task CheckAsync() => BusyAsync(async () =>
+    {
+        var address = _address?.Trim() ?? "";
+        if (!PairingLink.IsAddress(address))
+        {
+            return "Type the computer's address as NeonSift shows it there, for example 192.168.1.20.";
+        }
+
+        if (!int.TryParse(_port, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+        {
+            return "The port is a number; NeonSift shows it beside the address.";
+        }
+
+        if (Digits(_code).Length is < 4 or > 12)
+        {
+            return "Type the pairing code the computer shows.";
+        }
+
+        if (!await Connection.MayUseNetworkAsync())
+        {
+            return RemoteConnection.NotAllowedMessage;
+        }
+
+        _address = address;
+        _checked = await ReadFingerprint(address, port, CancellationToken.None);
+        return _checked is null
+            ? "Nothing answered at that address. Check it, and that this phone is on the same network as the computer with access from other devices turned on."
+            : null;
+    });
+
+    private Task PairByHandAsync(string fingerprint) => BusyAsync(async () =>
+    {
+        var link = new PairingLink([_address!], int.Parse(_port!, System.Globalization.CultureInfo.InvariantCulture), Digits(_code), fingerprint);
+        var problem = await Connection.PairAsync(link, _name);
+        if (problem is null)
+        {
+            _checked = null;
+            _code = null;
+        }
+
+        return problem;
+    });
+
+    private static string Digits(string? text) => new((text ?? "").Where(char.IsAsciiDigit).ToArray());
+
+    private async Task BusyAsync(Func<Task<string?>> work)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            _error = await work();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        Connection.Changed -= OnChanged;
+        _retry?.Dispose();
+    }
+}

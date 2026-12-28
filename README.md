@@ -25,7 +25,9 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 - Windows 11 (ARM64 or x64)
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - [Aspire CLI](https://aspire.dev) 17 or later
-- The MAUI workload for Windows, for the app: `dotnet workload install maui-windows`
+- The MAUI workloads, for the app: `dotnet workload install maui-windows maui-android`.
+  The Android one also needs the Android SDK and a JDK. To build without it, pass
+  `-p:NeonSiftAndroid=false`
 - To publish the engine as Native AOT: Visual Studio with the **Desktop development with C++**
   workload, plus the **C++ ARM64 build tools** component on ARM64 machines
 
@@ -71,7 +73,9 @@ models/siglip2-tokenizer/tokenizer.model
 Without them everything else works; **Engine** says the model is not installed and which file
 is missing. With them, the strip along the bottom counts photos as they are made searchable.
 Outside Aspire the engine looks in `models` inside its data folder, or wherever
-`Engine:ModelsDirectory` points.
+`Engine:ModelsDirectory` points. A debug build of the Windows app run from the repository
+(`dotnet run --project src/NeonSift.Maui -f net11.0-windows10.0.19041.0`) uses the
+repository's `models` folder when neither of those is there.
 
 ### The Snapdragon NPU
 
@@ -117,24 +121,39 @@ shows the certificate's fingerprint to compare. A paired device can browse and s
 cannot add, remove or scan folders, and **Devices** lists it with a **Remove** button that
 takes its access away at once.
 
-Without `NeonSift__Lan` nothing listens beyond the computer itself. The installed Windows
-app does not offer this yet.
+Without `NeonSift__Lan` nothing listens beyond the computer itself.
 
-## Run against an Android phone
+The Windows app has its own switch: **Devices**, **Turn on access from other devices**. It
+starts the app's engine again listening on your network, and **Turn off** undoes it. The
+app serves the NeonSift app on a phone (below), not browsers; for browsers on other
+devices, run from source as above.
 
-The engine only listens on loopback. To let a phone reach it during development without
-opening it to the network, attach the phone and forward the engine's port:
+## The Android app
+
+The phone app shows the same library, from the computer. It holds no photos, and its only
+permission is the network. On Android 17 the phone asks once whether NeonSift may connect
+to devices on your network; it cannot reach the computer without a yes.
+
+1. On the computer, turn on access from other devices (above) and open **Devices**.
+2. Choose **Show a pairing code**, then **The NeonSift app**.
+3. Point the phone's camera at the QR code and open the link it offers. The app asks
+   whether to pair with the computer at that address; choose **Pair**.
+
+If the camera does not offer the link, type the computer's address and the code into the
+app. It then shows the computer's certificate fingerprint; pair only if it is the one
+**Devices** shows. From then on the app talks only to the computer with that certificate.
+**Remove** on the computer's **Devices** takes the phone's access away at once, and
+**Engine** in the app has **Forget this computer**.
+
+To build it and put it on a phone attached with USB or wireless debugging:
 
 ```powershell
-./scripts/dev-phone.ps1 wifi -DeviceAddress 192.168.x.x:PPPPP -PairingCode 123456   # first time
-./scripts/dev-phone.ps1 wifi     # later: reconnect and forward
-./scripts/dev-phone.ps1 usb      # the same over a cable
-./scripts/dev-phone.ps1 status
+dotnet build src/NeonSift.Maui -f net11.0-android -t:Run
 ```
 
-The app on the phone can then use `http://localhost:5310`. Under the AppHost the engine
-now answers only callers that hold its token; the phone app is given it in sprint 11. Wireless debugging is under
-Settings > Developer options on the phone; both devices must be on the same network.
+`./scripts/dev-phone.ps1 wifi` attaches a phone over wireless debugging (Settings >
+Developer options on the phone). The port it forwards is not used by the app, which reaches
+the computer over the network as an installed one would.
 
 ## Build and test
 
@@ -143,8 +162,11 @@ dotnet build
 ```
 
 ```powershell
-dotnet test
+dotnet test -p:NeonSiftAndroid=false
 ```
+
+The property leaves the Android target out of the app project for the test run. Without it
+`dotnet test` asks that project for a phone to run on, and stops when none is attached.
 
 Build NeonSift for Windows, the app with the native engine beside it, as a folder that runs
 where it is put:
@@ -179,7 +201,7 @@ which is in the package.
 | `src/NeonSift.Engine` | Headless engine: catalog, media, inference, search. Native AOT |
 | `src/NeonSift.EngineHost` | Starts the engine process and keeps it running, for the app |
 | `src/NeonSift.UI` | Razor components shared by every front end |
-| `src/NeonSift.Maui` | The Windows app: the UI in a window, with its own engine |
+| `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
 

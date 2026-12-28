@@ -63,6 +63,10 @@ public sealed partial class EngineSupervisor(
     private TaskCompletionSource<EngineConnection> _running = NewWait();
     private Task? _loop;
     private bool _disposed;
+    private TaskCompletionSource _restartAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Returned by <see cref="SuperviseAsync"/> when the engine is to be replaced because someone asked.</summary>
+    private const string RestartAsked = "restart asked for";
 
     /// <summary>What the engine is doing now.</summary>
     public EngineState State
@@ -102,6 +106,31 @@ public sealed partial class EngineSupervisor(
 
             _running = NewWait();
             _loop = Task.Run(() => RunGuardedAsync(_closing.Token));
+        }
+    }
+
+    /// <summary>
+    /// Replaces the engine with a new one because something it reads only when it starts has
+    /// changed. The running engine is asked to stop and given time to finish its writes; this
+    /// is not a failure and is not counted as one. After the supervisor gave up it is the
+    /// same as <see cref="Retry"/>; before the engine has been started it does nothing.
+    /// </summary>
+    public void Restart()
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_state is EngineState.Failed)
+            {
+                _running = NewWait();
+                _loop = Task.Run(() => RunGuardedAsync(_closing.Token));
+                return;
+            }
+
+            if (_loop is not null)
+            {
+                _restartAsked.TrySetResult();
+            }
         }
     }
 
@@ -162,11 +191,13 @@ public sealed partial class EngineSupervisor(
             var started = time.GetTimestamp();
             IEngineProcess? process = null;
             string reason;
+            var asked = false;
             try
             {
                 var token = EngineToken.Create();
                 process = launcher.Start(new EngineLaunch(token));
                 reason = await SuperviseAsync(process, token, closing).ConfigureAwait(false);
+                asked = ReferenceEquals(reason, RestartAsked);
             }
             catch (EngineStartException ex)
             {
@@ -187,13 +218,27 @@ public sealed partial class EngineSupervisor(
             {
                 if (process is not null)
                 {
-                    await EndAsync(process, politely: closing.IsCancellationRequested).ConfigureAwait(false);
+                    await EndAsync(process, politely: asked || closing.IsCancellationRequested).ConfigureAwait(false);
                 }
             }
 
             if (closing.IsCancellationRequested)
             {
                 break;
+            }
+
+            if (asked)
+            {
+                // Asked for, not a failure: no pause, and the count of failures starts again.
+                lock (_gate)
+                {
+                    _restartAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                LogRestartAsked();
+                failures = 0;
+                attempt = 0;
+                continue;
             }
 
             // An engine that had been working and then went is a first failure, not one more
@@ -262,13 +307,24 @@ public sealed partial class EngineSupervisor(
         Set(new EngineState.Running(new EngineConnection(address, token)));
         LogRunning(address, time.GetElapsedTime(startedAt).TotalMilliseconds);
 
+        Task restartAsked;
+        lock (_gate)
+        {
+            restartAsked = _restartAsked.Task;
+        }
+
         var missed = 0;
         while (true)
         {
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(closing);
-            var first = await Task.WhenAny(process.Exited, Task.Delay(_options.HealthInterval, time, waiting.Token)).ConfigureAwait(false);
+            var first = await Task.WhenAny(process.Exited, restartAsked, Task.Delay(_options.HealthInterval, time, waiting.Token)).ConfigureAwait(false);
             await waiting.CancelAsync().ConfigureAwait(false);
             closing.ThrowIfCancellationRequested();
+
+            if (first == restartAsked && !process.Exited.IsCompleted)
+            {
+                return RestartAsked;
+            }
 
             if (first == process.Exited)
             {
@@ -416,6 +472,9 @@ public sealed partial class EngineSupervisor(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Something told of the engine's state failed while being told")]
     private partial void LogListenerFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The engine is being started again because a setting it reads at start was changed")]
+    private partial void LogRestartAsked();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The engine did not stop within {Seconds:F0} s of being asked and was ended")]
     private partial void LogHadToEnd(double seconds);

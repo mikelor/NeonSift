@@ -23,6 +23,31 @@ internal static class AppPaths
     }
 
     /// <summary>
+    /// Engine settings a debug build run from the repository adds: the repository's
+    /// <c>models</c> folder (too large for Git, so it is not beside the app), as the Aspire
+    /// AppHost does. Only when nothing else says where the model is: no
+    /// <c>Engine:ModelsDirectory</c> and no <c>models</c> in the data folder. Empty in a
+    /// release build, which reads the model only from where it was installed.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> DevelopmentSettings => FindDevelopmentSettings();
+
+    private static Dictionary<string, string> FindDevelopmentSettings()
+    {
+        var settings = new Dictionary<string, string>();
+#if DEBUG
+        // artifacts/bin/NeonSift.Maui/<build> is four folders below the repository.
+        var models = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "models"));
+        if (Environment.GetEnvironmentVariable("Engine__ModelsDirectory") is not { Length: > 0 }
+            && !Directory.Exists(Path.Combine(DataDirectory, "models"))
+            && Directory.Exists(models))
+        {
+            settings["Engine:ModelsDirectory"] = models;
+        }
+#endif
+        return settings;
+    }
+
+    /// <summary>
     /// The engine's data folder. The same rule as the engine's own (<c>Engine:DataDirectory</c>,
     /// else NeonSift under the local application data), read here too because the app keeps
     /// the engine's log there and claims the folder for itself.

@@ -18,9 +18,14 @@ namespace NeonSift.EngineHost;
 /// <param name="dataDirectory">Where the engine keeps its catalog; null for its own default.</param>
 /// <param name="log">Receives everything the engine prints.</param>
 /// <param name="settings">Further engine settings, as configuration keys (<c>Engine:ModelsDirectory</c>).</param>
+/// <param name="settingsNow">Settings read afresh at every start, for those the person can change while the app runs. They win over <paramref name="settings"/>.</param>
 [SupportedOSPlatform("windows5.1.2600")]
 public sealed class EngineProcessLauncher(
-    string enginePath, string? dataDirectory, RollingLog log, IReadOnlyDictionary<string, string>? settings = null) : IEngineLauncher
+    string enginePath,
+    string? dataDirectory,
+    RollingLog log,
+    IReadOnlyDictionary<string, string>? settings = null,
+    Func<IReadOnlyDictionary<string, string>>? settingsNow = null) : IEngineLauncher
 {
     /// <summary>The engine setting that makes it stop when its standard input closes.</summary>
     public const string StopWhenInputClosesKey = "Engine:StopWhenInputCloses";
@@ -56,6 +61,11 @@ public sealed class EngineProcessLauncher(
         }
 
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+        {
+            start.Environment[Key(key)] = value;
+        }
+
+        foreach (var (key, value) in settingsNow?.Invoke() ?? new Dictionary<string, string>())
         {
             start.Environment[Key(key)] = value;
         }

@@ -44,7 +44,7 @@ if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
 $engineOut = Join-Path $Output 'engine'
 
-dotnet publish (Join-Path $root 'src\NeonSift.Maui') -c Release -r $Rid --self-contained -o $Output
+dotnet publish (Join-Path $root 'src\NeonSift.Maui') -c Release -f net11.0-windows10.0.19041.0 -r $Rid --self-contained -o $Output
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the app failed.' }
 
 dotnet publish (Join-Path $root 'src\NeonSift.Engine') -c Release -r $Rid -o $engineOut

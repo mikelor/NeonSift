@@ -1,17 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
-  <!-- The NeonSift app: one window showing NeonSift.UI in a BlazorWebView, and the engine
-       started and looked after beside it (design 6.4, 9). Windows only until the Android
-       companion in sprint 11. -->
+  <!-- The NeonSift app (design 6.4, 9). One project, two apps:
+       - Windows: one window showing NeonSift.UI in a BlazorWebView, and the engine started
+         and looked after beside it.
+       - Android: the same screens on a phone, as a paired device of an engine on another
+         machine. It carries no engine and nothing that starts one. -->
   <PropertyGroup>
-    <!-- One target, set here over the net11.0 that Directory.Build.props gives every project.
-         When Android is added this becomes TargetFrameworks, and spike #25 found that a
-         single TargetFramework inherited from above then breaks restore: clear it first. -->
-    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <!-- Directory.Build.props gives every project a single TargetFramework, and spike #25
+         found that one inherited from above breaks restore for a project with several:
+         cleared first. Pass -p:NeonSiftAndroid=false to build without the Android workload. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net11.0-windows10.0.19041.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(NeonSiftAndroid)' != 'false'">$(TargetFrameworks);net11.0-android</TargetFrameworks>
 
-    <OutputType>WinExe</OutputType>
     <RootNamespace>NeonSift.Maui</RootNamespace>
     <AssemblyName>NeonSift</AssemblyName>
     <UseMaui>true</UseMaui>
@@ -23,6 +24,12 @@
     <ApplicationId>app.neonsift</ApplicationId>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <OutputType>WinExe</OutputType>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
 
     <!-- Unpackaged: a folder that runs, no MSIX. How v0.1 is installed is decided in design 11. -->
     <WindowsPackageType>None</WindowsPackageType>
@@ -33,6 +40,17 @@
 
     <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Razor files are not sorted by platform folder the way C# files are: each platform's
+         root component is kept out of the other's build here. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Platforms\Android\**\*.razor</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <OutputType>Exe</OutputType>
+    <!-- Android 8.0. Nothing older is tested, and the phone app is new: no one is left behind. -->
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Platforms\Windows\**\*.razor;NativeMethods.*</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -42,14 +60,18 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
-    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
-    <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
     <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
+  </ItemGroup>
+
+  <!-- Windows only: what starts and looks after the engine. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+    <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
     <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
          build of the app runs the engine from where this builds it (AppPaths); a published
          app carries the native engine in its own "engine" folder (scripts/publish-app.ps1).

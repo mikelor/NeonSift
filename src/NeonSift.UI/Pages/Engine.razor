@@ -1,4 +1,6 @@
 @page "/engine"
+@* Optional: there is a connection to forget only in the app on a paired device. *@
+@inject IServiceProvider Services
 
 <PageTitle>Engine · NeonSift</PageTitle>
 
@@ -6,4 +8,47 @@
     <h1>Engine</h1>
     <p class="ns-muted">The engine does the scanning, decoding and searching. This is the one this screen is talking to.</p>
     <SystemInfoCard />
+
+    @* Only in the app on a paired device: a browser's pairing is the web host's cookie, and
+       the app on the engine's own machine is not paired with anything. *@
+    @if (_remote is { State: RemoteState.Connected connected })
+    {
+        <section class="ns-section" aria-labelledby="ns-paired-heading">
+            <h2 id="ns-paired-heading">This phone</h2>
+            <p>Paired with the computer at @connected.Host, which lists it as “@connected.DeviceName”.</p>
+            @if (_confirming)
+            {
+                <p>
+                    <button type="button" class="ns-button ns-button-danger" @onclick="ForgetAsync">Forget this computer</button>
+                    <button type="button" class="ns-button" @onclick="() => _confirming = false">Keep</button>
+                </p>
+                <p class="ns-muted">This phone forgets the computer and its own key to it. The computer goes on listing the phone until you remove it there, under Devices.</p>
+            }
+            else
+            {
+                <p><button type="button" class="ns-button" @onclick="() => _confirming = true">Forget this computer</button></p>
+            }
+            <p class="ns-error" role="alert">@_error</p>
+        </section>
+    }
 </main>
+
+@code {
+    private RemoteConnection? _remote;
+    private bool _confirming;
+    private string? _error;
+
+    protected override void OnInitialized() => _remote = Services.GetService(typeof(RemoteConnection)) as RemoteConnection;
+
+    private async Task ForgetAsync()
+    {
+        try
+        {
+            await _remote!.ForgetAsync();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            _error = $"The saved connection could not be deleted: {ex.Message}";
+        }
+    }
+}

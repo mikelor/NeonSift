@@ -1,0 +1,33 @@
+@namespace NeonSift.Maui.Components
+@inject RemoteConnection Connection
+
+@* The app's root on a phone. The library's screens are shown only while the paired computer
+   is answering; until then RemoteGate says where things stand (and is tested in NeonSift.UI). *@
+<RemoteGate DeviceName="@s_deviceName">
+    <CascadingValue Value="s_host" IsFixed="true">
+        <Router AppAssembly="typeof(Shell).Assembly" AdditionalAssemblies="s_uiAssemblies">
+            <Found Context="routeData">
+                <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+                <FocusOnNavigate RouteData="routeData" Selector="h1" />
+            </Found>
+        </Router>
+    </CascadingValue>
+</RemoteGate>
+
+@code {
+    private static readonly System.Reflection.Assembly[] s_uiAssemblies = [UiAssembly.Assembly];
+
+    // The phone is never the engine's machine: nothing that needs a path there is offered.
+    private static readonly HostContext s_host = new(IsOnEngineMachine: false);
+
+    // The model, not the name the person gave the phone: that often holds their own name.
+    private static readonly string s_deviceName = $"{DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model}".Trim();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Connection.State is RemoteState.Starting)
+        {
+            await Connection.StartAsync();
+        }
+    }
+}

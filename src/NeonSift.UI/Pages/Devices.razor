@@ -27,11 +27,23 @@
             @if (!_lan.Enabled)
             {
                 <p><span class="ns-lamp ns-lamp-inline" aria-hidden="true"></span>Off. Nothing outside this computer can reach the library.</p>
-                <p class="ns-muted">It is turned on when NeonSift starts, not from here, so that nothing on a page can open this computer to the network. The README says how.</p>
+                @if (Host.Shell?.LanAccess is not null)
+                {
+                    <p><button type="button" class="ns-button ns-button-primary" disabled="@_switching" @onclick="() => SwitchAsync(true)">@(_switching ? "Turning on…" : "Turn on access from other devices")</button></p>
+                    <p class="ns-muted">NeonSift then listens on your network for devices you have paired, and only for those. Windows may ask whether to allow it; allow it on private networks only. NeonSift's engine starts again, which takes a moment.</p>
+                }
+                else
+                {
+                    <p class="ns-muted">It is turned on when NeonSift starts, not from here, so that nothing on a page can open this computer to the network. The README says how.</p>
+                }
             }
             else
             {
                 <p><span class="ns-lamp ns-lamp-idle ns-lamp-inline" aria-hidden="true"></span>On, for devices that have been paired.</p>
+                @if (Host.Shell?.LanAccess is not null)
+                {
+                    <p><button type="button" class="ns-button" disabled="@_switching" @onclick="() => SwitchAsync(false)">@(_switching ? "Turning off…" : "Turn off")</button> <span class="ns-muted">Paired devices stay paired, and cannot reach the library until it is on again.</span></p>
+                }
                 @if (_lan.Addresses.Count == 0)
                 {
                     <p class="ns-error" role="alert">This computer has no network address at the moment. Connect it to a network, then open this screen again.</p>
@@ -49,8 +61,8 @@
                 }
                 else
                 {
-                    <p>This computer answers paired apps at @string.Join(", ", _lan.Addresses), port @_lan.Port.</p>
-                    <p class="ns-muted">Browsers on other devices are served by NeonSift's web host, which this app does not start yet.</p>
+                    <p>This computer answers the NeonSift app on a paired phone at @string.Join(", ", _lan.Addresses), port @_lan.Port.</p>
+                    <p class="ns-muted">Browsers on other devices are served by NeonSift's web host, which this app does not start.</p>
                 }
 
                 @if (_lan.CertificateFingerprint is { } fingerprint)
@@ -58,6 +70,7 @@
                     <p class="ns-fingerprint"><span class="ns-muted">Certificate fingerprint</span> <code>@fingerprint</code></p>
                 }
             }
+            <p class="ns-error" role="alert">@_switchError</p>
         </section>
 
         @if (_lan.Enabled)
@@ -66,11 +79,18 @@
                 <h2 id="ns-pair-heading">Pair a device</h2>
                 @if (_code is { } code && Left > TimeSpan.Zero)
                 {
+                    @if (BrowserLink(code) is not null && AppLink(code) is not null)
+                    {
+                        <p class="ns-choice" role="group" aria-label="What is being paired">
+                            <button type="button" class="ns-button" aria-pressed="@(!_forApp ? "true" : "false")" @onclick="() => _forApp = false">A browser</button>
+                            <button type="button" class="ns-button" aria-pressed="@(_forApp ? "true" : "false")" @onclick="() => _forApp = true">The NeonSift app</button>
+                        </p>
+                    }
                     <div class="ns-pairing">
                         @if (Link(code) is { } link)
                         {
                             var (path, side) = PairingText.Qr(link);
-                            <svg class="ns-qr" viewBox="0 0 @side @side" role="img" aria-label="QR code that opens the pairing page with this code filled in" shape-rendering="crispEdges">
+                            <svg class="ns-qr" viewBox="0 0 @side @side" role="img" aria-label="@(ForApp(code) ? "QR code that pairs the NeonSift app on a phone" : "QR code that opens the pairing page with this code filled in")" shape-rendering="crispEdges">
                                 <rect width="@side" height="@side" fill="#fff" />
                                 <path d="@path" fill="#000" />
                             </svg>
@@ -78,7 +98,9 @@
                         <div>
                             <p class="ns-code" aria-label="Pairing code @PairingText.Spaced(code.Code)">@PairingText.Spaced(code.Code)</p>
                             <p class="ns-code-life" role="timer">Good for @PairingText.TimeLeft(Left), for one device.</p>
-                            <p class="ns-muted">@(Link(code) is null ? "Enter it on the other device." : "Point the other device's camera at the square, or open the address above and type the code.")</p>
+                            <p class="ns-muted">@(Link(code) is null ? "Enter it on the other device."
+                                : ForApp(code) ? "With the NeonSift app installed on the phone, point the phone's camera at the square and open the link it offers. Or type this computer's address and the code into the app."
+                                : "Point the other device's camera at the square, or open the address above and type the code.")</p>
                             <button type="button" class="ns-button" @onclick="() => _code = null">Hide the code</button>
                         </div>
                     </div>
@@ -159,8 +181,46 @@
 
     private TimeSpan Left => _code is { } code ? code.ExpiresUtc - Now() : TimeSpan.Zero;
 
-    private string? Link(PairingCode code) =>
+    private bool _forApp;
+    private bool _switching;
+    private string? _switchError;
+
+    private string? BrowserLink(PairingCode code) =>
         Host.BrowserPort is { } port && _lan is { Addresses: [var address, ..] } ? PairingText.PairingLink(address, port, code.Code) : null;
+
+    private string? AppLink(PairingCode code) => _lan is null ? null : PairingText.AppLink(_lan, code.Code);
+
+    /// <summary>The app's QR when it was chosen, or when it is the only one there is.</summary>
+    private bool ForApp(PairingCode code) => AppLink(code) is not null && (_forApp || BrowserLink(code) is null);
+
+    private string? Link(PairingCode code) => ForApp(code) ? AppLink(code) : BrowserLink(code);
+
+    private async Task SwitchAsync(bool on)
+    {
+        // The app's own switch, through the shell: never a call to the engine (IHostShell.LanAccess).
+        if (Host is not { IsOnEngineMachine: true, Shell: { } shell } || _switching)
+        {
+            return;
+        }
+
+        _switching = true;
+        _switchError = null;
+        _code = null;
+        try
+        {
+            _switchError = await shell.SetLanAccessAsync(on);
+            if (_switchError is null)
+            {
+                // Waits for the engine that is starting; an app that shows its screens anew
+                // for each engine replaces this one before the answer is used.
+                await LoadAsync();
+            }
+        }
+        finally
+        {
+            _switching = false;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

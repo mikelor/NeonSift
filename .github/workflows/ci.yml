@@ -21,17 +21,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, os: windows-11-arm }
-          - { arch: x64, os: windows-latest }
+          # The Android app is built on x64 only: one build of it is enough, and the hosted
+          # ARM64 image is not known to carry an Android SDK. NeonSiftAndroid=false leaves
+          # the Android target out of src/NeonSift.Maui (the project file reads it).
+          - { arch: arm64, os: windows-11-arm, android: 'false' }
+          - { arch: x64, os: windows-latest, android: 'true' }
+    env:
+      NeonSiftAndroid: ${{ matrix.android }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      # The Windows app (src/NeonSift.Maui) is part of the solution and needs the MAUI workload.
+      # The app (src/NeonSift.Maui) is part of the solution and needs the MAUI workloads.
       - run: dotnet workload install maui-windows
+      - name: Android workload, JDK and SDK
+        if: matrix.android == 'true'
+        shell: pwsh
+        run: |
+          dotnet workload install maui-android
+          # The JDK the image already has; the Android SDK packages this SDK version asks for
+          # are fetched by its own target, into the image's Android SDK.
+          "JAVA_HOME=$env:JAVA_HOME_21_X64" >> $env:GITHUB_ENV
+          dotnet build src/NeonSift.Maui -f net11.0-android -t:InstallAndroidDependencies "-p:JavaSdkDirectory=$env:JAVA_HOME_21_X64" -p:AcceptAndroidSDKLicenses=True
       - run: dotnet build -c Release
-      - run: dotnet test -c Release --no-build
+      # Without the Android target: `dotnet test` on a solution asks every project that has one
+      # for a device to run on, the app included, and stops when there is none.
+      - run: dotnet test -c Release --no-build -p:NeonSiftAndroid=false
 
   aot-publish:
     name: Native AOT publish (${{ matrix.rid }})
@@ -42,6 +58,9 @@ jobs:
         include:
           - { rid: win-arm64, os: windows-11-arm }
           - { rid: win-x64, os: windows-latest }
+    env:
+      # This job publishes the Windows app only; the Android target is left out of the project.
+      NeonSiftAndroid: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

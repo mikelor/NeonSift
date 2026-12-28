@@ -1,4 +1,5 @@
 using System.Globalization;
+using NeonSift.Contracts;
 using Net.Codecrete.QrCodeGenerator;
 
 namespace NeonSift.UI.Services;
@@ -31,6 +32,18 @@ internal static class PairingText
     /// it is not sent to the web host in the request, and so is in no log.
     /// </summary>
     public static string PairingLink(string address, int port, string code) => $"{BrowserAddress(address, port)}pair#{code}";
+
+    /// <summary>
+    /// What the QR code for the NeonSift app holds; null when the engine has not said enough
+    /// to make one (no address, no certificate).
+    /// </summary>
+    public static string? AppLink(LanStatus lan, string code) =>
+        lan is { Port: { } port, Addresses.Count: > 0 } && Contracts.PairingLink.NormalizeFingerprint(lan.CertificateFingerprint) is { } fingerprint
+            ? new Contracts.PairingLink(lan.Addresses, port, code, fingerprint).ToUriString()
+            : null;
+
+    /// <summary>A fingerprint as the Devices screen on the computer shows it: pairs of hex digits with colons.</summary>
+    public static string Fingerprint(string hex) => string.Join(':', hex.Chunk(2).Select(pair => new string(pair)));
 
     /// <summary>When a device was last heard from, as a person would say it.</summary>
     public static string LastSeen(DateTimeOffset? seen, DateTimeOffset now)

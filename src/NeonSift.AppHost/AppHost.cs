@@ -35,7 +35,11 @@ builder.AddDotnetProject("web", "../NeonSift.Web/NeonSift.Web.csproj")
 // The Windows app, pointed at this run's engine instead of starting its own (it does that
 // whenever it is launched by itself). Started by hand from the dashboard, so that running
 // the AppHost for the web host or the phone does not also open a window.
+// The project also builds the Android app; NeonSiftAndroid=false leaves that out, so that
+// this builds and runs the one thing that can run here. Both the build and the run read it.
 builder.AddDotnetProject("app", "../NeonSift.Maui/NeonSift.Maui.csproj")
+    .WithBuildEnvironment("NeonSiftAndroid", "false")
+    .WithEnvironment("NeonSiftAndroid", "false")
     .WithReference(engine)
     .WithEnvironment("Engine__Token", token)
     .WithEnvironment("Engine__DataDirectory", devData)

@@ -291,11 +291,58 @@ As built in sprint 10 (LAN access and pairing):
   at start, and each host logs a warning that says why, because the fingerprint changes.
   The Devices screen shows its SHA-256 fingerprint. *A browser cannot pin it*: the
   person sees the browser's warning once and can compare the fingerprint by hand. Pinning
-  at pairing time is for the Android app (sprint 11), which can.
-* **Not done in sprint 10:** the installed Windows app has no switch for LAN access and
-  does not start the web host, so browsers on other devices are served only when NeonSift
-  is run from source through the AppHost. A code can be withdrawn by anyone on the network
-  who guesses wrong five times; they gain nothing, and the owner asks for another.
+  at pairing time is what the Android app does (below).
+* **The installed Windows app's switch** (sprint 11). Devices has *Turn on access from
+  other devices* and *Turn off*. The switch is the app's own, through `IHostShell`, and
+  never a call to the engine: the app writes the choice to `app-settings.json` in the data
+  folder and starts its engine again with or without `Engine:Lan:Enabled`. A page in a
+  browser has no such switch, and the engine API still has none. The installed app does
+  not start the web host: other devices reach it with the NeonSift app, and browsers on
+  other devices are served only when NeonSift is run from source through the AppHost.
+* **The Android app** (sprint 11) is a paired device of the engine itself, on the engine's
+  LAN listener; no web host is involved.
+  * *Pairing.* Devices shows a second QR, for the app, holding
+    `neonsift://pair?host=<addresses>&port=<port>&cert=<fingerprint>#code=<code>`
+    (`PairingLink` in `NeonSift.Contracts`; literal addresses only; the code after the
+    `#`, as in the browser's link, the part least often kept by whatever reads the QR). The phone's own camera
+    reads it and opens the app, so the app has no camera permission and no scanner in it.
+    Any app or page can open such a link, so the app does nothing with it until the person
+    presses *Pair*, and it says which computer the link names. Typed by hand instead
+    (address, port, code), the app first makes a connection only to read the certificate,
+    sends nothing over it, and shows the fingerprint to compare with the one on Devices.
+  * *Pinning.* Every connection the app makes is completed only with the certificate
+    whose SHA-256 was given at pairing (`ServerPin`); names and dates on the certificate
+    are not looked at. A different certificate at the computer's address is refused before
+    the code or the token is sent, and the app says so in those words. The pin is the
+    whole certificate, so when the engine renews it (30 days before its five years are
+    up) every paired phone is refused and must pair again; the app's message names that
+    cause too. Pinning the key and keeping it across renewals would avoid this and is
+    not done yet.
+  * *What the phone keeps:* the computer's addresses, the port, the fingerprint and the
+    device's token, together in Android's store for secrets (`SecureStorage`, a Keystore
+    key). The app is excluded from Android backups, and cleartext traffic is off in its
+    manifest. Its permissions are the network and, from Android 17, the local network
+    (`ACCESS_LOCAL_NETWORK`): without the person's yes to that one, every connection to
+    the computer times out as if nothing were there (found on the phone in sprint 11).
+    The app asks when it first needs the network, says so in words if the answer is no,
+    and tries nothing until it is yes. If the store fails after the computer has
+    already paired the phone, the app says so and asks for the phone to be removed on
+    the computer, since its token is then held nowhere.
+  * *Pictures* reach the page the way they do in the Windows app: the page asks for them
+    at an address that does not exist and the app answers from its own client, so the page
+    never holds the address or the token. They are answered `no-store`: nothing of the
+    library is kept on the phone, and forgetting the computer leaves no pictures behind.
+  * *Removed, or out of reach.* A 401 from the engine means the device was removed: the
+    library goes and the app offers to pair again. No answer, when the app starts or
+    while the library is open, means *Your computer is not answering*, retried every five
+    seconds, with *Forget this computer* beside it; the library comes back by itself. A
+    connection attempt that runs out of time counts as no answer, as a refusal does: a
+    computer that is off refuses nothing (found on the phone in sprint 11, where the
+    library stayed up over an engine that was gone). Why an address did not answer goes to the phone's own log, never the token. *Forget this computer* (on Engine) deletes what
+    the phone keeps; the computer lists the phone until it is removed there, because a
+    device cannot remove devices.
+* **Still open after sprint 11:** a code can be withdrawn by anyone on the network who
+  guesses wrong five times; they gain nothing, and the owner asks for another.
 * No endpoint ever returns or accepts an absolute file-system path from a remote client.
   One endpoint accepts a path at all: `POST /api/v1/roots`, because the engine has to be told
   which folder to watch. It answers the owner on loopback only (never a paired device), accepts only a plain absolute path
@@ -313,9 +360,17 @@ Aspire is the **inner dev loop**, not the shipping topology.
   named `app`, started by hand from the dashboard so that running the AppHost for the web
   host does not also open a window. Given the engine's address and the token, it uses that
   engine and starts none of its own. The app sends no telemetry to the dashboard yet (the
-  engine's and the web host's are there); `Aspire.Hosting.Maui` comes in with Android in
-  sprint 11, when a device has to be given the address.
-* The plan for devices: MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
+  engine's and the web host's are there).
+* **`Aspire.Hosting.Maui` was not adopted** (decided in sprint 11). What it gives a device
+  is the engine's address through service discovery, and the phone does not want that
+  address: it reaches the engine as any paired device does, at the computer's LAN address,
+  with a token it got by pairing and a certificate it pinned. Giving it the loopback engine
+  and the launch token instead would make development exercise a path no installed phone
+  uses. The integration is also still in preview, and in spike #25 the phone's telemetry
+  did not reach the dashboard. The phone's dev loop is the AppHost with
+  `NeonSift__Lan=true` and `dotnet build -t:Run -f net11.0-android`; `app` under the
+  AppHost is built with `NeonSiftAndroid=false`, which leaves the Android target out.
+* The earlier plan for devices, kept for the record: MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
   emulator show up in the dashboard and receive the engine address. Spike #25
   (`spikes/AspireMaui`) confirmed this for Windows on .NET 11: service discovery, logs and
   traces all work, and the app is started from the dashboard, not with the AppHost. The
@@ -381,7 +436,7 @@ NeonSift/
 │   │   └── Search/               # In-memory vector index
 │   ├── NeonSift.EngineHost/      # Starts and looks after the engine process (used by Maui)
 │   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
-│   ├── NeonSift.Maui/            # The app. net11.0-windows today; -android in sprint 11
+│   ├── NeonSift.Maui/            # The app: Windows (with its engine) and Android (paired)
 │   └── NeonSift.Web/             # Blazor Server host for LAN browsers
 └── tests/
     ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
@@ -1076,7 +1131,17 @@ content, at most every two seconds, and keeps its scroll position.
   touches: folder picker, drive-arrival notifications, "reveal in Explorer", tray presence
   while indexing.
 * **`NeonSift.Maui` on Android** (iOS after v0.1) — the same UI as a companion. Pairs by scanning the QR
-  shown on the desktop. In v0.1 it is a remote client only.
+  shown on the desktop. In v0.1 it is a remote client only. As built in sprint 11: one
+  project with two targets; what differs is under `Platforms/` (on Windows the engine
+  supervisor and the desktop shell, on Android the paired connection). The phone's root is
+  `RemoteGate` in `NeonSift.UI`, which shows the library only while the paired computer
+  answers and is tested there; the connection itself (`RemoteConnection` in
+  `NeonSift.Client`) is tested against a real engine over its real listener. Android 8.0
+  and later. Run on the reference phone (Android 17) against an engine on the X2 Elite
+  over Wi-Fi: paired by link, 360 photos browsed, a described search answered in 7 ms
+  once the model was warm (678 ms for the first), removal and a stopped engine both
+  shown. Back closes an open photo (a history entry while it is open, which also
+  makes a browser's back button do the same). The page keeps inside the system bars.
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails. Since sprint 10 it is also where a browser on another device pairs
   (section 6.3), and the **Devices** screen (in `NeonSift.UI`, shown only at the engine's
