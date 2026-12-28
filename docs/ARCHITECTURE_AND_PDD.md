@@ -9,8 +9,9 @@
 | **Clients** | Windows desktop (MAUI), Android / iOS (MAUI), any LAN browser (Blazor Web) |
 
 > **Reading guide.** Part I is the product view, Part II the architecture. Section 12 lists
-> what changed from the v1.0 draft and why. Section 11 lists decisions that are still open.
-> Items marked **⚠ spike** are assumptions we have not yet proven on hardware.
+> what changed from the v1.0 draft and why. Section 11 lists the decisions, the few still
+> open, and what is knowingly carried past v0.1. The spikes of sprint 2 are all recorded
+> where they applied; nothing is marked as an unproven assumption any more.
 
 ---
 
@@ -1338,14 +1339,22 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    (pinned, works offline, larger installer). Windows ML's provider catalog (smaller,
    multi-vendor for free, requires Windows 11 24H2+, a WinRT dependency in the AOT engine and
    its own older ONNX Runtime) is the route to look at again for other vendors; see 8.2.
-4. **Removable volume identity.** Is it acceptable to write a tiny marker file to a volume
-   (opt-in) to identify it reliably? It conflicts with "never write to user media" but solves
-   the reformatted-card and cross-machine cases.
+4. ~~**Removable volume identity.**~~ **Settled for v0.1 by what was built (recorded in
+   sprint 13):** no marker file. NeonSift never writes to a volume it catalogs, and tells
+   volumes apart by what Windows reports (8.5). The cases a marker would solve, a
+   reformatted card and a drive moved between machines, are known gaps; an opt-in marker
+   stays a candidate for later and would need the owner's yes, since it bends "never write
+   to user media".
 5. ~~**Engine lifetime.**~~ **Decided in sprint 9 for v0.1:** the engine stops with the
    app. Indexing carries on from where it was at the next launch (the pipeline is
    resumable). Indexing with the window closed (tray, startup task) is vNext; it would mean
    an engine that outlives its supervisor and a token that outlives a launch.
-6. **x64 as a supported product target** or only a development convenience.
+6. ~~**x64 as a supported product target** or only a development convenience.~~ **Settled
+   for v0.1 by what was built (recorded in sprint 13):** x64 is built and tested in CI and
+   gets an installer, with the CPU backend only. Every measurement in this document is
+   from a Snapdragon X2 Elite; nothing has been measured on an x64 machine, and the
+   release notes say so. Whether x64 gets an accelerator of its own is the pluggable
+   backend question (8.2), not this one.
 8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9, changed in sprint 12:** an MSI per
    architecture (`NeonSift-<version>-arm64.msi`, `-x64.msi`), made by
    `scripts/build-installer.ps1` with the WiX Toolset from the folder that
@@ -1391,15 +1400,19 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    stopping a run:
    * From the reviews of #68 and #74: a model's identity is its id and version, not its
      files (and with it the per-backend files of decision 7, and model files checked by
-     size, not content): one schema change, with a re-embed rule. *Find similar photos* is
-     offered for a photo not embedded yet; the app then says "This photo cannot be compared
-     yet". A search is not in the address bar and does not re-run as more photos become
-     searchable. An idle encoder is never unloaded. Vectors of content no photo has any
-     more stay in memory until a restart. The embed stage runs two photos at a time on the
+     size, not content): one schema change, with a re-embed rule. A search is not in the address bar and does not re-run as more photos become
+     searchable. An idle encoder is never unloaded. The embed stage runs two photos at a time on the
      NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
      (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. A scan
      request that arrives while a run is in progress is covered by reading the code and by
      the idle case in tests, not by a test of its own.
+   * Fixed in sprint 13, after the list above was written: *Find similar photos* is offered
+     only for a photo that has been embedded (`AssetInfo.IsSearchable`), and the search index
+     lets go of vectors no photo uses once they are a quarter of it, reading afresh at the
+     next change.
+   * Formats never tried because the project has no sample of them: AVIF, HEIC from more
+     than one camera, RAW other than Panasonic RW2 (#21). They go through the same Windows
+     codecs as the ones tried; the user guide says a format may need a codec.
    * Measurements: recall on a labelled set (#26); the Snapdragon X Elite; heat and battery
      behaviour seen live; and the list at the end of the sprint 12 measurements in 5.2.
    * Never tried: typing the address, port and code by hand on a real phone (component

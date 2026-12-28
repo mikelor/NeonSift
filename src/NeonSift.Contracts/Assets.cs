@@ -17,6 +17,11 @@ namespace NeonSift.Contracts;
 /// <param name="Width">Pixels across, as displayed (after rotation).</param>
 /// <param name="Height">Pixels down, as displayed.</param>
 /// <param name="FailureReason">Why the photo could not be processed, for example <c>thumbnail: codec not installed</c>.</param>
+/// <param name="IsSearchable">
+/// The photo has been embedded, so it can be found by a search and other photos can be
+/// compared with it. False from an engine older than this field, which hides "find similar"
+/// there and nothing else.
+/// </param>
 public sealed record AssetInfo(
     long AssetId,
     Guid VolumeId,
@@ -35,7 +40,8 @@ public sealed record AssetInfo(
     string? LensModel,
     double? Latitude,
     double? Longitude,
-    string? FailureReason);
+    string? FailureReason,
+    bool IsSearchable = false);
 
 /// <summary>One photo with what the inspector shows beside it.</summary>
 /// <param name="Asset">The photo as the grid lists it.</param>

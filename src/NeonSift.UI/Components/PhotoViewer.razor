@@ -38,7 +38,8 @@
             <h2>@_asset.FileName</h2>
             <p class="ns-position">@((Index + 1).ToString("N0")) of @Total.ToString("N0")@(Items is null ? null : " found")</p>
 
-            @if (OnFindSimilar.HasDelegate && _asset.ThumbnailKey is not null)
+            @* Only where it can work: a photo not embedded yet has nothing to be compared by. *@
+            @if (OnFindSimilar.HasDelegate && _asset.IsSearchable)
             {
                 <button type="button" class="ns-button ns-find-similar" @onclick="() => OnFindSimilar.InvokeAsync(_asset)">Find similar photos</button>
             }
