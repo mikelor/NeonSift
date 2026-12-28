@@ -38,6 +38,7 @@ public partial class App : MauiWinUIApplication
         if (Application.Windows.FirstOrDefault()?.Handler?.PlatformView is Microsoft.UI.Xaml.Window window)
         {
             SingleInstance.OwnWindow = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            WindowIcon.Apply(SingleInstance.OwnWindow);
             window.AppWindow.Closing += OnClosing;
         }
     }

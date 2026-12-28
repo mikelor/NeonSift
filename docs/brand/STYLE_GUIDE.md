@@ -27,8 +27,10 @@ The mark is the hexagonal aperture with the prism and the incoming rays.
 * **Full mark:** aperture, prism and rays, as in the app icon. Use at 48 px and above.
 * **Small mark:** the aperture outline and the prism only, no rays, no inner glyph, no
   construction grid. Use below 48 px (task bar, title bar, browser tab, Android status
-  bar). The current icon's fine detail does not survive at 16 to 32 px; this version has
-  to be drawn (see the branding sprint).
+  bar). The full mark's fine detail does not survive at 16 to 32 px. Drawn as
+  `neonsift-mark-small.svg` on a 16-unit grid, with no glow, so its edges land on whole
+  pixels at 16 px. The Windows app's icon file uses it at 16 to 40 px and the web page uses
+  it as its tab icon; `make-icons.py` in this folder writes both files.
 * **One colour:** the small mark in a single flat colour, for places that allow no gradient
   or glow (Android's themed icons, print, an engraving).
 
@@ -171,6 +173,7 @@ proposal is to keep the neutral table and change only the accent:
 | `docs/brand/neonsift-social.jpg` | The lockup with the tagline on Night, 1280 x 640; top of the README, social preview, the web page's link preview |
 | `docs/brand/neonsift-hero.jpg` | The hero image, 1344 x 756; release page and project site |
 | `docs/brand/neonsift-icon.svg` | The app icon as a vector; source for the icon set |
+| `docs/brand/neonsift-mark-small.svg` | The small mark, for 16 to 32 px: the hexagon and the prism on a rounded Night tile |
 
 These four replaced the first three images (a banner, a hero and an icon, all JPEGs) on
 28 December 2026. The parts of this guide written from the first set, and the open

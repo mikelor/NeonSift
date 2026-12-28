@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- NeonSift small mark, for 16 to 32 px: the aperture's outline and the prism, nothing
+       else. No rays, no blades, no glow: at these sizes they only blur. Drawn on a 16-unit
+       grid so the hexagon's upright sides and the prism's edges land on whole pixels at
+       16 px and stay crisp at 24 and 32. The full mark is neonsift-icon.svg. -->
+  <defs>
+    <linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="14" y2="0">
+      <stop offset="0" stop-color="#5FD8E8"/>
+      <stop offset="0.5" stop-color="#7AA6DC"/>
+      <stop offset="1" stop-color="#B07CF0"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="16" rx="3" fill="#0B1220"/>
+  <path d="M8,2 L13.2,5 V11 L8,14 L2.8,11 V5 Z" fill="none" stroke="url(#neon)" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M8,5 L5.5,9.5 L8,11 Z" fill="#BDF1F8"/>
+  <path d="M8,5 L10.5,9.5 L8,11 Z" fill="#DCC6FB"/>
+</svg>

@@ -9,7 +9,8 @@ and what we still need.
 
 Status, 28 December 2026: a second set of images has since arrived and answers section 1
 (the hero) and the banner's tagline; the mark exists as a vector (`neonsift-icon.svg`).
-Still wanted from this brief: the small mark, the one-colour mark, the wordmark and lockup
+The small mark is drawn too (`neonsift-mark-small.svg`).
+Still wanted from this brief: the one-colour mark, the wordmark and lockup
 as vectors, the Android themed layer, the splash screen, layered masters, and section 7.
 
 The tagline, the 7.7 ms wording for the hero and the replacement of the banner's technical
