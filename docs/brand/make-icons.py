@@ -6,6 +6,7 @@ Writes:
   src/NeonSift.Maui/Platforms/Windows/appicon.ico   the small mark at 16 to 40 px, the full
                                                     mark at 48, 64 and 256 px
   site/assets/favicon.png                           the small mark at 32 px
+  site/assets/favicon.svg                           a copy of neonsift-mark-small.svg
 
 The small mark is drawn here with Pillow from the same numbers as neonsift-mark-small.svg
 (change both together). The full mark is not redrawn: its pictures are the ones the app
@@ -13,7 +14,7 @@ build makes from neonsift-icon.svg, in
 artifacts/obj/NeonSift.Maui/<configuration>/resizetizer/r, which is the folder to pass.
 Needs Python with Pillow. Run it from the repository root after building the Windows app.
 """
-import io, struct, sys
+import io, shutil, struct, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -75,12 +76,17 @@ def write_ico(path: Path, pictures: list[Image.Image]) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) != 2 or not Path("docs/brand/neonsift-mark-small.svg").is_file():
+        sys.exit("Run from the repository root: python docs/brand/make-icons.py <folder of the app's generated icons>")
     generated = Path(sys.argv[1])
+    if not (generated / "appiconLogo.targetsize-256.png").is_file():
+        sys.exit(f"No appiconLogo.targetsize-256.png in {generated}: build the Windows app first.")
     full = Image.open(generated / "appiconLogo.targetsize-256.png").convert("RGBA")
     pictures = [small_mark(size) for size in (16, 20, 24, 32, 40)]
     pictures += [full.resize((size, size), Image.LANCZOS) for size in (48, 64)] + [full]
     write_ico(Path("src/NeonSift.Maui/Platforms/Windows/appicon.ico"), pictures)
     small_mark(32).save("site/assets/favicon.png", optimize=True)
+    shutil.copyfile("docs/brand/neonsift-mark-small.svg", "site/assets/favicon.svg")
 
 
 main()
