@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="96" height="96">
+  <!-- NeonSift pulsing mark: the small mark as a neon tube that breathes, for the moments
+       the app is waiting on something (starting its engine, looking for the computer).
+       The tube itself stays lit; a wider, fainter tube behind it swells and fades, and the
+       prism brightens with it. No tile: it sits on Night. Nothing moves when the system
+       asks for reduced motion. The app draws the same thing in PulsingMark.razor with the
+       styles in neonsift.css; change both together. -->
+  <style>
+    .glow { opacity: .12; animation: glow 1.8s ease-in-out infinite; }
+    .prism { opacity: .7; animation: prism 1.8s ease-in-out infinite; }
+    @keyframes glow { 50% { opacity: .5; } }
+    @keyframes prism { 50% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .glow { animation: none; opacity: .3; } .prism { animation: none; opacity: 1; } }
+  </style>
+  <defs>
+    <linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="14" y2="0">
+      <stop offset="0" stop-color="#5FD8E8"/>
+      <stop offset="0.5" stop-color="#7AA6DC"/>
+      <stop offset="1" stop-color="#B07CF0"/>
+    </linearGradient>
+  </defs>
+  <path class="glow" d="M8,2 L13.2,5 V11 L8,14 L2.8,11 V5 Z" fill="none" stroke="url(#neon)" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M8,2 L13.2,5 V11 L8,14 L2.8,11 V5 Z" fill="none" stroke="url(#neon)" stroke-width="1.2" stroke-linejoin="round"/>
+  <g class="prism">
+    <path d="M8,5 L5.5,9.5 L8,11 Z" fill="#BDF1F8"/>
+    <path d="M8,5 L10.5,9.5 L8,11 Z" fill="#DCC6FB"/>
+  </g>
+</svg>

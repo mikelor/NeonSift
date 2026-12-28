@@ -53,6 +53,18 @@ public sealed class RemoteGateTests : UiTestContext
             }
         });
 
+    [Fact]
+    public void Until_the_computer_has_been_asked_the_gate_shows_the_pulsing_mark_beside_its_words()
+    {
+        AlreadyPaired();
+
+        var gate = RenderGate();
+
+        Assert.Equal("Looking for your computer…", gate.Find("main.ns-gate h1").TextContent);
+        Assert.Single(gate.FindAll("main.ns-gate svg.ns-pulse-mark"));
+        Assert.Empty(gate.FindAll("#library"));
+    }
+
     private static string Link(string code = "123456", string? fingerprint = null) =>
         new PairingLink(["192.168.4.20", "192.168.4.21"], 7311, code, fingerprint ?? s_fingerprint).ToUriString();
 

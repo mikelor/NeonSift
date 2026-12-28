@@ -9,9 +9,11 @@ and what we still need.
 
 Status, 28 December 2026: a second set of images has since arrived and answers section 1
 (the hero) and the banner's tagline; the mark exists as a vector (`neonsift-icon.svg`).
-The small mark is drawn too (`neonsift-mark-small.svg`).
-Still wanted from this brief: the one-colour mark, the wordmark and lockup
-as vectors, the Android themed layer, the splash screen, layered masters, and section 7.
+The small mark, the one-colour mark and a pulsing mark are drawn too
+(`neonsift-mark-small.svg`, `neonsift-mark-mono.svg`, `neonsift-mark-pulse.svg`), and the
+phone's splash screen is the mark on Night.
+Still wanted from this brief: the wordmark and lockup as vectors, the Android themed
+layer, layered masters, and section 7.
 
 The tagline, the 7.7 ms wording for the hero and the replacement of the banner's technical
 line are proposals, like the style guide itself, until the owner confirms them.
