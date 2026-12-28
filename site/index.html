@@ -36,7 +36,7 @@
   to upload it to.</p>
 
   <div class="ask">
-    <p class="query" id="query" aria-label="Examples of what you can type: dog on a beach, red car at night, birthday cake, pink sky over mountains."><span id="typed">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
+    <p class="query" id="query"><span class="sr-only">Examples of what you can type: dog on a beach, red car at night, birthday cake, pink sky over mountains.</span><span id="typed" aria-hidden="true">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
     <p class="ask-note">The kind of thing you type. NeonSift answers from the pictures themselves, not from file names or tags.</p>
   </div>
 </section>
@@ -73,7 +73,8 @@
       <li>No account, no sign-in, no telemetry, no update check.</li>
       <li>The catalog, the previews and the search index are files on your own disk, in one
       folder you can delete.</li>
-      <li>The search runs on your own processor. On a Snapdragon PC it runs on the NPU.</li>
+      <li>The search runs on your own processor. On a Snapdragon PC it runs on the NPU;
+      on other PCs it runs on the CPU, which is slower.</li>
       <li>Other devices reach it only if you turn that on, only on your own network, and
       only after you pair them.</li>
       <li>It is open source, so none of this has to be taken on trust.</li>
@@ -90,7 +91,7 @@
       <tbody>
         <tr><th scope="row">From an empty catalog to every photo searchable</th><td>13 min 9 s</td></tr>
         <tr><th scope="row">A search by description, 95 in 100 answered within</th><td>7.7 ms</td></tr>
-        <tr><th scope="row">A page of 100 photos, anywhere in the catalog</th><td>under 3 ms</td></tr>
+        <tr><th scope="row">A page of 100 photos, anywhere in the catalog, 95 in 100 within</th><td>4.4 ms</td></tr>
         <tr><th scope="row">From starting to showing your photos</th><td>1.1 s</td></tr>
       </tbody>
     </table>
@@ -133,7 +134,12 @@
       if (shown === 0) { erasing = false; which = (which + 1) % examples.length; }
     } else {
       shown += 1;
-      if (shown === examples[which].length) { erasing = true; typed.textContent = examples[which]; return setTimeout(step, 2600); }
+      if (shown === examples[which].length) {
+        typed.textContent = examples[which];
+        if (which === 0) { return; } /* once through the examples, then stay still */
+        erasing = true;
+        return setTimeout(step, 2600);
+      }
     }
     typed.textContent = examples[which].slice(0, shown);
     setTimeout(step, erasing ? 28 : 70);

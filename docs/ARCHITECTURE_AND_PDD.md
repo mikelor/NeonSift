@@ -1326,7 +1326,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    it works end to end since sprint 7. On one real folder of 360 travel photos, four plain
    descriptions each put the right pictures first; that is a look, not a measurement.** Proposed after spike #26: SigLIP2 base patch16-224
    (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
-   weights (about 1.4 GB) downloaded on first run, not shipped in the installer. Measured on
+   weights (about 1.4 GB) not shipped in the installer and, in v0.1, put in place by hand
+   (decision 11.9); the engine does not download them. Measured on
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
    `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
    ids and works under Native AOT. Text-to-image search gave sensible results on a small test
