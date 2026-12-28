@@ -29,8 +29,9 @@ The mark is the hexagonal aperture with the prism and the incoming rays.
   construction grid. Use below 48 px (task bar, title bar, browser tab, Android status
   bar). The full mark's fine detail does not survive at 16 to 32 px. Drawn as
   `neonsift-mark-small.svg` on a 16-unit grid, with no glow, so its edges land on whole
-  pixels at 16 px. The Windows app's icon file uses it at 16 to 40 px and the web page uses
-  it as its tab icon; `make-icons.py` in this folder writes both files.
+  pixels at 16 px. The Windows app's icon file uses it at 16 to 40 px, and it is the tab
+  icon of the web page and of the engine's own pages in a browser; `make-icons.py` in this
+  folder writes those files.
 * **One colour:** the small mark in a single flat colour, for places that allow no gradient
   or glow (Android's themed icons, print, an engraving).
 

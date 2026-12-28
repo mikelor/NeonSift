@@ -360,6 +360,8 @@ public static partial class DeviceGate
                 <meta name="referrer" content="no-referrer" />
                 <title>Pair this device - NeonSift</title>
                 <link rel="stylesheet" href="_content/NeonSift.UI/neonsift.css" />
+                <link rel="icon" href="_content/NeonSift.UI/favicon.svg" type="image/svg+xml" sizes="any" />
+                <link rel="icon" href="_content/NeonSift.UI/favicon.png" type="image/png" sizes="32x32" />
             </head>
             <body>
                 <main class="ns-pair">
