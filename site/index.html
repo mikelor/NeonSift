@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeonSift: find any photo, on your own machine</title>
+<meta name="description" content="NeonSift catalogs the photos on your drives and finds them by description. Everything runs on your own Windows PC; nothing is uploaded.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B1220">
+<meta property="og:title" content="NeonSift">
+<meta property="og:description" content="Find any photo, on your own machine. A photo catalog and search for Windows that uploads nothing.">
+<meta property="og:image" content="https://mikelor.github.io/NeonSift/assets/banner.jpg">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="name" href="./" aria-current="page">
+    <img src="assets/icon.png" width="36" height="37" alt="">
+    NeonSift
+  </a>
+  <nav aria-label="Project">
+    <a href="https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md">User guide</a>
+    <a href="https://github.com/mikelor/NeonSift">Source</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero">
+  <h1>Find any photo,<br>on your own machine.</h1>
+  <p class="lede">NeonSift catalogs the photos on your drives and finds them when you describe
+  them. It runs entirely on your Windows PC. Nothing is uploaded, because there is nowhere
+  to upload it to.</p>
+
+  <div class="ask">
+    <p class="query" id="query" aria-label="Examples of what you can type: dog on a beach, red car at night, birthday cake, pink sky over mountains."><span id="typed">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
+    <p class="ask-note">The kind of thing you type. NeonSift answers from the pictures themselves, not from file names or tags.</p>
+  </div>
+</section>
+
+<figure class="shot">
+  <img src="assets/photos-grid.jpg" width="1211" height="908" alt="The NeonSift window: a grid of photos under the tabs Photos, Folders and Engine, with a strip at the bottom that reads 100,000 photos, all with previews.">
+  <figcaption>The Windows app holding 100,000 photos. These are generated pictures, not anyone's photographs.</figcaption>
+</figure>
+
+<section class="row">
+  <h2>What it does</h2>
+  <div class="body">
+    <h3>Catalogs what you point it at</h3>
+    <p>Choose folders on internal drives, external drives and camera cards. NeonSift reads
+    every photo where it is and never changes, moves or renames one. JPEG, PNG, HEIC and
+    common RAW formats.</p>
+    <h3>Finds by description, or by a photo</h3>
+    <p>Type what is in the picture and the closest matches come back, closest first. Or open
+    a photo and ask for others that look like it.</p>
+    <h3>Remembers drives that are unplugged</h3>
+    <p>Photos on a drive in a drawer stay in the grid, with their previews, and say which
+    drive holds the original. Plug it in and NeonSift picks up where it left off.</p>
+    <h3>Lets your phone look too</h3>
+    <p>Turn it on, pair a phone on your own Wi-Fi with a code, and browse and search from
+    the sofa. A paired phone sees small copies, never your original files.</p>
+  </div>
+</section>
+
+<section class="row">
+  <h2>What stays on your machine</h2>
+  <div class="body">
+    <p class="plain">Everything.</p>
+    <ul>
+      <li>No account, no sign-in, no telemetry, no update check.</li>
+      <li>The catalog, the previews and the search index are files on your own disk, in one
+      folder you can delete.</li>
+      <li>The search runs on your own processor. On a Snapdragon PC it runs on the NPU.</li>
+      <li>Other devices reach it only if you turn that on, only on your own network, and
+      only after you pair them.</li>
+      <li>It is open source, so none of this has to be taken on trust.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="row">
+  <h2>How fast, measured</h2>
+  <div class="body">
+    <table>
+      <caption>One machine, one library: a Snapdragon X2 Elite PC and 100,000 generated
+      photos of 1.2 megapixels. Camera files are larger and will take longer to read.</caption>
+      <tbody>
+        <tr><th scope="row">From an empty catalog to every photo searchable</th><td>13 min 9 s</td></tr>
+        <tr><th scope="row">A search by description, 95 in 100 answered within</th><td>7.7 ms</td></tr>
+        <tr><th scope="row">A page of 100 photos, anywhere in the catalog</th><td>under 3 ms</td></tr>
+        <tr><th scope="row">From starting to showing your photos</th><td>1.1 s</td></tr>
+      </tbody>
+    </table>
+    <p class="small">The method and the rest of the numbers are in section 5.2 of the
+    <a href="https://github.com/mikelor/NeonSift/blob/main/docs/ARCHITECTURE_AND_PDD.md">design document</a>.</p>
+  </div>
+</section>
+
+<section class="row">
+  <h2>Get it</h2>
+  <div class="body">
+    <p>Version 0.1 is being prepared. When it is out, its installers will be on the
+    <a href="https://github.com/mikelor/NeonSift/releases">releases page</a>: one for
+    Snapdragon PCs and one for Intel and AMD, for Windows 11. Until then it can be built
+    from the <a href="https://github.com/mikelor/NeonSift">source</a>.</p>
+    <p>Two things to know first. The installers are not signed yet, so Windows will warn
+    that the publisher is unknown. And search needs a model of about 1.4 GB that NeonSift
+    does not download for you; the
+    <a href="https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md#search-and-the-search-model">user guide</a>
+    says how to add it. Cataloging and browsing work without it.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>NeonSift is open source. This page sets no cookies and loads nothing from any other site.</p>
+</footer>
+
+<script>
+(function () {
+  var examples = ["dog on a beach", "red car at night", "birthday cake", "pink sky over mountains"];
+  var typed = document.getElementById("typed");
+  if (!typed || matchMedia("(prefers-reduced-motion: reduce)").matches) { return; }
+  var which = 0, shown = examples[0].length, erasing = true;
+  function step() {
+    var text = examples[which];
+    if (erasing) {
+      shown -= 1;
+      if (shown === 0) { erasing = false; which = (which + 1) % examples.length; }
+    } else {
+      shown += 1;
+      if (shown === examples[which].length) { erasing = true; typed.textContent = examples[which]; return setTimeout(step, 2600); }
+    }
+    typed.textContent = examples[which].slice(0, shown);
+    setTimeout(step, erasing ? 28 : 70);
+  }
+  setTimeout(step, 2600);
+})();
+</script>
+</body>
+</html>
