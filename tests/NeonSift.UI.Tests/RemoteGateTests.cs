@@ -162,12 +162,15 @@ public sealed class RemoteGateTests : UiTestContext
         var gate = RenderGate();
         gate.WaitForElement("#library");
         var before = _computer.Requests.Count;
+        Assert.True(_connection.ShowsLibrary);
 
         _connection.Offer(Link());
         gate.WaitForAssertion(() => Assert.Contains("Pairing replaces that.", gate.Markup, StringComparison.Ordinal));
+        Assert.False(_connection.ShowsLibrary);
         gate.FindAll("button").Single(button => button.TextContent == "Not now").Click();
 
         gate.WaitForElement("#library");
+        Assert.True(_connection.ShowsLibrary);
         Assert.Equal(before, _computer.Requests.Count);
         Assert.Equal("token-of-this-phone", _store.Saved?.Token);
     }
