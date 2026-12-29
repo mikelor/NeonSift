@@ -5,7 +5,7 @@
 @* The root of the app on a paired device (the phone). The library's screens are shown only
    while the computer is answering and knows this device; otherwise this says where things
    stand and what to do about it: pair, pair again, or wait for the computer. *@
-@if (Connection.State is RemoteState.Connected && Connection.Offered is null)
+@if (Connection.ShowsLibrary)
 {
     <div @key="_connections">@ChildContent</div>
 }

@@ -114,6 +114,13 @@ public sealed class RemoteConnection : IDisposable
     public PairingLink? Offered { get; private set; }
 
     /// <summary>
+    /// Whether the library's screens are up: the computer is answering and no pairing link
+    /// waits for an answer. Otherwise the person is on a pairing or waiting screen, which
+    /// the app draws on its Night ground.
+    /// </summary>
+    public bool ShowsLibrary => _state is RemoteState.Connected && Offered is null;
+
+    /// <summary>
     /// Takes a link the app was opened with. Nothing is done with it until the person agrees
     /// (<see cref="PairAsync"/>): any app or page can open such a link.
     /// </summary>

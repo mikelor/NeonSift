@@ -1195,6 +1195,8 @@ content, at most every two seconds, and keeps its scroll position.
   once the model was warm (678 ms for the first), removal and a stopped engine both
   shown. Back closes an open photo (a history entry while it is open, which also
   makes a browser's back button do the same). The page keeps inside the system bars.
+  What shows behind those bars follows the screen: Night under the pairing and waiting
+  screens, the app's grey under the photographs (`RemoteConnection.ShowsLibrary`).
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails. Since sprint 10 it is also where a browser on another device pairs
   (section 6.3), and the **Devices** screen (in `NeonSift.UI`, shown only at the engine's
