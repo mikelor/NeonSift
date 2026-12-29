@@ -9,6 +9,13 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) =>
         Task.FromException<SystemInfo>(new HttpRequestException("not configured"));
 
+    public virtual Task<ModelSetup> GetModelSetupAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ModelSetup(ModelSetupState.Installed));
+
+    public virtual Task<ModelSetup> DownloadModelAsync(CancellationToken cancellationToken = default) => GetModelSetupAsync(cancellationToken);
+
+    public virtual Task<ModelSetup> DeclineModelAsync(CancellationToken cancellationToken = default) => GetModelSetupAsync(cancellationToken);
+
     public virtual Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new NpuSetup(NpuSetupState.Unavailable, "Not configured."));
 

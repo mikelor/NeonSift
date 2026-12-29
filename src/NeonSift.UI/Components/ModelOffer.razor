@@ -1,0 +1,69 @@
+@inject INeonSiftClient Client
+
+@* The first time NeonSift is opened, and until the person answers: the search model is
+   brought up once, here, where they will see it. Nothing is downloaded from this strip.
+   "Get it" goes to the Engine screen, which says whose model it is, under what licence and
+   where it comes from before anything happens; "Not now" is remembered by the engine. *@
+@if (_setup is { } setup)
+{
+    <aside class="ns-offer" aria-labelledby="ns-model-offer-heading">
+        <p>
+            <strong id="ns-model-offer-heading">Search needs its model.</strong>
+            To find photos by what is in them, NeonSift downloads a search model once: @ModelSetupCard.Size(setup.DownloadBytes).
+        </p>
+        <p class="ns-offer-actions">
+            <a class="ns-button ns-button-primary" href="engine#ns-model-heading">Get it</a>
+            <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="NotNowAsync">Not now</button>
+        </p>
+    </aside>
+}
+
+@code {
+    private ModelSetup? _setup;
+    private bool _busy;
+
+    /// <summary>Supplied by the host. Only the person at the engine's machine can have it download anything, so only they are asked.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HostContext is not { IsOnEngineMachine: true })
+        {
+            return;
+        }
+
+        try
+        {
+            var setup = await Client.GetModelSetupAsync();
+            _setup = setup.State == ModelSetupState.Offered ? setup : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+            // An offer, not a report: with no answer there is nothing to offer, and the
+            // Engine screen is where an engine that does not answer is said.
+            _setup = null;
+        }
+    }
+
+    private async Task NotNowAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await Client.DeclineModelAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+            // Not remembered, then: it is offered again next time, which is the harmless way to be wrong.
+        }
+
+        _setup = null;
+        _busy = false;
+    }
+}

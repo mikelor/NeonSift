@@ -42,6 +42,25 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             ?? throw new InvalidOperationException("The engine returned an empty NPU status.");
     }
 
+    public async Task<ModelSetup> GetModelSetupAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/system/model", NeonSiftJsonContext.Default.ModelSetup, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned an empty model status.");
+
+    public Task<ModelSetup> DownloadModelAsync(CancellationToken cancellationToken = default) =>
+        ChangeModelAsync(HttpMethod.Post, cancellationToken);
+
+    public Task<ModelSetup> DeclineModelAsync(CancellationToken cancellationToken = default) =>
+        ChangeModelAsync(HttpMethod.Delete, cancellationToken);
+
+    private async Task<ModelSetup> ChangeModelAsync(HttpMethod method, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, "api/v1/system/model");
+        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.ModelSetup, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty model status.");
+    }
+
     public async Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/volumes", NeonSiftJsonContext.Default.IReadOnlyListVolumeInfo, cancellationToken)
             .ConfigureAwait(false) ?? [];

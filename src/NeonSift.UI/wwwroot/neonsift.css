@@ -132,6 +132,7 @@ a { color: inherit; }
 .ns-section { margin: 0 0 2.5rem; }
 .ns-npu { margin-top: 2.5rem; max-width: 44rem; }
 .ns-npu h2:focus { outline: none; }
+.ns-npu h2 { scroll-margin-top: 4.5rem; }   /* arriving from an offer, clear of the bar at the top */
 .ns-offer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; justify-content: space-between; border-left: 3px solid var(--ns-neon); padding: .35rem 0 .35rem .9rem; margin: 0 0 1.25rem; }
 .ns-offer p { margin: 0; max-width: 46rem; }
 .ns-offer-actions { display: flex; gap: .5rem; align-items: center; }

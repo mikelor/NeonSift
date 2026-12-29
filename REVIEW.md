@@ -48,6 +48,7 @@ Report as Important (fix before merging):
 
 - A failure that is swallowed without a log entry, an error result or a message the user can see.
 - Anything of Qualcomm's (the QNN provider, `Qnn*.dll`, its licence file) added to the repository, a package reference or the published app. NeonSift does not ship it; Windows installs it (design decision 11.3).
+- A request from the engine to anywhere but its own clients, other than the model download: `ModelFetcher` asking for the addresses fixed in `ModelSource.BuiltIn` (and following their redirects, over HTTPS only), started only by `POST /system/model` from the owner on loopback. Starting the engine and reading its state reach no server. Also Important: a file put in the models folder before its SHA-256 has been checked against the one fixed in the build; an address or a hash that can be set from configuration or from a file in the models folder; a request that carries a cookie, an account or anything about the catalog.
 - Any call into Windows ML's provider catalog that can run before the person at the computer has accepted the licence (`NpuConsent`), or an install started by anything other than `POST /system/npu` from the owner on loopback. Before acceptance, starting the engine asks Windows for nothing. After it, start-up only prepares and registers a provider Windows already has; it must not be given a path that installs one that is missing.
 - A silent fall back from the NPU to the CPU. The active backend must be visible through `GET /system`, and tests that target the NPU must set `session.disable_cpu_ep_fallback`.
 - Native or COM resources (WIC objects, ONNX Runtime sessions and values) that are not released on every path, including when an exception is thrown. The engine runs for hours over large libraries.
@@ -59,7 +60,7 @@ Report a miss in this section as Important, except where it says Nit.
 - New or changed logic in `src/NeonSift.Engine` has a test in `tests/NeonSift.Engine.Tests`. New or changed Razor components have a test in `tests/NeonSift.UI.Tests`.
 - A change that affects speed (indexing, search, inference) says how it was measured, or adds a case to `tests/NeonSift.Benchmarks`. A performance number added to the design document or `README.md` says what hardware it was measured on.
 - Package versions live only in `Directory.Packages.props`. A new package is named in the description with its reason and license.
-- A new or changed model names its source and license, and the license allows redistribution.
+- A new or changed model names its source and license, and the license allows redistribution. When the engine downloads it, `ModelSource.BuiltIn`, the embedded manifest, the Engine screen's words and `THIRD-PARTY-NOTICES.md` change together.
 - Do not accept `#pragma warning disable`, `NoWarn` or `[UnconditionalSuppressMessage]` without a stated reason.
 - Inference changes (models, execution providers, NPU, CPU fallback) say which hardware they were tried on: ARM64 or x64, NPU or CPU. CI runs on both architectures but has no NPU.
 - Long-running engine work (scanning, hashing, decoding, embedding) takes a `CancellationToken` and passes it on, and does not block on async code with `.Result` or `.Wait()`.

@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using NeonSift.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NeonSift.Engine.Inference;
+using NeonSift.Engine.Inference.Fetch;
 using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Media;
 
@@ -30,6 +31,9 @@ internal static class SystemEndpoints
         routes.MapGet("/system/npu", (NpuSetupService npu) => npu.Status()).WithName("GetNpuSetup");
         routes.MapPost("/system/npu", AcceptNpu).WithName("AcceptNpuLicence");
         routes.MapDelete("/system/npu", WithdrawNpu).WithName("WithdrawNpuLicence");
+        routes.MapGet("/system/model", (ModelSetupService model) => model.Status()).WithName("GetModelSetup");
+        routes.MapPost("/system/model", DownloadModel).WithName("DownloadModel");
+        routes.MapDelete("/system/model", DeclineModel).WithName("DeclineModel");
         return routes;
     }
 
@@ -38,12 +42,23 @@ internal static class SystemEndpoints
     /// the NPU's software. Answers at once; the state is followed with the GET.
     /// </summary>
     private static Results<Ok<NpuSetup>, JsonHttpResult<ApiError>> AcceptNpu(HttpContext http, NpuSetupService npu) =>
-        AtTheComputer(http) ? TypedResults.Ok(npu.Accept()) : NotHere();
+        AtTheComputer(http) ? TypedResults.Ok(npu.Accept()) : NotHere(NpuOnlyHere);
 
     private static Results<Ok<NpuSetup>, JsonHttpResult<ApiError>> WithdrawNpu(HttpContext http, NpuSetupService npu) =>
-        AtTheComputer(http) ? TypedResults.Ok(npu.Withdraw()) : NotHere();
+        AtTheComputer(http) ? TypedResults.Ok(npu.Withdraw()) : NotHere(NpuOnlyHere);
 
-    // A licence is accepted by the person whose computer it is, not by a paired phone or
+    /// <summary>
+    /// The person at the computer asks for the search model, and the engine starts downloading
+    /// it: the one time the engine reaches out to the internet. Answers at once; the state is
+    /// followed with the GET.
+    /// </summary>
+    private static Results<Ok<ModelSetup>, JsonHttpResult<ApiError>> DownloadModel(HttpContext http, ModelSetupService model) =>
+        AtTheComputer(http) ? TypedResults.Ok(model.Download()) : NotHere(ModelOnlyHere);
+
+    private static Results<Ok<ModelSetup>, JsonHttpResult<ApiError>> DeclineModel(HttpContext http, ModelSetupService model) =>
+        AtTheComputer(http) ? TypedResults.Ok(model.Decline()) : NotHere(ModelOnlyHere);
+
+    // A licence is accepted, and a download is asked for, by the person whose computer it is, not by a paired phone or
     // browser. Null is the in-memory test server; a real connection always has an address.
     //
     // And not by a web page open in that person's browser: an engine started by hand has no
@@ -61,8 +76,11 @@ internal static class SystemEndpoints
         return !http.Request.Headers.ContainsKey("Origin") && (site.Count == 0 || site == "none");
     }
 
-    private static JsonHttpResult<ApiError> NotHere() => TypedResults.Json(
-        new ApiError("local_only", "The NPU can only be set up from the machine the engine runs on."),
+    private const string NpuOnlyHere = "The NPU can only be set up from the machine the engine runs on.";
+    private const string ModelOnlyHere = "The search model can only be downloaded from the machine the engine runs on.";
+
+    private static JsonHttpResult<ApiError> NotHere(string message) => TypedResults.Json(
+        new ApiError("local_only", message),
         NeonSiftJsonContext.Default.ApiError,
         statusCode: StatusCodes.Status403Forbidden);
 

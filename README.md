@@ -29,10 +29,12 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 Everything. NeonSift reads your photos where they are and never changes, moves or uploads
 them. The catalog, the thumbnails and the search index are files on your own disk. It has
-no account, no telemetry and no update check, and it downloads nothing: the search model
-is a file you put there yourself. Other devices reach it only if you turn that on, only on
-your own network, and only after you pair them. The one link the app can open, to the
-guide's page on adding the model, opens in your browser when you choose it.
+no account, no telemetry and no update check. It downloads two things, each only when you
+ask for it at the computer itself: the search model, and on a Snapdragon PC the NPU's
+software, which Windows fetches. Neither download carries anything about your photos.
+Other devices reach NeonSift only if you turn that on, only on your own network, and only
+after you pair them. The links the app shows (to the guide, and to the licences of those
+two downloads) open in your browser when you choose them.
 
 ## Prerequisites
 
@@ -73,10 +75,18 @@ lists the formats this machine can decode.
 ### The search model
 
 Photos become searchable once the embedding model is in place. It is not in this repository
-(1.4 GB) and nothing downloads it yet. It is SigLIP2 base patch16-224 (Apache-2.0): the float
-ONNX export from Qualcomm AI Hub (`qai-hub-models fetch siglip2 -r onnx -p float`) and
-`tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face. Put the files in a
-`models` folder at the root of the repository, which Git ignores:
+or in the installers (1.4 GB). It is SigLIP2 base patch16-224 (Apache-2.0): the float ONNX
+export from Qualcomm AI Hub (`qai-hub-models fetch siglip2 -r onnx -p float`) and
+`tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face.
+
+The app offers to download it: a line on **Photos** the first time, and **Download the search
+model** on **Engine**, which first says whose model it is, under what licence, and where it
+comes from. The engine then fetches the files from Qualcomm AI Hub's storage and from Hugging Face (which
+hands its file over from its own content network), checks each against a SHA-256 fixed in the build, and puts them in its models folder. Only the
+person at the engine's own computer can start that; nothing is fetched before they do.
+
+Or put the files there yourself, in a `models` folder at the root of the repository, which
+Git ignores:
 
 ```text
 models/siglip2-float/siglip2-onnx-float/image_encoder_onnx/image_encoder.onnx  (+ image_encoder.data)

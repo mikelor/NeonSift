@@ -43,11 +43,12 @@
                 }
                 @if (_info.ModelProblem is not null || _info.SearchProblem is not null)
                 {
-                    @* Nothing fetches the model: it is a step the person takes, and the guide says how. *@
+                    @* Nothing fetches the model unasked: it is added at the engine's own computer, where
+                       this screen has a button for it, and the guide says how either way. *@
                     <p class="ns-muted ns-model-help">
-                        The search model is not part of NeonSift; you add it once.
+                        The search model is not part of NeonSift; it is added once, at the computer the engine runs on.
                         <a href="@ModelGuide" target="_blank" rel="noopener">How to add the search model</a>.
-                        NeonSift finds it the next time it starts. Browsing works without it.
+                        Browsing works without it.
                     </p>
                 }
             </dd>

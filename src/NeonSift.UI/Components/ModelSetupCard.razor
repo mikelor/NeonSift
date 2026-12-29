@@ -1,0 +1,299 @@
+@using System.Globalization
+@implements IDisposable
+@inject INeonSiftClient Client
+@inject NavigationManager Navigation
+
+@* NeonSift carries no model. The engine downloads the one it was built for, and only when
+   the person at the computer asks for it here: the one time NeonSift reaches out to the
+   internet (design 8.1). A model that is in place, or one this engine does not download,
+   shows nothing: the details above say what there is to say. *@
+@if (_setup is { State: not (ModelSetupState.Installed or ModelSetupState.Unavailable) } setup)
+{
+    <section class="ns-section ns-npu" aria-labelledby="ns-model-heading">
+        <h2 id="ns-model-heading" tabindex="-1" @ref="_heading">Search model</h2>
+        @switch (setup.State)
+        {
+            case ModelSetupState.Offered or ModelSetupState.Declined:
+                <p>
+                    NeonSift finds photos by what is in them with a search model. The model is not part of NeonSift:
+                    this computer downloads it once, @Size(setup.DownloadBytes), and keeps it.
+                </p>
+                <p>
+                    The model is <a href="@GoogleModel" target="_blank" rel="noopener">SigLIP 2, made by Google</a> and published under the
+                    <a href="@ApacheLicence" target="_blank" rel="noopener">Apache License 2.0</a>; downloading it means using it under that licence.
+                    NeonSift uses the copy that <a href="@QualcommModel" target="_blank" rel="noopener">Qualcomm AI Hub</a> converted for PCs like this one.
+                    Qualcomm AI Hub lists it under the same licence and states no separate terms for its copy.
+                </p>
+                <p>
+                    If you download it, this computer fetches it from Qualcomm's storage at Amazon, and one small file from Hugging Face,
+                    which hands it over from its own content network. Those servers see this computer's internet address, as any website does, and nothing about your photos.
+                    Your photos and your searches stay here either way.
+                </p>
+                <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="DownloadAsync">Download the search model</button></p>
+                <p class="ns-muted">Leave this alone and NeonSift still shows your photos; it cannot search them by what is in them.</p>
+                break;
+
+            case ModelSetupState.Downloading:
+                <p role="status">
+                    Downloading the search model@(setup.Progress is { } sofar ? $": {sofar.ToString("P0", CultureInfo.CurrentCulture)}" : "").
+                    @if (setup.Progress is { } done)
+                    {
+                        <progress class="ns-progress" max="1" value="@done.ToString("0.###", CultureInfo.InvariantCulture)" aria-label="Downloading">@done.ToString("P0", CultureInfo.CurrentCulture)</progress>
+                    }
+                </p>
+                <p class="ns-muted">It is @Size(setup.DownloadBytes), so how long this takes depends on your connection. You can keep using NeonSift.</p>
+                <p><button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="StopAsync">Stop the download</button></p>
+                break;
+
+            case ModelSetupState.Failed:
+                <p class="ns-error" role="alert">The search model was not downloaded. @setup.Detail</p>
+                <p><button type="button" class="ns-button" disabled="@_busy" @onclick="DownloadAsync">Try again</button></p>
+                break;
+
+            case ModelSetupState.RestartNeeded when _restarting:
+                <p role="status">The search model is here. Starting the engine again to use it…</p>
+                break;
+
+            case ModelSetupState.RestartNeeded when HostContext?.Shell is { CanRestartEngine: true }:
+                <p role="status">The search model is here. NeonSift's engine has to start again to use it; that takes a few seconds.</p>
+                <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="StartUsingAsync">Start using it</button></p>
+                break;
+
+            default:
+                <p role="status">The search model is here. Close NeonSift and open it again to start using it.</p>
+                break;
+        }
+        <p class="ns-error" role="alert">@_error</p>
+    </section>
+}
+else if (_error is not null)
+{
+    <section class="ns-section ns-npu" aria-labelledby="ns-model-heading">
+        <h2 id="ns-model-heading">Search model</h2>
+        <p class="ns-error" role="alert">The engine did not say whether it has its search model: @_error</p>
+        <p><button type="button" class="ns-button" disabled="@_busy" @onclick="LookAgainAsync">Ask again</button></p>
+    </section>
+}
+
+@code {
+    /// <summary>Google's page for the model. These open in the person's browser, and only when they choose one.</summary>
+    internal const string GoogleModel = "https://huggingface.co/google/siglip2-base-patch16-224";
+
+    /// <summary>The licence the model is published under.</summary>
+    internal const string ApacheLicence = "https://www.apache.org/licenses/LICENSE-2.0";
+
+    /// <summary>Qualcomm AI Hub's page for its copy, which names the licence.</summary>
+    internal const string QualcommModel = "https://aihub.qualcomm.com/models/siglip2";
+
+    /// <summary>Supplied by the host. An app that started the engine can start it again, which saves the person doing it.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    /// <summary>How often the download is looked at while it runs.</summary>
+    [Parameter]
+    public TimeSpan PollEvery { get; set; } = TimeSpan.FromSeconds(1);
+
+    private readonly CancellationTokenSource _gone = new();
+    private ModelSetup? _setup;
+    private ElementReference _heading;
+    private bool _arrived;
+
+    // Counts the downloads this card has followed, so that each loop knows whether it is still the one.
+    private int _watch;
+    private bool _restarting;
+    private bool _busy;
+    private string? _error;
+
+    internal static string Size(long bytes) => $"{(bytes / 1e9).ToString("0.0", CultureInfo.CurrentCulture)} GB";
+
+    // Someone sent here by the offer on the Photos page is taken to this card, which is
+    // below the engine's details and loads after them, so the address alone does not do it.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_arrived && _setup is { State: not (ModelSetupState.Installed or ModelSetupState.Unavailable) } &&
+            Navigation.Uri.EndsWith("#ns-model-heading", StringComparison.Ordinal))
+        {
+            _arrived = true;
+            await _heading.FocusAsync();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LookAsync();
+        _ = FollowAsync();
+    }
+
+    private Task LookAsync() => DoAsync(async () => _setup = await Client.GetModelSetupAsync(_gone.Token));
+
+    private async Task LookAgainAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        await LookAsync();
+        _busy = false;
+        _ = FollowAsync();
+    }
+
+    private Task DownloadAsync() => ChangeAsync(() => Client.DownloadModelAsync(_gone.Token));
+
+    private Task StopAsync() => ChangeAsync(() => Client.DeclineModelAsync(_gone.Token));
+
+    private async Task ChangeAsync(Func<Task<ModelSetup>> change)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+
+        // Whatever was being followed is over: an answer still on its way to the loop that
+        // followed it is about the attempt before this click, and must not be taken for news.
+        _watch++;
+        await DoAsync(async () => _setup = await change());
+
+        // Asked for with every file already downloaded: it was in place before the answer came back.
+        if (_setup is { State: ModelSetupState.RestartNeeded })
+        {
+            await RestartEngineAsync();
+        }
+
+        _busy = false;
+        _ = FollowAsync();
+    }
+
+    private async Task StartUsingAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        await RestartEngineAsync();
+        _busy = false;
+    }
+
+    // The engine looks for its model when it starts. Where this app started the engine it
+    // starts it again itself; a browser's host did not, and the card says what to do.
+    private async Task RestartEngineAsync()
+    {
+        if (HostContext?.Shell is not { CanRestartEngine: true } shell)
+        {
+            return;
+        }
+
+        _restarting = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            if (await shell.RestartEngineAsync(_gone.Token) is { } why)
+            {
+                _error = why;
+                return;
+            }
+
+            // Waits for the engine that is starting; an app that shows its screens anew for
+            // each engine replaces this card before the answer is used.
+            await LookAsync();
+        }
+        finally
+        {
+            _restarting = false;
+        }
+    }
+
+    // The engine keeps count of what has arrived and this asks for it.
+    private async Task FollowAsync()
+    {
+        var mine = ++_watch;
+        var watched = _setup is { State: ModelSetupState.Downloading };
+        while (mine == _watch && _setup is { State: ModelSetupState.Downloading } && !_gone.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(PollEvery, _gone.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (mine != _watch)
+            {
+                return;
+            }
+
+            // Stopped, or stopped and started again, from this card meanwhile: the answer to
+            // that click is the news, and another loop follows what it started.
+            await DoAsync(async () =>
+            {
+                var now = await Client.GetModelSetupAsync(_gone.Token);
+                if (mine == _watch)
+                {
+                    _setup = now;
+                }
+            }, mine);
+            if (mine != _watch)
+            {
+                return;
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+
+        if (mine != _watch)
+        {
+            return;
+        }
+
+        // Only what this card watched arriving: a card that finds the model already fetched
+        // (the page opened later) leaves the engine alone and asks first.
+        if (watched && _setup is { State: ModelSetupState.RestartNeeded })
+        {
+            await RestartEngineAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <param name="watch">Given by a loop that follows a download: what it learns counts only while it is still the one following.</param>
+    private async Task DoAsync(Func<Task> work, int? watch = null)
+    {
+        try
+        {
+            await work();
+            if (watch is null || watch == _watch)
+            {
+                _error = null;
+            }
+        }
+        catch (OperationCanceledException) when (_gone.IsCancellationRequested)
+        {
+            // The page was left.
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+            if (watch is { } loop && loop != _watch)
+            {
+                return;     // an answer that failed, to a question nobody is asking any more
+            }
+
+            _error = ex.Message;
+            if (_setup is { State: ModelSetupState.Downloading })
+            {
+                _setup = null;      // not known any more; do not go on asking an engine that is not answering
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _gone.Cancel();
+        _gone.Dispose();
+    }
+}

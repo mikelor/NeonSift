@@ -3,6 +3,7 @@ using NeonSift.Engine.Api;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Backends;
+using NeonSift.Engine.Inference.Fetch;
 using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
@@ -48,6 +49,9 @@ builder.Services.AddSingleton<EmbedThrottle>();
 builder.Services.AddHostedService<PowerWatcher>();
 
 builder.Services.AddSingleton<ModelStore>();
+builder.Services.AddSingleton(ModelSource.BuiltIn);                      // where the model is downloaded from,
+builder.Services.AddSingleton(_ => new ModelFetcher());                  // which happens only when the person
+builder.Services.AddSingleton<ModelSetupService>();                      // at the computer asks for it
 builder.Services.AddSingleton<INpuProvider, WindowsMlNpuProvider>();   // Qualcomm's software, which Windows installs
 builder.Services.AddSingleton<NpuConsent>();                             // and only after the person said yes
 builder.Services.AddSingleton<NpuSetupService>();
