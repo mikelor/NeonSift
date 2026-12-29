@@ -892,7 +892,8 @@ Qualcomm's libraries. As built:
   call into Windows ML, even on a machine where another program has already had the
   provider installed.
 * **`NpuSetupService`** and `GET`, `POST`, `DELETE /api/v1/system/npu`: the state
-  (`unavailable`, `offered`, `installing`, `failed`, `restart-needed`, `accepted`), accept,
+  (`unavailable`, `offered`, `declined`, `installing`, `failed`, `restart-needed`,
+  `accepted`), accept,
   and withdraw. Accepting writes the consent and starts the install in the background;
   the state is polled. Accept and withdraw are answered only for the owner on loopback
   (`local_only` otherwise), and paired devices are refused all three by the token gate.
@@ -904,6 +905,18 @@ Qualcomm's libraries. As built:
   case Windows is asked for nothing.
 * The embedder chooses its backend when the engine starts, so a provider installed during
   a run is used from the next start (`restart-needed`). Starting the engine never installs.
+  The Windows app, which started the engine, starts it again itself
+  (`IHostShell.RestartEngineAsync`, the supervisor's `Restart`): when an install the card
+  was watching finishes, and when the NPU is stopped while in use. A card that finds
+  `restart-needed` already there asks first, with a button. A browser's host did not start
+  the engine, so there the card still says to close NeonSift and open it again.
+* **The offer on first run.** `NpuOffer` on the Photos page shows one line at the engine's
+  own machine while the state is `offered`. "Set it up" goes to the card on the Engine
+  screen, where the licence is said before anything happens; nothing is asked of Windows
+  from the line itself. "Not now", and stopping the NPU later, are the same `DELETE`: it
+  writes `npu-declined.txt`, the state becomes `declined`, and the app does not bring the
+  NPU up again by itself. The Engine screen offers it in both states; accepting removes
+  the note.
 * **Engine screen.** `NpuSetupCard` is the accept screen, shown only at the engine's own
   machine: whose software it is, that Windows downloads it from Microsoft, and that
   setting it up means agreeing to use it under Qualcomm's licence. The licence text cannot

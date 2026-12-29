@@ -41,7 +41,9 @@ internal sealed partial class NpuSetupService(
             if (accepted is null)
             {
                 // Said no after saying yes: the choice of backend was made when the engine started.
-                return new NpuSetup(NpuSetupState.Offered, provider.IsRegistered ? "The NPU stays in use until NeonSift is closed and opened again." : null);
+                return new NpuSetup(
+                    consent.Declined ? NpuSetupState.Declined : NpuSetupState.Offered,
+                    provider.IsRegistered ? "The NPU stays in use until NeonSift is closed and opened again." : null);
             }
 
             return new NpuSetup(_installedThisRun && !provider.IsRegistered ? NpuSetupState.RestartNeeded : NpuSetupState.Accepted, AcceptedAtUtc: accepted);

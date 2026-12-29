@@ -22,6 +22,12 @@ internal sealed class NpuConsent(CatalogOptions catalog)
 
     private readonly string _path = Path.Combine(catalog.DataDirectory, "npu-licence-accepted.txt");
 
+    // "Not now", or "stop using it": nothing but the fact, so the app does not ask again by itself.
+    private readonly string _declined = Path.Combine(catalog.DataDirectory, "npu-declined.txt");
+
+    /// <summary>Whether the person said no, or took a yes back, and has not said yes since.</summary>
+    public bool Declined => File.Exists(_declined);
+
     /// <summary>
     /// When it was accepted; null when it has not been, the note cannot be read, or it was
     /// for terms other than the ones shown now.
@@ -47,7 +53,14 @@ internal sealed class NpuConsent(CatalogOptions catalog)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         File.WriteAllLines(_path, [when.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), TermsShown]);
+        File.Delete(_declined);
     }
 
-    public void Withdraw() => File.Delete(_path);
+    /// <summary>Takes a yes back, or says no to the offer: either way the app stops bringing it up.</summary>
+    public void Withdraw()
+    {
+        File.Delete(_path);
+        Directory.CreateDirectory(Path.GetDirectoryName(_declined)!);
+        File.WriteAllText(_declined, "");
+    }
 }

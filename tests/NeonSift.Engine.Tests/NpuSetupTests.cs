@@ -52,6 +52,22 @@ public sealed class NpuSetupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Saying_not_now_is_remembered_until_a_yes_and_asks_windows_for_nothing()
+    {
+        var service = Service();
+
+        var declined = service.Withdraw();
+
+        Assert.Equal(new NpuSetup(NpuSetupState.Declined), declined);
+        Assert.Equal(NpuSetupState.Declined, Service().Status().State);     // the next start remembers
+        Assert.Equal((0, 0), (_provider.Installs, _provider.Registrations));
+
+        service.Accept();
+        await SettledAsync(service);
+        Assert.False(Consent().Declined);
+    }
+
+    [Fact]
     public async Task Accepting_is_written_down_and_windows_installs_once_and_the_npu_is_for_the_next_start()
     {
         var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -142,7 +158,7 @@ public sealed class NpuSetupServiceTests : IDisposable
 
         var withdrawn = service.Withdraw();
 
-        Assert.Equal(NpuSetupState.Offered, withdrawn.State);
+        Assert.Equal(NpuSetupState.Declined, withdrawn.State);
         Assert.Contains("until NeonSift is closed", withdrawn.Detail, StringComparison.Ordinal);
         Assert.Null(Consent().AcceptedAt());
         service.Withdraw();                             // twice is not an error
@@ -171,12 +187,12 @@ public sealed class NpuSetupServiceTests : IDisposable
         var withdrawn = service.Withdraw();
         await stopped.Task.WaitAsync(Token);
 
-        Assert.Equal(new NpuSetup(NpuSetupState.Offered), withdrawn);
+        Assert.Equal(new NpuSetup(NpuSetupState.Declined), withdrawn);
 
         release.SetResult(null);
         await Task.Delay(50, Token);
 
-        Assert.Equal(new NpuSetup(NpuSetupState.Offered), service.Status());
+        Assert.Equal(new NpuSetup(NpuSetupState.Declined), service.Status());
         Assert.Null(Consent().AcceptedAt());
     }
 
@@ -285,7 +301,7 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         Assert.True(File.Exists(Path.Combine(_factory.DataDirectory, "npu-licence-accepted.txt")));
         Assert.Equal(1, _factory.Npu.Installs);
 
-        Assert.Equal(NpuSetupState.Offered, (await owner.WithdrawNpuLicenceAsync(Token)).State);
+        Assert.Equal(NpuSetupState.Declined, (await owner.WithdrawNpuLicenceAsync(Token)).State);
         Assert.False(File.Exists(Path.Combine(_factory.DataDirectory, "npu-licence-accepted.txt")));
     }
 

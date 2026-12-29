@@ -39,6 +39,24 @@ internal sealed partial class WindowsShell(ILogger<WindowsShell> logger, HostSet
         }
     }
 
+    // Only where this app started the engine, as above.
+    public bool CanRestartEngine => supervisor is not null;
+
+    public Task<string?> RestartEngineAsync(CancellationToken cancellationToken = default)
+    {
+        if (supervisor is null)
+        {
+            return Task.FromResult<string?>("NeonSift was started by another program here, and that program starts the engine.");
+        }
+
+        LogRestartAsked();
+        supervisor.Restart();
+        return Task.FromResult<string?>(null);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A screen asked for the engine to be started again")]
+    private partial void LogRestartAsked();
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Access from other devices set to {On}; the engine is being started again")]
     private partial void LogLanAccess(bool on);
 

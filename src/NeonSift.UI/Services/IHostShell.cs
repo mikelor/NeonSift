@@ -32,4 +32,17 @@ public interface IHostShell
     /// </summary>
     Task<string?> SetLanAccessAsync(bool on, CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>("This app cannot change that.");
+
+    /// <summary>
+    /// Whether this app started the engine and so can start it again. The engine chooses
+    /// what it runs the model on when it starts, so setting the NPU up ends with this.
+    /// </summary>
+    bool CanRestartEngine => false;
+
+    /// <summary>
+    /// Starts the engine again; it is given time to finish its writes first. Returns null
+    /// when asked, otherwise why not, in words for a person.
+    /// </summary>
+    Task<string?> RestartEngineAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<string?>("This app did not start the engine, so it cannot start it again.");
 }
