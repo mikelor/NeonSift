@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/neonsift-social.jpg" alt="NeonSift: find any photo, on your own machine" width="720"></p>
+
 # Using NeonSift
 
 NeonSift keeps a catalog of the photos on your computer and its drives, and finds them by
