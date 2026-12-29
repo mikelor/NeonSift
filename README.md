@@ -285,10 +285,11 @@ Build output goes to `artifacts/`. Package versions are managed centrally in `Di
 
 ## How the work is organized
 
-Work runs in weekly sprints, Saturday to Friday. Each sprint is a GitHub issue labeled
-[`sprint`](https://github.com/mikelor/NeonSift/issues?q=label%3Asprint), with the individual tasks as
-its sub-issues. Milestones M0–M5 and v0.1 group the sprints. The sprint table is in section 10.1 of the
-design document.
+From v0.2, each release is a milestone. Its main pieces of work are GitHub issues labeled
+[`feature`](https://github.com/mikelor/NeonSift/issues?q=label%3Afeature), with the individual tasks as
+their sub-issues; section 5.3 of the design document is the plan they come from. v0.1 was built in
+sprints: issues labeled [`sprint`](https://github.com/mikelor/NeonSift/issues?q=label%3Asprint), grouped
+by milestones M0–M5 and v0.1, with the table in section 10.1.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v1.1 — collaborative revision of the v1.0 baseline |
+| **Status** | v0.1 released 2026-12-29. Section 5.3 is the plan for what follows; nothing in it is built yet |
 | **Primary target** | Windows 11 on ARM64 (Snapdragon X Elite / X2 Elite) |
 | **Also builds on** | Windows x64 (CPU inference backend) so anyone can develop and CI can run |
 | **Stack** | .NET 11, C# 15, Aspire (dev orchestration), .NET MAUI Blazor Hybrid, Blazor Web |
@@ -164,18 +164,84 @@ SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
   failures; reading the files over the link set the pace, embedding kept up.
 * A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993.
 
-#### 5.3 Post-MVP candidates
+#### 5.3 After v0.1
 
-* **F2.1 Hybrid search** — SQLite FTS5 over filenames, folders and metadata, fused with
-  semantic scores. Cheap and high value; first in line.
-* **F2.2 RAW+JPEG stacking** — treat a RAW and its sibling JPEG as one asset in the grid.
+Three releases, agreed with the owner on 2026-12-29, then a list with no release. Each
+release stands on the one before: albums, the map and people are all "a set of photos, shown
+in the same grid, narrowed by the same filters", so the filters and selecting several photos
+come first.
+
+| Release | Theme | In one line |
+|---|---|---|
+| v0.2 | **Find and organize** | Reach a photo by date, drive, name or camera as easily as by describing it, and keep albums |
+| v0.3 | **Map** | See and search photos by where they were taken |
+| v0.4 | **People and objects** | Name a person once, then search for "Mike on a beach" |
+
+##### v0.2 Find and organize
+
+| ID | Feature | Acceptance |
+|---|---|---|
+| F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. |
+| F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. |
+| F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
+| F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. |
+| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. A paired device sees albums and cannot change them. |
+| F2.13 | **Tags** | Add words of your own to one photo or to a selection, and find or filter by them. |
+| F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
+| F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
+| F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
+| F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). |
+
+Order of work:
+
+1. **Groundwork.** A labeled photo set and a recall figure (#26), so that F2.1 can be judged;
+   a model's identity covering its files (11.10); the schema for albums and tags (F2.14).
+2. **Filters and the header** (F2.9, F2.10, F2.16).
+3. **Names and duplicates** (F2.1, F2.11).
+4. **Selecting, albums and tags** (F2.12, F2.13, F2.14).
+5. **Stacking and live folders** (F2.2, F2.15).
+6. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
+   which face model (11.13).
+
+F2.14 comes early because it changes what the catalog is. Until now everything in it could
+be made again from the photos; an album cannot. Two things in v0.1 work against it: removing
+a folder deletes its rows from `Assets`, and a photo that is edited gets a new `ContentHash`.
+So an album can rest on neither `AssetId` nor the hash alone. The schema has to say how a
+photo is recognized again before the first album is stored.
+
+##### v0.3 Map
+
+* **F2.4 Map** — photos grouped on an OpenStreetMap map, with the same filters and search
+  as the grid, and "photos near here" from an open photo. The position is already in the
+  catalog (F1.3). Photos with no position are counted, not hidden without a word.
+* Trips (photos close in time and place) follow the map, or come before it if the map's
+  source takes longer to settle: they need no network.
+* The map may need a change to principle 1; see 11.12.
+
+##### v0.4 People and objects
+
+* **F2.17 People** — find faces, group the ones that look alike, and let the person name a
+  group. "Mike on a beach" is then a filter to Mike and a search for "on a beach". Naming is
+  always the person's act; a wrong face can be taken out of a group.
+* **F2.18 Objects** — a *kind* of thing ("red car") is already found by describing it. A
+  *particular* one (our boat, the dog) starts as a tag put on by hand (F2.13); recognizing it
+  in other photos is a spike, not a promise.
+* Face data is made only if the person turns it on, stays on the machine, and can be
+  deleted all at once; see 11.13.
+
+##### No release yet
+
 * **F2.3 XMP sidecar writer** — opt-in ratings/keywords round-trip with Lightroom, Capture One,
-  darktable.
-* **F2.4 Geo and time clustering** — map view, trips, "street food in Tokyo".
+  darktable. Tags (F2.13) give it something to write; it also needs the owner's yes, since it
+  writes beside the photos.
 * **F2.5 Additional inference backends** — NVIDIA TensorRT-RTX first, then OpenVINO / DirectML.
+  The project has no such machine to measure on.
 * **F2.6 Local VLM captioning** — on-demand descriptions via ONNX Runtime GenAI.
 * **F2.7 On-device mobile engine** — index the phone's own camera roll on Snapdragon Android.
 * **F2.8 GPU RAW preview** — full-resolution demosaic on the GPU.
+* **Near duplicates** — the same picture resized or re-saved. Left out of F2.11 on purpose.
+* **Signed installers and a published Android app** — each waits for a certificate or key
+  that only the owner can get (11.8).
 
 ---
 
@@ -1324,6 +1390,11 @@ content, at most every two seconds, and keeps its scroll position.
 
 ### 9. Clients
 
+**Planned for v0.2, not built:** the menu becomes Photos, Albums and Settings, with Folders,
+Devices, Engine and About under Settings; Map and People join it in v0.3 and v0.4. Eight
+entries in one row would not fit a phone. The rest of this section describes v0.1.
+
+
 * **`NeonSift.UI`** — all pages and components. Virtualized justified grid; search-as-you-type
   with debounce and cancellation of superseded requests; filter chips; inspector with EXIF
   and "find similar"; status bar driven by the SSE stream; a clear "offline volume" treatment.
@@ -1486,13 +1557,19 @@ rather than sitting on the critical path.
 | M3 | **NPU backend** | QNN backend behind `IEmbeddingBackend`; context caching; throttling; cross-backend recall test passes; throughput numbers recorded for X Elite and X2 Elite. |
 | M4 | **Windows app** | MAUI Windows host, engine supervision, folder picker, drive notifications, installer. |
 | M5 | **Mobile companion** | LAN opt-in, pairing, Android app. |
-| v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. Sprint 12: done except for what only the owner can do (a real install on a clean machine, publishing the release, the tag). |
+| v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. Done: released 2026-12-29. |
+| v0.2 | **Find and organize** | Every feature in the v0.2 table of 5.3 meets its acceptance; a recall figure is recorded; an existing v0.1 catalog opens and keeps its photos and embeddings. |
+| v0.3 | **Map** | 11.12 decided; photos on the map with the grid's filters. |
+| v0.4 | **People and objects** | 11.13 decided; a named person can be searched for together with a description. |
 
 #### 10.1 Sprint plan
 
 Weekly sprints, Saturday to Friday, starting 2026-12-26. Each sprint is a GitHub issue with
 sub-issues for the work; sub-issues are written one or two sprints ahead, not up front.
 The reference hardware is a Snapdragon X2 Elite PC and an Android phone.
+
+The dates below were the plan. The work of all fifteen sprints was done between 26 and 29
+December 2026, so v0.2 and later are planned by milestone and order of work (5.3), not by week.
 
 | Sprint | Dates | Goal | Milestone |
 |---|---|---|---|
@@ -1557,6 +1634,18 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    from a Snapdragon X2 Elite; nothing has been measured on an x64 machine, and the
    release notes say so. Whether x64 gets an accelerator of its own is the pluggable
    backend question (8.2), not this one.
+7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
+   made by the NPU and by the CPU from the same model files are stored under one model id
+   and version, although they are not bit-identical. This is the stated exception to "vectors
+   that change need a new id or version", and it rests on a measurement, not on principle:
+   `CrossBackendRecallTests` (8.2) fails if the two drift apart. That test needs an NPU and
+   the model, so CI cannot run it; it is run on the reference machine before a change to a
+   backend, the runtime or the model is merged. **Still open:** nothing stops a manifest
+   from naming different files for two backends (a quantized export for the NPU, say) under
+   one id and version, which would mix vectors the test never compared. A model's identity
+   is its id and version only; making it cover the files is the same gap as "a manifest can
+   reuse an id and version with different files" from the sprint 6 review, and is to be
+   closed together with it, with the schema change that needs.
 8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9, changed in sprint 12:** an MSI per
    architecture (`NeonSift-<version>-arm64.msi`, `-x64.msi`), made by
    `scripts/build-installer.ps1` with the WiX Toolset from the folder that
@@ -1575,9 +1664,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      certificate the owner buys or is given, and is carried past v0.1.
    * **Checked in sprint 12, X2 Elite:** the arm64 MSI is 150 MB for a 558 MB folder of 634
      files; unpacked with `msiexec /a` it holds every file, and the unpacked app starts,
-     starts its engine and stops it. **Not checked:** a real install, upgrade and removal,
-     and all of it on a clean machine or a fresh Windows user; the x64 MSI (CI builds it).
-     These are the owner's to try before the tag, since an install changes the machine.
+     starts its engine and stops it. The owner then installed it on a clean
+     machine as a fresh user (28 December 2026). **No record of a check:** an upgrade over an
+     older version, a removal, and the x64 MSI (CI builds it).
    * **The firewall:** turning on access from other devices makes Windows ask, once, whether
      NeonSift may be reached on private networks; saying no leaves the phone unable to
      connect, and the guide says where to change the answer.
@@ -1628,18 +1717,33 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      conditions on whoever distributes (among them an indemnity to Microsoft and binding
      end users to terms at least as protective). Publishing a release is accepting those,
      which is the owner's decision and the reason the release workflow stops at a draft.
-7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
-   made by the NPU and by the CPU from the same model files are stored under one model id
-   and version, although they are not bit-identical. This is the stated exception to "vectors
-   that change need a new id or version", and it rests on a measurement, not on principle:
-   `CrossBackendRecallTests` (8.2) fails if the two drift apart. That test needs an NPU and
-   the model, so CI cannot run it; it is run on the reference machine before a change to a
-   backend, the runtime or the model is merged. **Still open:** nothing stops a manifest
-   from naming different files for two backends (a quantized export for the NPU, say) under
-   one id and version, which would mix vectors the test never compared. A model's identity
-   is its id and version only; making it cover the files is the same gap as "a manifest can
-   reuse an id and version with different files" from the sprint 6 review, and is to be
-   closed together with it, with the schema change that needs.
+11. **Scope of v0.2. Decided 2026-12-29** (the owner):
+   * Duplicates are files with identical contents, nothing looser.
+   * NeonSift does not delete or move duplicates; it offers **Show in Explorer**. Principle 2
+     stands as written.
+   * A paired device can view albums and not change them. The endpoints that change them stay
+     off the list in `TokenGate.DeviceMay` (6.3).
+   * Folders, Devices, Engine and About move under Settings.
+12. **Where the map comes from. Open; to be settled by a spike before v0.3.** The owner wants
+   OpenStreetMap and accepts changing principle 1 if it takes that. Two ways:
+   * *Tiles from a server.* Each request tells that server the machine's address and the area
+     being looked at, which for a photo map is close to saying where the photos were taken.
+     OpenStreetMap's own server
+     ([policy](https://operations.osmfoundation.org/policies/tiles/), read 2026-12-29) asks for
+     visible attribution, a User-Agent that names the app and a local cache, forbids
+     prefetching and offline use, promises no availability, and may block an app without notice.
+   * *A map file downloaded once*, made from OpenStreetMap data, fetched on request like the
+     search model. Nothing is revealed while looking at the map. To find out: the size at a
+     useful level of detail, who may be asked to host it, and the terms.
+
+   The file is preferred if its size is bearable, because principle 1 then stands. If tiles
+   are used, the map is off until the person turns it on, the screen says first what is sent
+   and to whom, and principle 1, the user guide, the README, the About screen and `REVIEW.md` change with it.
+13. **Which face model. Open; to be settled by a spike before v0.4.** It needs a detector and
+   a recognizer whose weights, not only whose code, are under terms that allow
+   redistribution and any use; many published face models are for research only. It must run
+   on the CPU and, where there is one, the NPU, and be measured on photos of people who agreed
+   to it. Such photos, and any face data, never go in the repository.
 
 ### 12. What changed from v1.0 and why
 
