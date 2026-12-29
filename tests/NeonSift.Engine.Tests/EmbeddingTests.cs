@@ -76,7 +76,7 @@ public sealed class EmbeddingStoreTests : IDisposable
         var other = Unit(768, seed: 2);
         await AddAssetAsync(database, "a.jpg", Hash(1), state: 2);
 
-        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 768), Token);
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 768, "files")), Token);
         var marked = await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), modelId, vector), Token);
         var stored = database.Read(c => EmbeddingStore.Get(c, Hash(1), modelId))!;
 
@@ -98,8 +98,8 @@ public sealed class EmbeddingStoreTests : IDisposable
     public async Task Every_embedding_of_a_model_is_handed_over_in_hash_order_with_its_hash()
     {
         await using var database = Open();
-        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
-        var otherModel = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 8), Token);
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
+        var otherModel = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "2", 8, "files")), Token);
         for (byte i = 0; i < 5; i++)
         {
             var (hash, vector) = (Hash((byte)(i * 20)), Unit(8, i));
@@ -131,7 +131,7 @@ public sealed class EmbeddingStoreTests : IDisposable
     public async Task A_stored_vector_of_the_wrong_size_is_refused_not_misread()
     {
         await using var database = Open();
-        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var modelId = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), modelId, Unit(8, 1)), Token);
 
         Assert.Throws<InvalidDataException>(() => database.Read(c => EmbeddingStore.Visit(c, null, modelId, 4, (_, _) => { })));
@@ -143,9 +143,9 @@ public sealed class EmbeddingStoreTests : IDisposable
     {
         await using var database = Open();
 
-        var first = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
-        var second = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 16), Token);
-        var firstAgain = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var first = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
+        var second = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "2", 16, "files")), Token);
+        var firstAgain = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
 
         Assert.NotEqual(first, second);
         Assert.Equal(first, firstAgain);
@@ -155,14 +155,14 @@ public sealed class EmbeddingStoreTests : IDisposable
             command.CommandText = "SELECT group_concat(Name || ' ' || Version) FROM Models WHERE IsActive = 1;";
             return (string)command.ExecuteScalar()!;
         }));
-        await Assert.ThrowsAsync<InvalidDataException>(() => database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 32), Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 32, "files")), Token));
     }
 
     [Fact]
     public async Task The_start_up_check_brings_states_into_line_with_what_is_stored()
     {
         await using var database = Open();
-        var old = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var old = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await AddAssetAsync(database, "embedded-with-old-model.jpg", Hash(1), state: 3);
         await AddAssetAsync(database, "failed-last-time.jpg", Hash(2), state: 2, failure: EmbedStage.InferenceFailed);
         await AddAssetAsync(database, "thumbnail-failed.jpg", Hash(3), state: 100, failure: "thumbnail: cannot decode");
@@ -171,7 +171,7 @@ public sealed class EmbeddingStoreTests : IDisposable
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), old, Unit(8, 1)), Token);
 
         // A new model: what the old one embedded has to be embedded again; one photo's content already has a vector for it.
-        var current = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "2", 8), Token);
+        var current = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "2", 8, "files")), Token);
         await database.WriteAsync(
             (c, t) =>
             {
@@ -185,7 +185,7 @@ public sealed class EmbeddingStoreTests : IDisposable
             },
             Token);
 
-        var result = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, "m", "2", 8), Token);
+        var result = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, new ModelIdentity("m", "2", 8, "files")), Token);
 
         Assert.Equal(new EmbeddingReconciliation(current, SentBack: 1, Recognized: 1, FailuresCleared: 1, Pruned: 1), result);
         Assert.Equal((2L, null), Asset(database, "embedded-with-old-model.jpg"));
@@ -199,7 +199,7 @@ public sealed class EmbeddingStoreTests : IDisposable
         Assert.Equal(3, database.Read(EmbeddingStore.ListAwaitingEmbedding).Count);
 
         // A second check finds nothing to do.
-        var again = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, "m", "2", 8), Token);
+        var again = await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, new ModelIdentity("m", "2", 8, "files")), Token);
         Assert.Equal(new EmbeddingReconciliation(current, 0, 0, 0, 0), again);
     }
 

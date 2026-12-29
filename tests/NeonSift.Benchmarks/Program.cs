@@ -9,6 +9,15 @@ if (args is ["make-library", .. var rest])
         : throw new PlatformNotSupportedException();
 }
 
+// Measure how well search finds photos (design 11.1) with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall <folder> [--labels labels.tsv] [--backend cpu|npu] [--limit photos] [--shared]
+if (args is ["measure-recall", .. var set])
+{
+    return OperatingSystem.IsWindowsVersionAtLeast(10)
+        ? await NeonSift.Benchmarks.SearchQuality.RunAsync(set)
+        : throw new PlatformNotSupportedException();
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);

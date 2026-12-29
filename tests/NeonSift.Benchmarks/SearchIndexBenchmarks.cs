@@ -29,7 +29,7 @@ public class SearchIndexBenchmarks
         var volume = Guid.NewGuid().ToString("D");
         var random = new Random(7);
 
-        var model = await _database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "bench", "1", Dimensions), default);
+        var model = await _database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("bench", "1", Dimensions, "files")), default);
         await _database.WriteAsync(
             (connection, transaction) =>
             {

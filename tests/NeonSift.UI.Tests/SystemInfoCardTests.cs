@@ -100,6 +100,19 @@ public sealed class SystemInfoCardTests : BunitContext
     }
 
     [Fact]
+    public void Says_why_photos_are_being_made_searchable_again()
+    {
+        var info = new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "cpu", ["jpeg"], DateTimeOffset.UtcNow,
+            ModelNote: "The search model has changed, so 12 photos are still to be made searchable again.");
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
+
+        var card = Render<SystemInfoCard>();
+
+        card.WaitForAssertion(() => Assert.Contains("The search model has changed", card.Find(".ns-model-note").TextContent, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_npu_in_use_needs_no_note()
     {
         var info = new SystemInfo("1.2.3", "Windows 11", "Arm64", ".NET 11", true, "qnn-htp", ["jpeg"], DateTimeOffset.UtcNow);

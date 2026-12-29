@@ -164,6 +164,40 @@ SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
   failures; reading the files over the link set the pace, embedding kept up.
 * A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993.
 
+**How well search finds photos**, measured 2026-12-29 on the X2 Elite with SigLIP2 base float
+(`measure-recall`). The set is 1,279 real photos from COCO 2017 validation, those whose own
+license allows any use, made by `scripts/fetch-recall-set.ps1`; it stays out of the repository.
+
+* **Sentences.** 6,398 descriptions, each written by a person for one photo. How often that
+  photo is among the first results:
+
+  | | first | first 10 | first 120 (all the screen shows) |
+  |---|---|---|---|
+  | NPU | 67.7% | **95.3%** | 99.8% |
+  | CPU | 67.8% | **95.3%** | 99.8% |
+
+  Another photo that fits as well counts as a miss. The lowest score kept (0.05) hides the
+  right photo in 0.2% of these searches.
+* **Single words.** The 80 kinds of object COCO marks ("dog", "traffic light"), on the NPU.
+  Of the photos that could be right among the first 10, 87.1% are. Averaged over the words:
+
+  | Lowest score kept | Right photos kept | Share of what is kept that is right |
+  |---|---|---|
+  | 0.03 | 95.0% | 10.0% |
+  | 0.04 | 89.4% | 16.6% |
+  | **0.05** | **83.3%** | **27.3%** |
+  | 0.06 | 75.1% | 41.0% |
+  | 0.07 | 68.2% | 56.7% |
+
+  **0.05 stays.** Lower brings back few right photos among many wrong ones; higher hides more
+  right ones, and a wrong photo at the end of a sorted list costs less than a right one that
+  cannot be found. COCO marks an object however small it is, so some of what is hidden is a
+  thing hardly to be seen.
+* **What this does not say.** The set is small: the more photos, the more of them compete for
+  the first places, so these figures are for comparing models and changes over this set and
+  not a promise for a library of 100,000. A common word there has far more right photos than
+  the 120 shown. The model may have learned from photos like these, which are public.
+
 #### 5.3 After v0.1
 
 Three releases, agreed with the owner on 2026-12-29, then a list with no release. Each
@@ -194,8 +228,9 @@ come first.
 
 Order of work:
 
-1. **Groundwork.** A labeled photo set and a recall figure (#26), so that F2.1 can be judged;
-   a model's identity covering its files (11.10); the schema for albums and tags (F2.14).
+1. **Groundwork.** A labeled photo set and a recall figure (#156; measured, 5.2), so
+   that F2.1 can be judged; a model's identity covering its files (built,
+   11.7); the schema for albums and tags (F2.14; built, 8.5).
 2. **Filters and the header** (F2.9, F2.10, F2.16).
 3. **Names and duplicates** (F2.1, F2.11).
 4. **Selecting, albums and tags** (F2.12, F2.13, F2.14).
@@ -206,8 +241,8 @@ Order of work:
 F2.14 comes early because it changes what the catalog is. Until now everything in it could
 be made again from the photos; an album cannot. Two things in v0.1 work against it: removing
 a folder deletes its rows from `Assets`, and a photo that is edited gets a new `ContentHash`.
-So an album can rest on neither `AssetId` nor the hash alone. The schema has to say how a
-photo is recognized again before the first album is stored.
+So an album can rest on neither `AssetId` nor the hash alone. How a photo is recognized
+again is settled in 8.5, before the first album is stored.
 
 ##### v0.3 Map
 
@@ -799,6 +834,8 @@ As built in sprint 8 (the NPU backend):
   under the backend's name. A backend asked for by name is the whole list. On the CPU
   the text encoder is still loaded at the first search; if it fails then, search says so
   (503) and embedding goes on, since by then photos have been embedded with that backend.
+  Since v0.2 `auto` falls back only to a backend with the same image encoder files: other
+  files are another model (11.7), and swapping would embed the whole library again.
   Falling back happens while loading and never after: a backend that loaded and later
   fails to run (a driver reset, say) is not swapped for another behind the user's back.
   Photos fail as they would for any inference error, and when nothing has yet worked
@@ -807,7 +844,8 @@ As built in sprint 8 (the NPU backend):
   vectors that are close but not equal. `CrossBackendRecallTests` holds them to it on the
   real hardware (figures below), and that is what lets a library be embedded partly on one
   and partly on the other, and queried from either, under one model version. A backend
-  that fails that test would need a model version of its own.
+  that fails that test would need a model version of its own. Different files for the two
+  backends are different models without anyone having to say so (11.7).
 * **`Engine:Npu:PerformanceMode`** sets the provider's `htp_performance_mode`
   (`burst` by default, the fastest of those measured below). A value the NPU does not know
   is refused by name; the provider on its own would only warn and carry on.
@@ -1273,7 +1311,8 @@ CREATE TABLE Models (
     Version    TEXT NOT NULL,
     Dimensions INTEGER NOT NULL,
     IsActive   INTEGER NOT NULL,
-    UNIQUE (Name, Version)
+    FilesKey   TEXT,                     -- hash over the files that make the vectors (11.7)
+    UNIQUE (Name, Version, FilesKey)
 );
 
 CREATE TABLE Embeddings (                -- keyed by content, shared across duplicates
@@ -1282,6 +1321,15 @@ CREATE TABLE Embeddings (                -- keyed by content, shared across dupl
     Vector      BLOB NOT NULL,           -- Dimensions x float16, L2-normalized
     PRIMARY KEY (ContentHash, ModelId)
 ) WITHOUT ROWID;
+
+CREATE TABLE MarkedPhotos (              -- a photo in an album or under a tag (v0.2)
+    PhotoId      INTEGER PRIMARY KEY,
+    AssetId      INTEGER UNIQUE REFERENCES Assets(AssetId) ON DELETE SET NULL,
+    VolumeId     TEXT NOT NULL REFERENCES Volumes(VolumeId),
+    RelativePath TEXT NOT NULL,          -- last known place
+    ContentHash  BLOB                    -- last known content
+);
+-- Albums, AlbumPhotos, Tags and PhotoTags refer to PhotoId, never to AssetId.
 ```
 
 Why embeddings moved out of `Assets`: wide BLOBs in the hot table slow every browse query;
@@ -1321,6 +1369,51 @@ Sprint 4 added `002_capture_time_offset.sql`: `CapturedAtUtc` became `CapturedAt
 `CapturedAtOffsetMinutes` (see 8.4). `Width` and `Height` are the size as displayed, after
 rotation. `Volumes.LastSeenUtc` is written when a volume's details change or every ten
 minutes while it stays mounted, not on every poll.
+
+**How an album or a tag recognizes a photo** (v0.2, `006_albums_and_tags.sql`,
+`MarkedPhotoStore`). An album holds a `MarkedPhoto`, which remembers where the photo was and
+what it held, and points at the row in `Assets` while there is one. A trigger keeps the place
+and content current when the scan moves or re-hashes the row, so no other code has to.
+
+| What happens | What the album does |
+|---|---|
+| Moved or renamed on the same drive | Keeps it: the scan gives the row its new path |
+| Edited in place | Keeps it, and remembers the new content |
+| Its drive is away | Nothing changes; the row is still there |
+| Its folder is removed and added again | Finds it again after the run, as below |
+| Moved to another drive that is watched | Finds it by its content |
+| Deleted, with an identical copy elsewhere | Shows the copy |
+| Two identical copies, one added | Only that one is in the album |
+| Deleted, or its folder not added again | Not shown, but remembered: it returns if the file does |
+
+Finding again (`Reattach`) runs after a scan when a marked photo has lost its row or its file.
+It looks in this order: the same place with the same content; the same content anywhere, the
+same drive first; the same place with other content (edited meanwhile). The last waits until
+nothing on that drive is still to be hashed, so a photo renamed while another took its old
+name is not mistaken for it. "Content" is `ContentHash`, an `XxHash128` over the whole file:
+not cryptographic, but two different photos sharing one by accident is not a practical risk. A row belongs to at most one marked photo. A marked photo in no
+album and under no tag is dropped. Known limits: a photo both moved *and* edited while its
+folder was not watched is not found, and another photo put at the same path, with the first
+nowhere to be found, is taken to be the first one edited.
+
+**What albums change about the catalog.** Until v0.2 all of it could be made again from the
+photos, and two choices rested on that:
+
+* `synchronous = NORMAL` can lose the last writes in a power cut. A scan repairs that for
+  photos and nothing would for an album, so what a person makes has to be written durably
+  (#170). No endpoint that stores an album or a tag ships before that is done.
+* Migrations take no copy of the catalog first. 006 and 007 do not need one: each is one
+  transaction, and a v0.1 catalog holds nothing that cannot be made again. A later migration
+  that touches albums or tags should make a copy.
+
+`007_model_files.sql` adds `Models.FilesKey` and `ModelFiles`, the hash of each model file with
+its size and time, so a file is read in full once and not at every start. It rebuilds `Models`,
+which `Embeddings` refers to; such a migration begins with `-- foreign-keys: off`, and
+`Migrator` then checks every reference before it commits and refuses if one is broken. It
+checks before the script as well: a catalog that was already damaged is left as it was, and the
+error names the rows and says how to start with a new one. On a
+made-up catalog of 100,000 photos with their embeddings, both migrations together took under
+0.1 s (Snapdragon X2 Elite).
 
 #### 8.6 Contracts
 
@@ -1605,8 +1698,10 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
    `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
    ids and works under Native AOT. Text-to-image search gave sensible results on a small test
-   set. Still to prove: a recall figure on a labeled set (#26). The model manifest keeps this swappable,
-   but changing models means re-embedding the library.
+   set. **Measured for v0.2 (#156):** on
+   1,279 labeled photos the right one is among the first 10 for 95.3% of descriptions, on
+   the NPU and on the CPU (5.2). The model
+   manifest keeps this swappable, but changing models means re-embedding the library.
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
    factored into a library that can run in-process on Android.
@@ -1632,7 +1727,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    for v0.1 by what was built (recorded in sprint 13):** x64 is built and tested in CI and
    gets an installer, with the CPU backend only. Every measurement in this document is
    from a Snapdragon X2 Elite; nothing has been measured on an x64 machine, and the
-   release notes say so. Whether x64 gets an accelerator of its own is the pluggable
+   release notes say so. The same holds for v0.2: the project has no Intel or AMD PC, so
+   the release notes go on saying it is untested there. Whether x64 gets an accelerator of its own is the pluggable
    backend question (8.2), not this one.
 7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
    made by the NPU and by the CPU from the same model files are stored under one model id
@@ -1640,12 +1736,20 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    that change need a new id or version", and it rests on a measurement, not on principle:
    `CrossBackendRecallTests` (8.2) fails if the two drift apart. That test needs an NPU and
    the model, so CI cannot run it; it is run on the reference machine before a change to a
-   backend, the runtime or the model is merged. **Still open:** nothing stops a manifest
-   from naming different files for two backends (a quantized export for the NPU, say) under
-   one id and version, which would mix vectors the test never compared. A model's identity
-   is its id and version only; making it cover the files is the same gap as "a manifest can
-   reuse an id and version with different files" from the sprint 6 review, and is to be
-   closed together with it, with the schema change that needs.
+   backend, the runtime or the model is merged. **Closed in v0.2:** a manifest could
+   name different files for two backends, or reuse an id and version with other files, and
+   mix vectors the test never compared. A model's identity is now its id, its version and a
+   SHA-256 over its image encoder files and input size (`ModelFingerprint`). Other files make
+   another model: the photos are embedded again, the Engine page says why until the last one
+   is done (also after a restart), and the old
+   vectors are kept in case the old files return. Only the image encoder counts, because
+   only it makes stored vectors; changing the text encoder alone embeds nothing again, and
+   whether the two halves belong together is the manifest's to get right. The files are
+   hashed at the first start with a model and again only when they change, before the engine
+   answers: 370 MB, about 1.2 s on the X2 Elite with the file in the OS cache.
+   A catalog from v0.1
+   takes the files found at its first start as the ones it was made with, so upgrading
+   embeds nothing again.
 8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9, changed in sprint 12:** an MSI per
    architecture (`NeonSift-<version>-arm64.msi`, `-x64.msi`), made by
    `scripts/build-installer.ps1` with the WiX Toolset from the folder that
@@ -1691,9 +1795,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    search model is obtained"; adding it by hand still works.
 10. **Carried past v0.1**, each known and none losing data, leaking beyond the machine or
    stopping a run:
-   * From the reviews of #68 and #74: a model's identity is its id and version, not its
-     files (and with it the per-backend files of decision 7, and model files checked by
-     size, not content): one schema change, with a re-embed rule. A search is not in the address bar and does not re-run as more photos become
+   * From the reviews of #68 and #74: ~~a model's identity is its id and version, not its
+     files~~ (closed in v0.2, decision 7). A search is not in the address bar and does not re-run as more photos become
      searchable. An idle encoder is never unloaded. The embed stage runs two photos at a time on the
      NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
      (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. A scan
@@ -1706,7 +1809,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * Formats never tried because the project has no sample of them: AVIF, HEIC from more
      than one camera, RAW other than Panasonic RW2 (#21). They go through the same Windows
      codecs as the ones tried; the user guide says a format may need a codec.
-   * Measurements: recall on a labeled set (#26); the Snapdragon X Elite; heat and battery
+   * Measurements: ~~recall on a labeled set~~ (done for v0.2, 5.2); the Snapdragon X Elite; heat and battery
      behavior seen live; and the list at the end of the sprint 12 measurements in 5.2.
    * Never tried: typing the address, port and code by hand on a real phone (component
      tests only); the drive notification with a real drive; the `app` resource started
@@ -1721,7 +1824,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * Duplicates are files with identical contents, nothing looser.
    * NeonSift does not delete or move duplicates; it offers **Show in Explorer**. Principle 2
      stands as written.
-   * A paired device can view albums and not change them. The endpoints that change them stay
+   * A paired device can view albums and tags and not change them. The endpoints that change them stay
      off the list in `TokenGate.DeviceMay` (6.3).
    * Folders, Devices, Engine and About move under Settings.
 12. **Where the map comes from. Open; to be settled by a spike before v0.3.** The owner wants

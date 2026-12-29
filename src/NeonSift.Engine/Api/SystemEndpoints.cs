@@ -5,6 +5,7 @@ using System.Runtime;
 using System.Runtime.InteropServices;
 using NeonSift.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
+using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Fetch;
 using NeonSift.Engine.Inference.Npu;
@@ -84,7 +85,7 @@ internal static class SystemEndpoints
         NeonSiftJsonContext.Default.ApiError,
         statusCode: StatusCodes.Status403Forbidden);
 
-    private static SystemInfo GetSystemInfo(IImageCodec codec, Embedder embedder) => new(
+    private static SystemInfo GetSystemInfo(IImageCodec codec, Embedder embedder, CatalogDatabase database) => new(
         Version: s_version,
         OperatingSystem: RuntimeInformation.OSDescription,
         Architecture: RuntimeInformation.ProcessArchitecture.ToString(),
@@ -96,5 +97,15 @@ internal static class SystemEndpoints
         Model: embedder.Model is { } model ? $"{model.Id} ({model.Version})" : null,
         ModelProblem: embedder.Problem,
         SearchProblem: embedder.Problem is null ? embedder.TextProblem : null,
-        BackendNote: embedder.BackendNote);
+        BackendNote: embedder.BackendNote,
+        ModelNote: ModelNote(embedder, database));
+
+    /// <summary>Why photos that were searchable are not for now, in words for a person; null when none are waiting for that reason.</summary>
+    internal static string? ModelNote(Embedder embedder, CatalogDatabase database) =>
+        (embedder.IsReady ? database.Read(EmbeddingStore.CountToEmbedAgain) : 0) switch
+        {
+            0 => null,
+            1 => "The search model has changed. 1 photo is still to be made searchable again.",
+            var count => $"The search model has changed. {count:N0} photos are still to be made searchable again.",
+        };
 }

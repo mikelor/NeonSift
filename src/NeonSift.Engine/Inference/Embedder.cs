@@ -303,6 +303,13 @@ internal sealed partial class Embedder : IAsyncDisposable
                 missing ??= problem;
                 reason = $"{backend.Id}: {problem}";
             }
+            else if (usable.Count > 0 && !SameImageFiles(store.Manifest!, usable[0].Id, backend.Id))
+            {
+                // Other files make other vectors. Falling back to them half way through a run
+                // would mix the two, so they are not a fallback. (Named in the settings, or
+                // first on its own, such a backend is used, and counts as another model.)
+                continue;
+            }
             else
             {
                 usable.Add(backend);
@@ -321,6 +328,9 @@ internal sealed partial class Embedder : IAsyncDisposable
                 ? $"No inference backend can run here ({string.Join("; ", reasons)})."
                 : "This build has no inference backend."), []);
     }
+
+    private static bool SameImageFiles(ModelManifest manifest, string one, string other) =>
+        manifest.FilesFor(one)!.ImageEncoder.SequenceEqual(manifest.FilesFor(other)!.ImageEncoder);
 
     public async ValueTask DisposeAsync()
     {
