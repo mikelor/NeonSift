@@ -70,6 +70,7 @@ public sealed class NpuSetupServiceTests : IDisposable
 
         Assert.Equal(new NpuSetup(NpuSetupState.Installing, Progress: 0.4, AcceptedAtUtc: s_now), during);
         Assert.Equal(s_now, Consent().AcceptedAt());
+        Assert.Equal(NpuConsent.TermsShown, File.ReadAllLines(Path.Combine(_data.Path, "npu-licence-accepted.txt"))[1]);
 
         release.SetResult(null);
         var after = await SettledAsync(service);
@@ -148,6 +149,58 @@ public sealed class NpuSetupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Taking_the_yes_back_while_windows_works_stops_the_wait_and_its_outcome_changes_nothing()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _provider.Install = (progress, cancel) =>
+        {
+            cancel.Register(() =>
+            {
+                progress.Report(0.9);               // a late report from the install that was called off
+                stopped.SetResult();
+            });
+            started.SetResult();
+            return release.Task;                    // Windows finishes anyway, as it may
+        };
+        var service = Service();
+        service.Accept();
+        await started.Task.WaitAsync(Token);
+
+        var withdrawn = service.Withdraw();
+        await stopped.Task.WaitAsync(Token);
+
+        Assert.Equal(new NpuSetup(NpuSetupState.Offered), withdrawn);
+
+        release.SetResult(null);
+        await Task.Delay(50, Token);
+
+        Assert.Equal(new NpuSetup(NpuSetupState.Offered), service.Status());
+        Assert.Null(Consent().AcceptedAt());
+    }
+
+    [Fact]
+    public void A_yes_that_cannot_be_written_down_is_a_failure_and_windows_is_asked_for_nothing()
+    {
+        // A folder where the note should be: it can be neither written nor read as a note.
+        Directory.CreateDirectory(Path.Combine(_data.Path, "npu-licence-accepted.txt"));
+        var service = Service();
+
+        var status = service.Accept();
+
+        Assert.Equal(NpuSetupState.Failed, status.State);
+        Assert.Contains("could not write down that you accepted", status.Detail, StringComparison.Ordinal);
+        Assert.Null(status.AcceptedAtUtc);
+        Assert.Equal(0, _provider.Installs);
+
+        var withdrawn = service.Withdraw();
+
+        Assert.Equal(NpuSetupState.Failed, withdrawn.State);
+        Assert.Contains("could not take your acceptance back", withdrawn.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_machine_that_cannot_have_the_npu_is_told_why_and_accepting_does_nothing()
     {
         _provider.WhyNotOffered = "the Hexagon NPU is only reachable from an ARM64 build.";
@@ -159,10 +212,13 @@ public sealed class NpuSetupServiceTests : IDisposable
         Assert.Equal(0, _provider.Installs);
     }
 
-    [Fact]
-    public void A_note_that_cannot_be_read_as_a_time_is_not_a_yes()
+    [Theory]
+    [InlineData("yes")]
+    [InlineData("2026-12-28T09:30:00.0000000+00:00")]                                    // a time, and nothing about what was shown
+    [InlineData("2026-12-28T09:30:00.0000000+00:00\nsome-earlier-wording")]              // agreed to something the screen no longer says
+    public void A_note_without_a_time_or_for_other_terms_than_the_ones_shown_now_is_not_a_yes(string note)
     {
-        File.WriteAllText(Path.Combine(_data.Path, "npu-licence-accepted.txt"), "yes");
+        File.WriteAllText(Path.Combine(_data.Path, "npu-licence-accepted.txt"), note);
 
         Assert.Null(Consent().AcceptedAt());
         Assert.Equal(NpuSetupState.Offered, Service().Status().State);
@@ -258,6 +314,31 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Forbidden, withdraw.StatusCode);
         Assert.Equal(0, _factory.Npu.Installs);
         Assert.False(File.Exists(Path.Combine(_factory.DataDirectory, "npu-licence-accepted.txt")));
+    }
+
+    [Theory]
+    [InlineData("Origin", "https://example.com")]
+    [InlineData("Origin", "null")]
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "same-site")]
+    public async Task A_web_page_in_the_owners_browser_cannot_accept_for_them_on_an_engine_with_no_token(string header, string value)
+    {
+        // An engine started by hand has no token, so anything on the machine is the owner;
+        // a browser posting from some page names where it comes from.
+        await using var open = new EngineFactory();
+        var page = open.CreateClient();
+        page.DefaultRequestHeaders.TryAddWithoutValidation(header, value);
+
+        using var accept = await page.PostAsync("/api/v1/system/npu", content: null, Token);
+        using var withdraw = await page.DeleteAsync("/api/v1/system/npu", Token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, accept.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, withdraw.StatusCode);
+        Assert.Equal(0, open.Npu.Installs);
+        Assert.False(File.Exists(Path.Combine(open.DataDirectory, "npu-licence-accepted.txt")));
+
+        // The same engine, asked by a program: the app, the web host, a script.
+        Assert.NotEqual(NpuSetupState.Offered, (await open.CreateNeonSiftClient().AcceptNpuLicenceAsync(Token)).State);
     }
 
     [Fact]

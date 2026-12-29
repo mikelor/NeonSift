@@ -16,6 +16,8 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
     // Windows 11 24H2. Windows ML installs hardware providers on nothing older.
     private const int FirstBuildWithProviders = 26100;
 
+    private static readonly TimeSpan PrepareWithin = TimeSpan.FromSeconds(30);
+
     // ONNX Runtime refuses a second registration under one name, and it is one runtime per process.
     private static readonly Lock s_registering = new();
     private static string? s_identity;
@@ -40,7 +42,8 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
         // Also what puts an installed provider where this process can load it, so it is
         // asked even when nothing has to be downloaded.
         var operation = provider.EnsureReadyAsync();
-        operation.Progress = (_, value) => progress.Report(value > 1 ? value / 100 : value);
+        // Windows ML reports progress out of 100 (its documentation's own sample divides by 100).
+        operation.Progress = (_, value) => progress.Report(value / 100);
         var result = await operation.AsTask(cancellationToken).ConfigureAwait(false);
         return result.Status == ExecutionProviderReadyResultState.Success ? null : Failure("install", result);
     }
@@ -65,14 +68,35 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
                     return "Windows does not have Qualcomm's NPU software on this machine any more. Set the NPU up again on the Engine screen.";
 
                 case ExecutionProviderReadyState.NotReady:
-                    // On the machine already; this makes it loadable here and fetches nothing.
-                    var result = provider.EnsureReadyAsync().AsTask().GetAwaiter().GetResult();
-                    if (result.Status != ExecutionProviderReadyResultState.Success)
+                    // Installed, and not yet loadable by this process: Windows ML's documentation
+                    // gives this call as the way to make it so. The same documentation says the
+                    // call downloads when the installed copy is older than the catalog's minimum,
+                    // so it is not promised to fetch nothing; it runs only after the person has
+                    // accepted. It is on the engine's way up, so it is not waited on for long.
+                    using (var patience = new CancellationTokenSource(PrepareWithin))
                     {
-                        return Failure("prepare", result);
+                        try
+                        {
+                            var result = provider.EnsureReadyAsync().AsTask(patience.Token).GetAwaiter().GetResult();
+                            if (result.Status != ExecutionProviderReadyResultState.Success)
+                            {
+                                return Failure("prepare", result);
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return $"Windows was still preparing Qualcomm's NPU software after {PrepareWithin.TotalSeconds:F0} seconds. Close NeonSift and open it again, or set the NPU up again on the Engine screen.";
+                        }
                     }
 
                     break;
+            }
+
+            // The compiled models are kept under what this file is; without it an update from
+            // Windows would go unnoticed, so a provider that cannot be identified is not used.
+            if (Stamp(provider.LibraryPath) is not { } identity)
+            {
+                return "Windows did not say where Qualcomm's NPU software is, so NeonSift cannot tell which version it would be using.";
             }
 
             if (!provider.TryRegister())
@@ -80,7 +104,7 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
                 return "ONNX Runtime would not register Qualcomm's NPU software.";
             }
 
-            Volatile.Write(ref s_identity, Stamp(provider.LibraryPath));
+            Volatile.Write(ref s_identity, identity);
             return null;
         }
     }
@@ -98,11 +122,11 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
         return $"Windows could not {step} Qualcomm's NPU software: {said ?? "it gave no reason"}{(code is null ? "" : $" ({code})")}";
     }
 
-    private static string Stamp(string? library)
+    private static string? Stamp(string? library)
     {
         if (string.IsNullOrEmpty(library) || !File.Exists(library))
         {
-            return "qnn:unknown";
+            return null;
         }
 
         var file = new FileInfo(library);

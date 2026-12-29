@@ -45,8 +45,21 @@ internal static class SystemEndpoints
 
     // A licence is accepted by the person whose computer it is, not by a paired phone or
     // browser. Null is the in-memory test server; a real connection always has an address.
-    private static bool AtTheComputer(HttpContext http) =>
-        http.Caller() == Caller.Owner && (http.Connection.RemoteIpAddress is not { } remote || IPAddress.IsLoopback(remote));
+    //
+    // And not by a web page open in that person's browser: an engine started by hand has no
+    // token, and a page anywhere could post here with no body (a "simple" request, which a
+    // browser sends without asking first). A browser always names the page such a request
+    // comes from; NeonSift's own callers are programs and name none.
+    private static bool AtTheComputer(HttpContext http)
+    {
+        if (http.Caller() != Caller.Owner || http.Connection.RemoteIpAddress is { } remote && !IPAddress.IsLoopback(remote))
+        {
+            return false;
+        }
+
+        var site = http.Request.Headers["Sec-Fetch-Site"];
+        return !http.Request.Headers.ContainsKey("Origin") && (site.Count == 0 || site == "none");
+    }
 
     private static JsonHttpResult<ApiError> NotHere() => TypedResults.Json(
         new ApiError("local_only", "The NPU can only be set up from the machine the engine runs on."),

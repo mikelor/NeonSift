@@ -20,7 +20,7 @@ Three things can cross a network, each only when you turn it on:
 * **The search model** is a file you fetch once yourself (see [Search](#search-and-the-search-model)).
   NeonSift does not download it for you.
 * **Setting up the Snapdragon NPU** has Windows download Qualcomm's software for it from
-  Microsoft, once, and keep it up to date afterwards (see [The Snapdragon NPU](#the-snapdragon-npu)).
+  Microsoft, and then keep it up to date as it does its own parts (see [The Snapdragon NPU](#the-snapdragon-npu)).
   No photo, search or catalog data is part of that.
 
 NeonSift is built on two pieces of Microsoft's software that it carries with it, the
@@ -119,13 +119,15 @@ installed" and which file is missing. To add it:
 
 On a Snapdragon computer, photos can be made searchable on the NPU, which is quicker than
 the processor. The software that drives the NPU belongs to Qualcomm. It is not open
-source, it is not part of NeonSift, and using it means accepting Qualcomm's licence.
+source, it is not part of NeonSift, and it comes under Qualcomm's licence.
 
 Open **Engine** on the computer NeonSift runs on. Under **Snapdragon NPU** it says what
-will happen and where to read the licence. If you choose **Accept the licence and set up
-the NPU**:
+will happen. Qualcomm does not publish its licence on a page of its own: the text is the
+LICENSE.pdf inside the download of Qualcomm's Neural Processing SDK, and the screen links
+to that and to Microsoft's notice that says so. Setting the NPU up means you agree to use
+Qualcomm's software under that licence. If you choose **Set up the NPU**:
 
-1. NeonSift notes that you accepted, and when, in its own folder.
+1. NeonSift notes that you agreed, when, and what the screen told you, in its own folder.
 2. It asks Windows to install Qualcomm's software. Windows downloads it from Microsoft,
    keeps one copy for every app on the computer, and updates it. If it is already there,
    nothing is downloaded.
@@ -133,8 +135,8 @@ the NPU**:
    inference backend.
 
 If you leave it alone, NeonSift uses the processor and asks Windows for nothing. You can
-take your acceptance back on the same screen: NeonSift stops using the NPU from its next
-start. Windows keeps Qualcomm's software, because other apps may be using it.
+change your mind on the same screen with **Stop using the NPU**: NeonSift stops using it
+from its next start. Windows keeps Qualcomm's software, because other apps may be using it.
 
 This can only be done at the computer itself, not from a paired phone or browser.
 
@@ -194,7 +196,7 @@ Explorer's address bar):
 | `thumbs` | The small copies used for browsing |
 | `models` | The search model, once you have put it there |
 | `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
-| `npu-licence-accepted.txt` | When you accepted Qualcomm's licence for the NPU; deleting it is the same as withdrawing |
+| `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's licence for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
 | `lan-certificate.pfx` | The certificate other devices recognise your computer by |

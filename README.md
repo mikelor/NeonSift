@@ -95,10 +95,10 @@ repository's `models` folder when neither of those is there.
 
 On a Snapdragon PC the ARM64 engine can run the model on the Hexagon NPU. The software that
 drives the NPU is Qualcomm's, under Qualcomm's licence, and NeonSift does not contain it.
-**Engine** offers to set it up: if you accept the licence there, NeonSift asks Windows to
-install it (Windows ML's provider catalog; Windows 11 version 24H2 or later), and the NPU is
-used from the next start. Until then, and if you never accept, the CPU does the work and
-nothing is asked of Windows. Acceptance can be withdrawn on the same screen.
+**Engine** offers to set it up, and says where Qualcomm's licence is: if you choose to,
+NeonSift asks Windows to install it (Windows ML's provider catalog; Windows 11 version 24H2
+or later), and the NPU is used from the next start. Until then, and if you never do, the CPU
+does the work and nothing is asked of Windows. The same screen stops using it again.
 
 The first time the NPU is used, the engine compiles each half of the model for the machine
 (about four seconds each) and keeps the result in `npu-cache` inside its data folder (about

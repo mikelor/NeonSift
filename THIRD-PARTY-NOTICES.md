@@ -23,13 +23,14 @@ each package. If you find something missing or wrong here, please open an issue.
 ## Not shipped: the Snapdragon NPU's software
 
 NeonSift does not contain Qualcomm's software for the NPU. On a Snapdragon PC the
-**Engine** screen offers to set the NPU up; only if the person at the computer accepts
-Qualcomm's licence there does NeonSift ask Windows to install it. Windows downloads it
+**Engine** screen offers to set the NPU up and says where Qualcomm's licence is; only
+when the person at the computer chooses to does NeonSift ask Windows to install it, and
+that choice is their agreement to use it under Qualcomm's licence. Windows downloads it
 from Microsoft, keeps one copy for every app on the machine and updates it.
 
 | Software | From | Licence |
 |---|---|---|
-| QNN execution provider (`QNNExecutionProvider`) and the Qualcomm AI Runtime libraries with it | Qualcomm Technologies, Inc., delivered by Windows ML's provider catalog | Qualcomm's own licence. Proprietary. Microsoft's [Windows ML third-party notices](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices) say where to read it |
+| QNN execution provider (`QNNExecutionProvider`) and the Qualcomm AI Runtime libraries with it | Qualcomm Technologies, Inc., delivered by Windows ML's provider catalog | Qualcomm's own licence. Proprietary. Microsoft's [Windows ML third-party notices](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices) say where its text is: the LICENSE.pdf inside Qualcomm's Neural Processing SDK download |
 
 ## Not shipped: the search model
 

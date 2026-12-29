@@ -870,9 +870,18 @@ Qualcomm's libraries. As built:
   `ExecutionProviderCatalog`; `WindowsMlNpuProvider` is the real one. `InstallAsync` is
   `EnsureReadyAsync()` on the `QNNExecutionProvider` entry: Windows downloads it if the
   machine does not have it, keeps one copy for all apps and updates it. `Register` is
-  `TryRegister()` and never downloads: a provider that is missing is a reason in words.
+  `TryRegister()`: a provider that is missing is a reason in words, never fetched. One that
+  is installed but not yet loadable by the process (`NotReady`) is prepared first with the
+  same `EnsureReadyAsync()`, waited on for 30 seconds at most because it is on the engine's
+  way up. Microsoft's documentation says that call downloads when the installed copy is
+  older than the catalog's minimum, so "nothing is fetched at start" holds before
+  acceptance and is not promised after it. A provider whose library Windows does not name
+  is not registered, since the compiled models are keyed by that file.
 * **`NpuConsent`** is one file in the data directory, `npu-licence-accepted.txt`, holding
-  when the person accepted. Without it the backend's probe returns "not set up" before any
+  when the person agreed and an identifier of what the screen showed them (`TermsShown`).
+  A note for other terms than the ones shown now does not count, so changing what the
+  screen says or points to asks everyone again. NeonSift cannot see Qualcomm change its
+  licence. Without it the backend's probe returns "not set up" before any
   call into Windows ML, even on a machine where another program has already had the
   provider installed.
 * **`NpuSetupService`** and `GET`, `POST`, `DELETE /api/v1/system/npu`: the state
@@ -880,25 +889,40 @@ Qualcomm's libraries. As built:
   and withdraw. Accepting writes the consent and starts the install in the background;
   the state is polled. Accept and withdraw are answered only for the owner on loopback
   (`local_only` otherwise), and paired devices are refused all three by the token gate.
-  Withdrawing deletes the consent; Windows keeps the provider.
+  A request that carries `Origin`, or a `Sec-Fetch-Site` other than `none`, is refused as
+  well: an engine started by hand has no token, and without this a web page open in the
+  owner's browser could post the acceptance for them. Withdrawing deletes the consent and
+  stops waiting on an install still running; Windows keeps whatever it has installed. A
+  consent note that cannot be written or removed is the `failed` state, and in the first
+  case Windows is asked for nothing.
 * The embedder chooses its backend when the engine starts, so a provider installed during
   a run is used from the next start (`restart-needed`). Starting the engine never installs.
 * **Engine screen.** `NpuSetupCard` is the accept screen, shown only at the engine's own
-  machine: whose software it is, that Windows downloads it from Microsoft, where the
-  licence is, and one button that says what pressing it accepts.
+  machine: whose software it is, that Windows downloads it from Microsoft, and that
+  setting it up means agreeing to use it under Qualcomm's licence. The licence text cannot
+  be shown or linked: Qualcomm publishes it only as the LICENSE.pdf inside its Neural
+  Processing SDK download, which is what Microsoft's notice says, so the screen says that
+  and links both. The button is "Set up the NPU" (owner's decision on the review of #135).
 
 Measured 2026-12-28 on the Snapdragon X2 Elite (issue 129): the real float encoders through
 Windows ML's QNN provider, CPU fallback disabled, burst mode: image 3.85 ms median, text
 1.95 ms; cosine to the CPU's vectors 0.99982 and 0.99978. The Native AOT engine, published
 and started on a scratch catalog: accept, restart, `qnn-htp` in use, 60 synthetic photos
 embedded and a text search answered; the engine's own NPU tests (recall against the CPU
-included) pass. Not measured: a first install where Windows has to download the provider
+included) pass. The CPU backend's move from ONNX Runtime 1.32.0 to 1.30.1 changes no
+stored vector: the same 60 photos embedded by the engine from `main` and by this one, on
+the CPU of this machine, gave byte-identical vectors for all 60, and the x64 engine (run
+under emulation here) gave vectors with cosine 1.000000 to them and the same search
+order. So the model id and version stay. A provider update from Windows changes the NPU's
+vectors no more than the NPU differs from the CPU, which decision 7 in section 11 already
+allows under one model id; the compiled models are made again when it happens. Not
+measured: a first install where Windows has to download the provider
 (this machine already had it), so its size, time and failure modes are known only from
 Microsoft's documentation; and Windows 11 before 24H2.
 
 What Qualcomm's licence is for an end user is not as clear as one would like: Microsoft's
-Windows ML notices say only to read the licence in Qualcomm's SDK download. The accept
-screen links to that notice. Windows ML itself, like the Windows App SDK the app already
+Windows ML notices say only to read the licence in Qualcomm's SDK download. The screen
+says so in those words and links the notice and the SDK's page. Windows ML itself, like the Windows App SDK the app already
 carries, is under Microsoft's licence terms (an indemnity to Microsoft from whoever
 distributes it, and a clause allowing it to send Microsoft diagnostic information); the
 owner accepted those on 2026-12-28. Watching the engine's connections five times a second

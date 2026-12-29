@@ -3,7 +3,7 @@
 @inject INeonSiftClient Client
 
 @* The NPU's software is Qualcomm's and not part of NeonSift. Nothing is asked of Windows
-   until the person at the computer says yes here (design 8.2, decision 11.3). A machine
+   until the person at the computer sets it up here (design 8.2, decision 11.3). A machine
    that cannot have the NPU sees nothing: the details above already say why. *@
 @if (_setup is { State: not NpuSetupState.Unavailable } setup)
 {
@@ -21,14 +21,16 @@
                     and updates it. Your photos and your searches stay here either way.
                 </p>
                 <p>
-                    Using it means accepting Qualcomm's licence.
-                    <a href="@LicenceNotices" target="_blank" rel="noopener">Microsoft's notices say where to read it</a>.
+                    Qualcomm's software comes under Qualcomm's licence, and setting the NPU up means you agree to use it under that licence.
+                    Qualcomm does not publish the text on a page of its own: it is the LICENSE.pdf inside the download of
+                    <a href="@QualcommSdk" target="_blank" rel="noopener">Qualcomm's Neural Processing SDK</a>, as
+                    <a href="@LicenceNotices" target="_blank" rel="noopener">Microsoft's notice for Windows</a> says.
                 </p>
                 @if (setup.Detail is { } note)
                 {
                     <p class="ns-muted">@note</p>
                 }
-                <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="AcceptAsync">Accept the licence and set up the NPU</button></p>
+                <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="AcceptAsync">Set up the NPU</button></p>
                 <p class="ns-muted">Leave this alone and NeonSift carries on with the processor.</p>
                 break;
 
@@ -47,21 +49,21 @@
                 <p class="ns-error" role="alert">The NPU was not set up. @setup.Detail</p>
                 <p>
                     <button type="button" class="ns-button" disabled="@_busy" @onclick="AcceptAsync">Try again</button>
-                    <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Withdraw my acceptance</button>
+                    <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Stop using the NPU</button>
                 </p>
                 <p class="ns-muted">NeonSift is using the processor meanwhile.</p>
                 break;
 
             case NpuSetupState.RestartNeeded:
                 <p role="status">Windows has Qualcomm's NPU software ready. Close NeonSift and open it again to start using the NPU.</p>
-                <p><button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Withdraw my acceptance</button></p>
+                <p><button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Stop using the NPU</button></p>
                 break;
 
             default:
                 <p>
                     @(_inUse == false ? "The NPU is set up but not in use; the details above say why." : "The NPU is set up.")
-                    You accepted Qualcomm's licence@(setup.AcceptedAtUtc is { } when ? $" on {when.ToLocalTime():d}" : "").
-                    <a href="@LicenceNotices" target="_blank" rel="noopener">Where to read the licence</a>.
+                    You agreed to use Qualcomm's software under its licence@(setup.AcceptedAtUtc is { } when ? $" on {when.ToLocalTime():d}" : "").
+                    <a href="@LicenceNotices" target="_blank" rel="noopener">Where the licence is</a>.
                 </p>
                 <p>
                     @if (_inUse == false)
@@ -69,18 +71,31 @@
                         @* Accepted, and yet the engine is on the processor: Windows may have lost the software. *@
                         <button type="button" class="ns-button" disabled="@_busy" @onclick="AcceptAsync">Set up again</button>
                     }
-                    <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Withdraw my acceptance</button>
+                    <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Stop using the NPU</button>
                 </p>
-                <p class="ns-muted">Withdrawing stops NeonSift using the NPU from its next start. Windows keeps the software, which other apps may use.</p>
+                <p class="ns-muted">NeonSift stops using the NPU from its next start. Windows keeps the software, which other apps may use.</p>
                 break;
         }
         <p class="ns-error" role="alert">@_error</p>
+    </section>
+}
+else if (_error is not null)
+{
+    @* The engine did not say where the setup stands. Said here, with a way to ask again,
+       and not hidden with the rest of the card. *@
+    <section class="ns-section ns-npu" aria-labelledby="ns-npu-heading">
+        <h2 id="ns-npu-heading">Snapdragon NPU</h2>
+        <p class="ns-error" role="alert">The engine did not say whether the NPU is set up: @_error</p>
+        <p><button type="button" class="ns-button" disabled="@_busy" @onclick="LookAgainAsync">Ask again</button></p>
     </section>
 }
 
 @code {
     /// <summary>Microsoft's list of the licences of what Windows ML downloads. Opens in the person's browser, and only when they choose it.</summary>
     internal const string LicenceNotices = "https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices";
+
+    /// <summary>Where Microsoft's notice says the licence text is. Opens in the person's browser, and only when they choose it.</summary>
+    internal const string QualcommSdk = "https://www.qualcomm.com/developer/software/neural-processing-sdk-for-ai";
 
     private readonly CancellationTokenSource _gone = new();
     private NpuSetup? _setup;
@@ -94,14 +109,29 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await DoAsync(async () =>
+        await LookAsync();
+        _ = FollowAsync();
+    }
+
+    private Task LookAsync() => DoAsync(async () =>
+    {
+        _setup = await Client.GetNpuSetupAsync(_gone.Token);
+        if (_setup.State == NpuSetupState.Accepted)
         {
-            _setup = await Client.GetNpuSetupAsync(_gone.Token);
-            if (_setup.State == NpuSetupState.Accepted)
-            {
-                _inUse = (await Client.GetSystemInfoAsync(_gone.Token)).Backend == "qnn-htp";
-            }
-        });
+            _inUse = (await Client.GetSystemInfoAsync(_gone.Token)).Backend == "qnn-htp";
+        }
+    });
+
+    private async Task LookAgainAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        await LookAsync();
+        _busy = false;
         _ = FollowAsync();
     }
 
@@ -152,7 +182,7 @@
         {
             // The page was left.
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
         {
             _error = ex.Message;
             if (_setup is { State: NpuSetupState.Installing })

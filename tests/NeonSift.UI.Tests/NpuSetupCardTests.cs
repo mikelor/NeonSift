@@ -33,7 +33,7 @@ public sealed class NpuSetupCardTests : BunitContext
     }
 
     [Fact]
-    public void The_offer_says_whose_software_it_is_where_the_licence_is_and_asks_nothing_until_pressed()
+    public void The_offer_says_whose_software_it_is_what_pressing_agrees_to_and_where_the_licence_is()
     {
         var client = Use(new NpuSetup(NpuSetupState.Offered));
 
@@ -42,8 +42,10 @@ public sealed class NpuSetupCardTests : BunitContext
         Assert.Contains("Qualcomm's", card.Markup, StringComparison.Ordinal);
         Assert.Contains("not open source", card.Markup, StringComparison.Ordinal);
         Assert.Contains("Windows downloads it from Microsoft", card.Markup, StringComparison.Ordinal);
-        Assert.Equal(NpuSetupCard.LicenceNotices, card.Find("a").GetAttribute("href"));
-        Assert.Equal("Accept the licence and set up the NPU", card.Find("button").TextContent);
+        Assert.Contains("you agree to use it under that licence", card.Markup, StringComparison.Ordinal);
+        Assert.Contains("LICENSE.pdf", card.Markup, StringComparison.Ordinal);       // where the text is, since it cannot be shown
+        Assert.Equal([NpuSetupCard.QualcommSdk, NpuSetupCard.LicenceNotices], card.FindAll("a").Select(link => link.GetAttribute("href")));
+        Assert.Equal("Set up the NPU", card.Find("button").TextContent);
         Assert.Equal(0, client.Accepts);
     }
 
@@ -91,7 +93,7 @@ public sealed class NpuSetupCardTests : BunitContext
 
         card.WaitForAssertion(() => Assert.Contains("The NPU is set up.", card.Markup, StringComparison.Ordinal));
         Assert.Contains($"on {s_when.ToLocalTime():d}", card.Markup, StringComparison.Ordinal);
-        Assert.Equal("Withdraw my acceptance", Assert.Single(card.FindAll("button")).TextContent);
+        Assert.Equal("Stop using the NPU", Assert.Single(card.FindAll("button")).TextContent);
 
         card.Find("button").Click();
 
@@ -124,6 +126,44 @@ public sealed class NpuSetupCardTests : BunitContext
         Assert.False(card.Find("button").HasAttribute("disabled"));
     }
 
+    [Fact]
+    public void An_engine_that_does_not_answer_at_first_is_said_and_can_be_asked_again()
+    {
+        var client = Use(new NpuSetup(NpuSetupState.Offered));
+        client.OnRead = () => throw new HttpRequestException("No connection could be made.");
+
+        var card = Card();
+
+        Assert.Contains("did not say whether the NPU is set up: No connection could be made.", card.Find(".ns-error").TextContent, StringComparison.Ordinal);
+
+        client.OnRead = null;
+        card.Find("button").Click();
+
+        card.WaitForAssertion(() => Assert.Equal("Set up the NPU", card.Find("button").TextContent));
+        Assert.Empty(card.Find(".ns-error").TextContent);
+    }
+
+    [Theory]
+    [InlineData(typeof(HttpRequestException))]
+    [InlineData(typeof(TaskCanceledException))]
+    [InlineData(typeof(System.Text.Json.JsonException))]
+    public void Losing_the_engine_while_windows_installs_leaves_the_reason_on_the_screen(Type failure)
+    {
+        var client = Use(new NpuSetup(NpuSetupState.Offered));
+        client.OnAccept = () => new NpuSetup(NpuSetupState.Installing, Progress: 0.4, AcceptedAtUtc: s_when);
+        var card = Card();
+        card.Find("button").Click();
+        card.WaitForAssertion(() => Assert.Contains("Windows is installing", card.Markup, StringComparison.Ordinal));
+
+        client.OnRead = () => throw (Exception)Activator.CreateInstance(failure, "The engine went away.")!;
+
+        card.WaitForAssertion(() => Assert.Contains("did not say whether the NPU is set up: The engine went away.", card.Markup, StringComparison.Ordinal));
+        Assert.Equal("Ask again", card.Find("button").TextContent);
+        var asked = client.Reads;
+        Thread.Sleep(50);
+        Assert.Equal(asked, client.Reads);          // it does not go on asking an engine that is not answering
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -143,10 +183,16 @@ public sealed class NpuSetupCardTests : BunitContext
     {
         private int _accepts;
         private int _withdrawals;
+        private int _reads;
 
         public NpuSetup State { get; set; } = state;
 
         public Func<NpuSetup>? OnAccept { get; set; }
+
+        /// <summary>Set to make reading the state fail.</summary>
+        public Func<NpuSetup>? OnRead { get; set; }
+
+        public int Reads => Volatile.Read(ref _reads);
 
         public Func<NpuSetup>? OnWithdraw { get; set; }
 
@@ -157,7 +203,11 @@ public sealed class NpuSetupCardTests : BunitContext
         public override Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new SystemInfo("1.2.3", "Windows 11", "Arm64", ".NET 11", true, backend, ["jpeg"], DateTimeOffset.UtcNow));
 
-        public override Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default) => Task.FromResult(State);
+        public override Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _reads);
+            return Task.FromResult(OnRead?.Invoke() ?? State);
+        }
 
         public override Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default)
         {
