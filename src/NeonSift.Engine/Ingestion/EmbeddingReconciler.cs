@@ -20,19 +20,11 @@ internal sealed partial class EmbeddingReconciler(CatalogDatabase database, Mode
         var model = embedder.Model!;
         try
         {
-            var before = database.Read(connection => EmbeddingStore.ActiveModel(connection));
             var filesKey = await ModelFingerprint.ComputeAsync(store, embedder.BackendId, database, cancellationToken).ConfigureAwait(false);
             var result = await database.WriteAsync(
                 (connection, transaction) => EmbeddingStore.Reconcile(
                     connection, transaction, new ModelIdentity(model.Id, model.Version, model.Dimensions, filesKey)),
                 cancellationToken).ConfigureAwait(false);
-            if (before is not null && before.ModelId != result.ModelId && result.SentBack > 0)
-            {
-                embedder.Explain(result.SentBack == 1
-                    ? "The search model has changed, so 1 photo is being made searchable again."
-                    : $"The search model has changed, so {result.SentBack:N0} photos are being made searchable again.");
-            }
-
             if (result is not { SentBack: 0, Recognized: 0, FailuresCleared: 0, Pruned: 0 })
             {
                 LogReconciled(model.Id, result.SentBack, result.Recognized, result.FailuresCleared, result.Pruned);

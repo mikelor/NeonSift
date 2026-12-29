@@ -120,82 +120,67 @@ internal static class SearchQuality
             return;
         }
 
-        var ranks = new List<int>();
-        var scores = new List<float>();
-        var kept = new List<int>();
+        var searches = new List<RecallFigures.Search>();
         foreach (var (file, text) in labels)
         {
-            if (!rowOf.TryGetValue(file, out var wanted))
+            if (rowOf.TryGetValue(file, out var wanted))        // not when left out by --limit
             {
-                continue;       // left out by --limit
+                searches.Add(RecallFigures.ForOne(await SearchAsync(embedder, index, text), wanted, model.DefaultSimilarityThreshold));
             }
-
-            var results = index.Scan(await embedder.EmbedTextAsync(text, CancellationToken.None), rows.Count, ScanFilter.None);
-            var rank = Array.FindIndex(results, result => result.AssetId == wanted);
-            ranks.Add(rank + 1);
-            scores.Add(results[rank].Score);
-            kept.Add(results.Count(result => result.Score >= model.DefaultSimilarityThreshold));
         }
 
-        Report(ranks, scores, kept, rows.Count, model.DefaultSimilarityThreshold);
+        Report(searches, rows.Count, model.DefaultSimilarityThreshold);
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Took {clock.Elapsed.TotalSeconds:F0} s."));
     }
 
-    private static void Report(List<int> ranks, List<float> scores, List<int> kept, int photos, float threshold)
+    /// <summary>Every photo, best first.</summary>
+    private static async Task<List<(long Photo, float Score)>> SearchAsync(Embedder embedder, IndexSnapshot index, string text)
     {
-        Console.WriteLine($"{ranks.Count} descriptions, each written for one photo:");
+        var results = index.Scan(await embedder.EmbedTextAsync(text, CancellationToken.None), index.Rows.Count, ScanFilter.None);
+        return [.. results.Select(result => (result.AssetId, result.Score))];
+    }
+
+    private static void Report(List<RecallFigures.Search> searches, int photos, float threshold)
+    {
+        Console.WriteLine($"{searches.Count} descriptions, each written for one photo:");
         foreach (var depth in s_depths)
         {
-            var found = ranks.Count(rank => rank <= depth);
-            var shown = ranks.Where((rank, i) => rank <= depth && scores[i] >= threshold).Count();
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"  recall@{depth,-4} {(double)found / ranks.Count,7:P1}   with the lowest score kept: {(double)shown / ranks.Count,7:P1}{(depth >= photos ? "   (the whole set)" : "")}"));
+                $"  recall@{depth,-4} {RecallFigures.Recall(searches, depth),7:P1}   with the lowest score kept: {RecallFigures.Recall(searches, depth, threshold),7:P1}{(depth >= photos ? "   (the whole set)" : "")}"));
         }
 
-        scores.Sort();
-        kept.Sort();
+        var scores = searches.Select(search => search.Score).ToList();
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"Score of the right photo: 1st percentile {At(scores, 0.01):F3}, 5th {At(scores, 0.05):F3}, median {At(scores, 0.5):F3}."));
+            $"Score of the right photo: 1st percentile {RecallFigures.Percentile(scores, 0.01):F3}, 5th {RecallFigures.Percentile(scores, 0.05):F3}, median {RecallFigures.Percentile(scores, 0.5):F3}."));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"Lowest score kept, {threshold:F3}: hides the right photo in {(double)scores.Count(score => score < threshold) / scores.Count:P1} of searches, and keeps {At(kept, 0.5)} of {photos} photos in the median one."));
+            $"Lowest score kept, {threshold:F3}: hides the right photo in {1 - RecallFigures.Recall(searches, int.MaxValue, threshold):P1} of searches, and keeps {RecallFigures.Percentile(searches.Select(search => search.Kept), 0.5)} of {photos} photos in the median one."));
     }
 
     private static async Task ReportSharedAsync(Embedder embedder, IndexSnapshot index, ILookup<string, long> photosOf)
     {
         float[] lowest = [0.02f, 0.03f, 0.04f, 0.05f, 0.06f, 0.07f, 0.08f];
-        var kept = new double[lowest.Length];
-        var precise = new double[lowest.Length];
-        var shown = lowest.Select(_ => new List<int>()).ToArray();
-
-        var firstTen = 0.0;
+        var cuts = lowest.Select(_ => new List<RecallFigures.Cut>()).ToArray();
+        var firstTen = new List<double>();
         foreach (var description in photosOf)
         {
             var right = description.ToHashSet();
-            var results = index.Scan(await embedder.EmbedTextAsync(description.Key, CancellationToken.None), index.Rows.Count, ScanFilter.None);
-            firstTen += (double)results.Take(10).Count(result => right.Contains(result.AssetId)) / Math.Min(10, right.Count);
+            var results = await SearchAsync(embedder, index, description.Key);
+            firstTen.Add(RecallFigures.FirstOnes(results, right, 10));
             for (var i = 0; i < lowest.Length; i++)
             {
-                var above = results.Where(result => result.Score >= lowest[i]).ToList();
-                var found = above.Count(result => right.Contains(result.AssetId));
-                kept[i] += (double)found / right.Count;
-                precise[i] += above.Count == 0 ? 0 : (double)found / above.Count;
-                shown[i].Add(above.Count);
+                cuts[i].Add(RecallFigures.At(results, right, lowest[i]));
             }
         }
 
-        var count = photosOf.Count;
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{count} descriptions that fit several photos, averaged. Right photos among the first 10: {firstTen / count:P1} of those there could be."));
+            $"{photosOf.Count} descriptions that fit several photos, averaged. Right photos among the first 10: {firstTen.Average():P1} of those there could be."));
         Console.WriteLine("  lowest score   right photos kept   share of kept that is right   photos kept (median)   searches with none");
-        for (var i = 0; i < lowest.Length; i++)
+        foreach (var (score, at) in lowest.Zip(cuts))
         {
-            shown[i].Sort();
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"  {lowest[i],12:F2}   {kept[i] / count,17:P1}   {precise[i] / count,27:P1}   {At(shown[i], 0.5),20}   {shown[i].Count(n => n == 0),18}"));
+                $"  {score,12:F2}   {at.Average(cut => cut.RightKept),17:P1}   {at.Average(cut => cut.KeptRight),27:P1}   {RecallFigures.Percentile(at.Select(cut => cut.Kept), 0.5),20}   {at.Count(cut => cut.Kept == 0),18}"));
         }
     }
-
-    private static T At<T>(List<T> sorted, double share) => sorted[(int)(share * (sorted.Count - 1))];
 
     private static List<(string File, string Text)> ReadLabels(string path)
     {

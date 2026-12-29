@@ -104,7 +104,7 @@ public sealed class SystemInfoCardTests : BunitContext
     {
         var info = new SystemInfo(
             "1.2.3", "Windows 11", "Arm64", ".NET 11", true, "cpu", ["jpeg"], DateTimeOffset.UtcNow,
-            ModelNote: "The search model has changed, so 12 photos are being made searchable again.");
+            ModelNote: "The search model has changed, so 12 photos are still to be made searchable again.");
         Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(info)));
 
         var card = Render<SystemInfoCard>();

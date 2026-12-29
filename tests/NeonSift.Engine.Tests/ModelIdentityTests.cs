@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using NeonSift.Engine.Api;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Tests.Support;
@@ -17,17 +18,39 @@ public sealed class ModelIdentityTests
     {
         await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true, model: true);
         await AddPhotoAsync(harness);
-        Assert.Equal((1, 1L, null), (harness.Backend.Images, harness.EmbeddingRows(), harness.Embedder.ModelNote));
+        Assert.Equal((1, 1L, null), (harness.Backend.Images, harness.EmbeddingRows(), Note(harness)));
 
         // The same size, so only the content tells them apart.
         await File.WriteAllBytesAsync(Path.Combine(harness.ModelsDirectory, "image.bin"), [9, 9, 9], Token);
         await harness.RestartAsync(Token);
 
         Assert.Equal(0, harness.Counts().Searchable);
-        Assert.Contains("1 photo is being made searchable again", harness.Embedder.ModelNote, StringComparison.Ordinal);
+        Assert.Contains("1 photo is still to be made searchable again", Note(harness), StringComparison.Ordinal);
+
+        // Closed before it was done: the reason is as true at the next start.
+        await harness.RestartAsync(Token);
+        Assert.Contains("1 photo is still", Note(harness), StringComparison.Ordinal);
 
         await harness.RunAsync(Token);
         Assert.Equal((2, 2L, 1L), (harness.Backend.Images, harness.EmbeddingRows(), harness.Counts().Searchable));
+        Assert.Null(Note(harness));
+    }
+
+    [Fact]
+    public async Task A_photo_that_was_never_searchable_is_not_said_to_be_made_so_again()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true, model: true);
+        await AddPhotoAsync(harness);
+        await harness.InstallModelAsync(Token, version: "2");
+        await harness.RunAsync(Token);
+
+        await harness.Database.WriteAsync((c, t) => Execute(c, t,
+            """
+            INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash)
+            SELECT VolumeId, 'new.jpg', 1, 'then', 'jpeg', 2, 'now', x'77' FROM Volumes LIMIT 1;
+            """), Token);
+
+        Assert.Null(Note(harness));
     }
 
     [Fact]
@@ -39,7 +62,7 @@ public sealed class ModelIdentityTests
 
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
         await harness.RestartAsync(Token);
-        Assert.Equal((1L, null), (harness.Counts().Searchable, harness.Embedder.ModelNote));
+        Assert.Equal((1L, null), (harness.Counts().Searchable, Note(harness)));
 
         // The text half makes no stored vector.
         await File.WriteAllBytesAsync(Path.Combine(harness.ModelsDirectory, "text.bin"), [1, 2, 3, 4, 5], Token);
@@ -114,10 +137,33 @@ public sealed class ModelIdentityTests
         }
 
         var careless = new Migration(Migrator.Embedded.Count + 1, "careless", Migrator.ForeignKeysOff + "\nDELETE FROM Models;");
-        Assert.Throws<InvalidOperationException>(() => Open(data, [.. Migrator.Embedded, careless]));
+        var refused = Assert.Throws<InvalidOperationException>(() => Open(data, [.. Migrator.Embedded, careless]));
+        Assert.Contains("'careless' would break the catalog: rows in Embeddings that refer to Models", refused.Message, StringComparison.Ordinal);
 
         await using var again = Open(data);
         Assert.Equal(7, again.Read(c => EmbeddingStore.ActiveModel(c))!.ModelId);
+    }
+
+    [Fact]
+    public async Task A_catalog_damaged_before_the_upgrade_is_left_alone_and_the_person_told_what_to_do()
+    {
+        using var data = new TempFolder("neonsift-data");
+        await using (var old = Open(data, [.. Migrator.Embedded.Take(5)]))
+        {
+            await old.WriteAsync((c, t) => Execute(c, t, "INSERT INTO Models (ModelId, Name, Version, Dimensions, IsActive) VALUES (7, 'm', '1', 8, 1);"), Token);
+        }
+
+        using (var outside = new SqliteConnection($"Data Source={new CatalogOptions(data.Path).DatabasePath};Foreign Keys=False;Pooling=False"))
+        {
+            outside.Open();
+            using var command = outside.Command("INSERT INTO Embeddings (ContentHash, ModelId, Vector) VALUES (x'01', 8, zeroblob(16)), (x'02', 8, zeroblob(16));");
+            command.ExecuteNonQuery();
+        }
+
+        var refused = Assert.Throws<InvalidOperationException>(() => Open(data));
+
+        Assert.Contains("rows in Embeddings that refer to Models rows that do not exist (2)", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("move the files whose names begin with catalog.db out of", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -145,6 +191,8 @@ public sealed class ModelIdentityTests
             new NeonSift.Engine.Media.PixelBuffer(4, 4, new byte[48]), new float[FakeBackend.DefaultDimensions], Token));
         Assert.Equal(("npu", 0), (embedder.BackendId, fake.Loads));
     }
+
+    private static string? Note(IngestionHarness harness) => SystemEndpoints.ModelNote(harness.Embedder, harness.Database);
 
     private static async Task AddPhotoAsync(IngestionHarness harness)
     {

@@ -80,6 +80,7 @@ internal static class EmbeddingStore
     }
 
     /// <summary>The hash recorded for a model file, or null when it is not known or the file has changed since.</summary>
+    /// <param name="modifiedUtc">When the file was last written, as <c>ToDbText</c> writes it; compared as text.</param>
     public static byte[]? KnownFileHash(SqliteConnection connection, string path, long bytes, string modifiedUtc)
     {
         using var command = connection.Command("SELECT Sha256 FROM ModelFiles WHERE Path = @path AND Bytes = @bytes AND ModifiedUtc = @modified;");
@@ -167,6 +168,29 @@ internal static class EmbeddingStore
         }
 
         return ids;
+    }
+
+    /// <summary>
+    /// How many photos wait for the model in use that another model had already embedded: the
+    /// model has changed, and they are being made searchable again. Read from the catalog and
+    /// not remembered, so it is as true after a restart as before one.
+    /// </summary>
+    public static long CountToEmbedAgain(SqliteConnection connection)
+    {
+        // Nearly every catalog has known one model, and is spared reading the list of content.
+        using var others = connection.Command("SELECT EXISTS (SELECT 1 FROM Models WHERE IsActive = 0);");
+        if ((long)others.ExecuteScalar()! == 0)
+        {
+            return 0;
+        }
+
+        using var count = connection.Command(
+            """
+            SELECT COUNT(*) FROM Assets
+            WHERE PipelineState = 2 AND (FailureReason IS NULL OR FailureReason NOT LIKE 'embed: %')
+              AND ContentHash IN (SELECT ContentHash FROM Embeddings WHERE ModelId IN (SELECT ModelId FROM Models WHERE IsActive = 0));
+            """);
+        return (long)count.ExecuteScalar()!;
     }
 
     /// <summary>

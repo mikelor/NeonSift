@@ -1390,7 +1390,8 @@ Finding again (`Reattach`) runs after a scan when a marked photo has lost its ro
 It looks in this order: the same place with the same content; the same content anywhere, the
 same drive first; the same place with other content (edited meanwhile). The last waits until
 nothing on that drive is still to be hashed, so a photo renamed while another took its old
-name is not mistaken for it. A row belongs to at most one marked photo. A marked photo in no
+name is not mistaken for it. "Content" is `ContentHash`, an `XxHash128` over the whole file:
+not cryptographic, but two different photos sharing one by accident is not a practical risk. A row belongs to at most one marked photo. A marked photo in no
 album and under no tag is dropped. Known limits: a photo both moved *and* edited while its
 folder was not watched is not found, and another photo put at the same path, with the first
 nowhere to be found, is taken to be the first one edited.
@@ -1400,7 +1401,7 @@ photos, and two choices rested on that:
 
 * `synchronous = NORMAL` can lose the last writes in a power cut. A scan repairs that for
   photos and nothing would for an album, so what a person makes has to be written durably
-  (#170, with the first endpoint that stores any).
+  (#170). No endpoint that stores an album or a tag ships before that is done.
 * Migrations take no copy of the catalog first. 006 and 007 do not need one: each is one
   transaction, and a v0.1 catalog holds nothing that cannot be made again. A later migration
   that touches albums or tags should make a copy.
@@ -1408,7 +1409,9 @@ photos, and two choices rested on that:
 `007_model_files.sql` adds `Models.FilesKey` and `ModelFiles`, the hash of each model file with
 its size and time, so a file is read in full once and not at every start. It rebuilds `Models`,
 which `Embeddings` refers to; such a migration begins with `-- foreign-keys: off`, and
-`Migrator` then checks every reference before it commits and refuses if one is broken. On a
+`Migrator` then checks every reference before it commits and refuses if one is broken. It
+checks before the script as well: a catalog that was already damaged is left as it was, and the
+error names the rows and says how to start with a new one. On a
 made-up catalog of 100,000 photos with their embeddings, both migrations together took under
 0.1 s (Snapdragon X2 Elite).
 
@@ -1737,10 +1740,14 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    name different files for two backends, or reuse an id and version with other files, and
    mix vectors the test never compared. A model's identity is now its id, its version and a
    SHA-256 over its image encoder files and input size (`ModelFingerprint`). Other files make
-   another model: the photos are embedded again, the Engine page says why, and the old
+   another model: the photos are embedded again, the Engine page says why until the last one
+   is done (also after a restart), and the old
    vectors are kept in case the old files return. Only the image encoder counts, because
    only it makes stored vectors; changing the text encoder alone embeds nothing again, and
-   whether the two halves belong together is the manifest's to get right. A catalog from v0.1
+   whether the two halves belong together is the manifest's to get right. The files are
+   hashed at the first start with a model and again only when they change, before the engine
+   answers: 370 MB, about 1.2 s on the X2 Elite with the file in the OS cache.
+   A catalog from v0.1
    takes the files found at its first start as the ones it was made with, so upgrading
    embeds nothing again.
 8. ~~**How v0.1 is installed.**~~ **Decided in sprint 9, changed in sprint 12:** an MSI per

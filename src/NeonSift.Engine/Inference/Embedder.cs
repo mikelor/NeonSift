@@ -23,7 +23,6 @@ internal sealed partial class Embedder : IAsyncDisposable
     private IEmbeddingBackend? _backend;
     private string? _note;
     private string? _textProblem;
-    private string? _modelNote;
     private readonly ILogger<Embedder> _logger;
     private readonly SemaphoreSlim _loading = new(1, 1);
 
@@ -85,12 +84,6 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// is running.
     /// </summary>
     public string? BackendNote => IsReady ? Volatile.Read(ref _note) : null;
-
-    /// <summary>Why photos that were searchable are being embedded again, in words for a person; null when they are not.</summary>
-    public string? ModelNote => IsReady ? Volatile.Read(ref _modelNote) : null;
-
-    /// <summary>Sets <see cref="ModelNote"/> for the life of this process.</summary>
-    public void Explain(string note) => Volatile.Write(ref _modelNote, note);
 
     /// <summary>Why nothing can be embedded, in words for a person; null when it can.</summary>
     /// <remarks>

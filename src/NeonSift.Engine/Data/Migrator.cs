@@ -94,6 +94,15 @@ internal static class Migrator
     {
         using var transaction = connection.BeginTransaction();
 
+        // Looked at before as well as after, so that damage that was already there is not
+        // blamed on the migration, and the person is told what they can do about it.
+        if (checkReferences && FindBrokenReference(connection, transaction) is { } damage)
+        {
+            throw new InvalidOperationException(
+                $"The catalog is damaged and cannot be upgraded: {damage}. It has not been changed, and neither have your photos. " +
+                $"To start with a new catalog, close NeonSift, move the files whose names begin with {Path.GetFileName(connection.DataSource)} out of {Path.GetDirectoryName(connection.DataSource)}, and add your folders again.");
+        }
+
         using (var script = connection.CreateCommand())
         {
             script.Transaction = transaction;
@@ -101,17 +110,9 @@ internal static class Migrator
             script.ExecuteNonQuery();
         }
 
-        if (checkReferences)
+        if (checkReferences && FindBrokenReference(connection, transaction) is { } broken)
         {
-            using var check = connection.CreateCommand();
-            check.Transaction = transaction;
-            check.CommandText = "PRAGMA foreign_key_check;";
-            using var broken = check.ExecuteReader();
-            if (broken.Read())
-            {
-                throw new InvalidOperationException(
-                    $"Migration '{migration.Name}' would leave rows of {broken.GetString(0)} referring to nothing. The catalog has not been changed.");
-            }
+            throw new InvalidOperationException($"Migration '{migration.Name}' would break the catalog: {broken}. The catalog has not been changed.");
         }
 
         using (var version = connection.CreateCommand())
@@ -123,6 +124,18 @@ internal static class Migrator
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>The first kind of row that refers to one that is not there, with how many there are; null when all is well.</summary>
+    private static string? FindBrokenReference(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = """SELECT "table", "parent", COUNT(*) FROM pragma_foreign_key_check GROUP BY 1, 2 LIMIT 1;""";
+        using var broken = check.ExecuteReader();
+        return broken.Read()
+            ? string.Create(CultureInfo.InvariantCulture, $"rows in {broken.GetString(0)} that refer to {broken.GetString(1)} rows that do not exist ({broken.GetInt64(2)})")
+            : null;
     }
 
     private static void Run(SqliteConnection connection, string sql)
