@@ -53,17 +53,25 @@ if ($LASTEXITCODE -ne 0) { throw 'Publishing the engine failed.' }
 # Debug symbols are for developers; they stay under artifacts\publish, not in the folder people run.
 Get-ChildItem $Output -Recurse -Filter *.pdb | Remove-Item -Force
 
-# The licences travel with the app. Qualcomm's terms for its runtime libraries say its
-# notices are not to be removed, so its licence goes wherever those libraries go.
+# The licences travel with the app.
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $Output 'LICENSE.txt')
 Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.md') $Output
-if (Test-Path (Join-Path $engineOut 'QnnHtp.dll')) {
-    $packages = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
-    $version = (Select-Xml -Path (Join-Path $root 'Directory.Packages.props') -XPath "//PackageVersion[@Include='Qualcomm.ML.OnnxRuntime.QNN']").Node.Version
-    $licence = Join-Path $packages "qualcomm.ml.onnxruntime.qnn\$version\Qualcomm_LICENSE.pdf"
-    if (-not (Test-Path $licence)) { throw "The Qualcomm licence was not found at $licence; the folder must not ship its libraries without it." }
-    Copy-Item $licence $Output
+
+# Windows ML (the runtime the engine carries) is Microsoft's, under its own terms; its
+# licence and its notices go where its files go.
+$packages = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
+$version = (Select-Xml -Path (Join-Path $root 'Directory.Packages.props') -XPath "//PackageVersion[@Include='Microsoft.Windows.AI.MachineLearning']").Node.Version
+$windowsMl = Join-Path $packages "microsoft.windows.ai.machinelearning\$version"
+foreach ($file in @{ 'license.txt' = 'WindowsML_LICENSE.txt'; 'ThirdPartyNotices.txt' = 'WindowsML_ThirdPartyNotices.txt' }.GetEnumerator()) {
+    $from = Join-Path $windowsMl $file.Key
+    if (-not (Test-Path $from)) { throw "Windows ML's $($file.Key) was not found at $from; the folder must not ship its runtime without it." }
+    Copy-Item $from (Join-Path $Output $file.Value)
 }
+
+# NeonSift does not ship Qualcomm's NPU libraries (design decision 11.3): Windows installs
+# them, and only after the person has accepted Qualcomm's licence on the Engine screen.
+$qualcomm = Get-ChildItem $Output -Recurse -File | Where-Object { $_.Name -like 'Qnn*' -or $_.Name -like '*qnn*.dll' -or $_.Name -eq 'Qualcomm_LICENSE.pdf' }
+if ($qualcomm) { throw "Qualcomm's files must not be in the app folder: $($qualcomm.Name -join ', ')" }
 
 if (-not (Test-Path (Join-Path $Output 'NeonSift.exe'))) { throw 'NeonSift.exe is missing from the published folder.' }
 if (-not (Test-Path (Join-Path $engineOut 'NeonSift.Engine.exe'))) { throw 'The engine is missing from the published folder.' }

@@ -15,12 +15,21 @@ each package. If you find something missing or wrong here, please open an issue.
 | Windows App SDK (carried by the app so nothing has to be installed first) | Microsoft | Microsoft Software License Terms for the Windows App SDK |
 | `Microsoft.Data.Sqlite` | Microsoft | MIT |
 | SQLitePCLRaw and its `e_sqlite3` build of SQLite | Eric Sink and contributors; SQLite authors | Apache 2.0; SQLite itself is in the public domain |
-| ONNX Runtime (`Microsoft.ML.OnnxRuntime`) | Microsoft | MIT |
-| QNN execution provider for ONNX Runtime (`Qualcomm.ML.OnnxRuntime.QNN`) | Qualcomm and Microsoft | MIT for the provider |
-| Qualcomm AI Runtime libraries inside that package (`QnnHtp*.dll`, `QnnSystem.dll`, and the files beside them) | Qualcomm Technologies, Inc. | Qualcomm AI Stack License. Proprietary; distributed here in object code as part of NeonSift, as that licence allows, and not on their own. The licence is in the app folder as `Qualcomm_LICENSE.pdf` |
+| Windows ML runtime (`Microsoft.Windows.AI.MachineLearning`), which carries ONNX Runtime | Microsoft | Microsoft Software License Terms for the Windows ML Runtime. Proprietary. The terms are in the app folder as `WindowsML_LICENSE.txt`, and the notices for what the runtime itself is built from (ONNX Runtime is MIT) as `WindowsML_ThirdPartyNotices.txt` |
 | `Microsoft.ML.Tokenizers` | Microsoft | MIT |
 | OpenTelemetry for .NET | OpenTelemetry authors | Apache 2.0 |
 | `Net.Codecrete.QrCodeGenerator` (draws the pairing code) | Manuel Bleichenbacher, after Project Nayuki | MIT |
+
+## Not shipped: the Snapdragon NPU's software
+
+NeonSift does not contain Qualcomm's software for the NPU. On a Snapdragon PC the
+**Engine** screen offers to set the NPU up; only if the person at the computer accepts
+Qualcomm's licence there does NeonSift ask Windows to install it. Windows downloads it
+from Microsoft, keeps one copy for every app on the machine and updates it.
+
+| Software | From | Licence |
+|---|---|---|
+| QNN execution provider (`QNNExecutionProvider`) and the Qualcomm AI Runtime libraries with it | Qualcomm Technologies, Inc., delivered by Windows ML's provider catalog | Qualcomm's own licence. Proprietary. Microsoft's [Windows ML third-party notices](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices) say where to read it |
 
 ## Not shipped: the search model
 

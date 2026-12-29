@@ -23,6 +23,25 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             .ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty system description.");
 
+    public async Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/system/npu", NeonSiftJsonContext.Default.NpuSetup, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned an empty NPU status.");
+
+    public Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default) =>
+        ChangeNpuAsync(HttpMethod.Post, cancellationToken);
+
+    public Task<NpuSetup> WithdrawNpuLicenceAsync(CancellationToken cancellationToken = default) =>
+        ChangeNpuAsync(HttpMethod.Delete, cancellationToken);
+
+    private async Task<NpuSetup> ChangeNpuAsync(HttpMethod method, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, "api/v1/system/npu");
+        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.NpuSetup, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty NPU status.");
+    }
+
     public async Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/volumes", NeonSiftJsonContext.Default.IReadOnlyListVolumeInfo, cancellationToken)
             .ConfigureAwait(false) ?? [];

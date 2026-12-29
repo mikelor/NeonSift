@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Volumes;
 using NeonSift.Client;
 
@@ -31,6 +32,12 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     /// </summary>
     public int ArrivesOnPort { get; set; }
 
+    /// <summary>The address requests are played as coming from; null is the test server's own "no address".</summary>
+    public System.Net.IPAddress? ArrivesFrom { get; set; }
+
+    /// <summary>Windows' provider catalog, played, so no test asks the real one for anything.</summary>
+    internal FakeNpuProvider Npu { get; } = new();
+
     /// <summary>The real volume probe behind a switch, to play a drive being unplugged.</summary>
     internal SwitchableProbe Probe { get; } = new();
 
@@ -53,6 +60,7 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IVolumeProbe>(Probe));
+            services.Replace(ServiceDescriptor.Singleton<INpuProvider>(Npu));
             services.AddSingleton<IStartupFilter>(new ArrivalPort(this));
         });
     }
@@ -64,6 +72,11 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
             app.Use((context, following) =>
             {
                 context.Connection.LocalPort = factory.ArrivesOnPort;
+                if (factory.ArrivesFrom is { } from)
+                {
+                    context.Connection.RemoteIpAddress = from;
+                }
+
                 return following(context);
             });
             next(app);

@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Net;
 using System.Reflection;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using NeonSift.Contracts;
+using Microsoft.AspNetCore.Http.HttpResults;
 using NeonSift.Engine.Inference;
+using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Media;
 
 namespace NeonSift.Engine.Api;
@@ -24,8 +27,31 @@ internal static class SystemEndpoints
     public static IEndpointRouteBuilder MapSystemEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/system", GetSystemInfo);
+        routes.MapGet("/system/npu", (NpuSetupService npu) => npu.Status()).WithName("GetNpuSetup");
+        routes.MapPost("/system/npu", AcceptNpu).WithName("AcceptNpuLicence");
+        routes.MapDelete("/system/npu", WithdrawNpu).WithName("WithdrawNpuLicence");
         return routes;
     }
+
+    /// <summary>
+    /// The person at the computer accepts Qualcomm's licence, and Windows is asked to install
+    /// the NPU's software. Answers at once; the state is followed with the GET.
+    /// </summary>
+    private static Results<Ok<NpuSetup>, JsonHttpResult<ApiError>> AcceptNpu(HttpContext http, NpuSetupService npu) =>
+        AtTheComputer(http) ? TypedResults.Ok(npu.Accept()) : NotHere();
+
+    private static Results<Ok<NpuSetup>, JsonHttpResult<ApiError>> WithdrawNpu(HttpContext http, NpuSetupService npu) =>
+        AtTheComputer(http) ? TypedResults.Ok(npu.Withdraw()) : NotHere();
+
+    // A licence is accepted by the person whose computer it is, not by a paired phone or
+    // browser. Null is the in-memory test server; a real connection always has an address.
+    private static bool AtTheComputer(HttpContext http) =>
+        http.Caller() == Caller.Owner && (http.Connection.RemoteIpAddress is not { } remote || IPAddress.IsLoopback(remote));
+
+    private static JsonHttpResult<ApiError> NotHere() => TypedResults.Json(
+        new ApiError("local_only", "The NPU can only be set up from the machine the engine runs on."),
+        NeonSiftJsonContext.Default.ApiError,
+        statusCode: StatusCodes.Status403Forbidden);
 
     private static SystemInfo GetSystemInfo(IImageCodec codec, Embedder embedder) => new(
         Version: s_version,
