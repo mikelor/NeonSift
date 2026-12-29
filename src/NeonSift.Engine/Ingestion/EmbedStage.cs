@@ -209,10 +209,9 @@ internal sealed partial class EmbedStage(
         await _modelLookup.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var model = embedder.Model!;
-            _modelId ??= await database.WriteAsync(
-                (connection, transaction) => EmbeddingStore.EnsureActiveModel(connection, transaction, model.Id, model.Version, model.Dimensions),
-                cancellationToken).ConfigureAwait(false);
+            // The start-up check (EmbeddingReconciler) settled which model is in use before the first run.
+            _modelId ??= database.Read(connection => EmbeddingStore.ActiveModel(connection))?.ModelId
+                ?? throw new InvalidOperationException("Photos cannot be embedded before the start-up check has recorded the model.");
             return _modelId.Value;
         }
         finally

@@ -33,6 +33,10 @@
             <dt>Search model</dt>
             <dd>
                 @(_info.Model ?? "none")
+                @if (_info.ModelNote is { } modelNote)
+                {
+                    <p class="ns-muted ns-model-note">@modelNote</p>
+                }
                 @if (_info.ModelProblem is { } problem)
                 {
                     <p class="ns-error ns-model-problem">Photos are not being made searchable. @problem</p>

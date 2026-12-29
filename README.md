@@ -235,6 +235,15 @@ Make a library of 100,000 generated photos to measure against (5 GB; the design 
 dotnet run -c Release --project tests/NeonSift.Benchmarks -- make-library D:\NeonSiftTestLibrary
 ```
 
+Measure how well search finds photos. The script downloads a public labeled set (1.07 GB) and
+keeps the photos whose license allows it; the design document, 5.2, has the numbers:
+
+```powershell
+./scripts/fetch-recall-set.ps1
+$env:NEONSIFT_MODELS = "$PWD\models"
+dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall artifacts\recall-set --backend cpu
+```
+
 Publish the engine alone as a single native executable:
 
 ```powershell

@@ -21,6 +21,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
 
     private readonly bool _thumbnails;
     private readonly CatalogOptions _options;
+    private ModelStore _models = null!;
 
     private IngestionHarness(bool thumbnails)
     {
@@ -42,8 +43,9 @@ internal sealed class IngestionHarness : IAsyncDisposable
     {
         Service?.Dispose();
         var configuration = new ConfigurationBuilder().Build();
+        _models = new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance);
         Embedder = new Embedder(
-            new ModelStore(_options, configuration, NullLogger<ModelStore>.Instance), [Backend], configuration, NullLogger<Embedder>.Instance,
+            _models, [Backend], configuration, NullLogger<Embedder>.Instance,
             FakeModel.Tokenizer);
 
         Throttle = new EmbedThrottle(Power, configuration, PowerClock, NullLogger<EmbedThrottle>.Instance);
@@ -89,7 +91,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
     {
         await Embedder.DisposeAsync();
         Build();
-        await new EmbeddingReconciler(Database, Embedder, NullLogger<EmbeddingReconciler>.Instance).StartAsync(cancellationToken);
+        await new EmbeddingReconciler(Database, _models, Embedder, NullLogger<EmbeddingReconciler>.Instance).StartAsync(cancellationToken);
     }
 
     public FakeBackend Backend { get; } = new();

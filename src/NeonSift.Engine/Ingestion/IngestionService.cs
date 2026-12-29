@@ -100,6 +100,13 @@ internal sealed partial class IngestionService(
             try
             {
                 offlineRoots = await RunPipelineAsync(counters, run).ConfigureAwait(false);
+
+                // Now that every file found has been hashed: photos in albums that were lost sight of.
+                if (database.Read(MarkedPhotoStore.AnyLost))
+                {
+                    var found = await database.WriteAsync(MarkedPhotoStore.Reattach, run.Token).ConfigureAwait(false);
+                    LogReattached(found);
+                }
             }
             catch (OperationCanceledException) when (run.IsCancellationRequested)
             {
@@ -366,6 +373,9 @@ internal sealed partial class IngestionService(
 
         return new Idle(counts.Assets, counts.Browsable, counts.Searchable);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Photos in albums or with tags whose file had gone: {Found} found again")]
+    private partial void LogReattached(int found);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion run finished: {Result}")]
     private partial void LogRunFinished(IngestionRunResult result);

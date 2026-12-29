@@ -23,6 +23,7 @@ internal sealed partial class Embedder : IAsyncDisposable
     private IEmbeddingBackend? _backend;
     private string? _note;
     private string? _textProblem;
+    private string? _modelNote;
     private readonly ILogger<Embedder> _logger;
     private readonly SemaphoreSlim _loading = new(1, 1);
 
@@ -84,6 +85,12 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// is running.
     /// </summary>
     public string? BackendNote => IsReady ? Volatile.Read(ref _note) : null;
+
+    /// <summary>Why photos that were searchable are being embedded again, in words for a person; null when they are not.</summary>
+    public string? ModelNote => IsReady ? Volatile.Read(ref _modelNote) : null;
+
+    /// <summary>Sets <see cref="ModelNote"/> for the life of this process.</summary>
+    public void Explain(string note) => Volatile.Write(ref _modelNote, note);
 
     /// <summary>Why nothing can be embedded, in words for a person; null when it can.</summary>
     /// <remarks>
@@ -303,6 +310,13 @@ internal sealed partial class Embedder : IAsyncDisposable
                 missing ??= problem;
                 reason = $"{backend.Id}: {problem}";
             }
+            else if (usable.Count > 0 && !SameImageFiles(store.Manifest!, usable[0].Id, backend.Id))
+            {
+                // Other files make other vectors. Falling back to them half way through a run
+                // would mix the two, so they are not a fallback. (Named in the settings, or
+                // first on its own, such a backend is used, and counts as another model.)
+                continue;
+            }
             else
             {
                 usable.Add(backend);
@@ -321,6 +335,9 @@ internal sealed partial class Embedder : IAsyncDisposable
                 ? $"No inference backend can run here ({string.Join("; ", reasons)})."
                 : "This build has no inference backend."), []);
     }
+
+    private static bool SameImageFiles(ModelManifest manifest, string one, string other) =>
+        manifest.FilesFor(one)!.ImageEncoder.SequenceEqual(manifest.FilesFor(other)!.ImageEncoder);
 
     public async ValueTask DisposeAsync()
     {

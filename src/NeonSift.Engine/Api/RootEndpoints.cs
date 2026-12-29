@@ -106,6 +106,9 @@ internal static class RootEndpoints
                 {
                     // The folder's photos are gone from the catalog; so are the vectors only they had.
                     EmbeddingStore.PruneOrphans(connection, transaction);
+
+                    // One that was in an album may be in another watched folder too.
+                    MarkedPhotoStore.Reattach(connection, transaction);
                 }
 
                 return found;

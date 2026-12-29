@@ -13,6 +13,10 @@ internal delegate void EmbeddingVisitor(ReadOnlySpan<byte> contentHash, ReadOnly
 /// <summary>What a start-up check of the embeddings changed.</summary>
 internal readonly record struct EmbeddingReconciliation(long ModelId, int SentBack, int Recognized, int FailuresCleared, int Pruned);
 
+/// <summary>What names the space vectors live in.</summary>
+/// <param name="FilesKey">From <see cref="Inference.ModelFingerprint"/>: other files are another model, whatever the name and version say.</param>
+internal sealed record ModelIdentity(string Name, string Version, int Dimensions, string FilesKey);
+
 /// <summary>
 /// SQL for <c>Models</c> and <c>Embeddings</c>, and the asset states that depend on them.
 /// Vectors are stored as 16-bit floats (half the size; the loss is far below what separates
@@ -25,13 +29,23 @@ internal static class EmbeddingStore
 
     private const int HashLength = 16;
 
-    /// <summary>Finds or adds the model and makes it the one in use.</summary>
-    public static long EnsureActiveModel(SqliteConnection connection, SqliteTransaction transaction, string name, string version, int dimensions)
+    /// <summary>
+    /// Finds or adds the model and makes it the one in use. A model recorded before its files
+    /// were (v0.1) is taken to be the one with these files and gets their key: there is no
+    /// telling now, and the alternative is embedding every library again.
+    /// </summary>
+    public static long EnsureActiveModel(SqliteConnection connection, SqliteTransaction transaction, ModelIdentity model)
     {
+        var (name, version, dimensions, filesKey) = model;
         long modelId;
-        using (var find = connection.Command("SELECT ModelId, Dimensions FROM Models WHERE Name = @name AND Version = @version;", transaction))
+        using (var find = connection.Command(
+            """
+            SELECT ModelId, Dimensions FROM Models
+            WHERE Name = @name AND Version = @version AND (FilesKey = @files OR FilesKey IS NULL)
+            ORDER BY FilesKey IS NULL LIMIT 1;
+            """, transaction))
         {
-            using var reader = find.With("@name", name).With("@version", version).ExecuteReader();
+            using var reader = find.With("@name", name).With("@version", version).With("@files", filesKey).ExecuteReader();
             if (reader.Read())
             {
                 modelId = reader.GetInt64(0);
@@ -51,13 +65,33 @@ internal static class EmbeddingStore
         if (modelId < 0)
         {
             using var insert = connection.Command(
-                "INSERT INTO Models (Name, Version, Dimensions, IsActive) VALUES (@name, @version, @dimensions, 0) RETURNING ModelId;", transaction);
-            modelId = (long)insert.With("@name", name).With("@version", version).With("@dimensions", dimensions).ExecuteScalar()!;
+                "INSERT INTO Models (Name, Version, Dimensions, IsActive, FilesKey) VALUES (@name, @version, @dimensions, 0, @files) RETURNING ModelId;", transaction);
+            modelId = (long)insert.With("@name", name).With("@version", version).With("@dimensions", dimensions).With("@files", filesKey).ExecuteScalar()!;
+        }
+        else
+        {
+            using var adopt = connection.Command("UPDATE Models SET FilesKey = @files WHERE ModelId = @id AND FilesKey IS NULL;", transaction);
+            adopt.With("@files", filesKey).With("@id", modelId).ExecuteNonQuery();
         }
 
         using var activate = connection.Command("UPDATE Models SET IsActive = (ModelId = @id) WHERE IsActive <> (ModelId = @id);", transaction);
         activate.With("@id", modelId).ExecuteNonQuery();
         return modelId;
+    }
+
+    /// <summary>The hash recorded for a model file, or null when it is not known or the file has changed since.</summary>
+    public static byte[]? KnownFileHash(SqliteConnection connection, string path, long bytes, string modifiedUtc)
+    {
+        using var command = connection.Command("SELECT Sha256 FROM ModelFiles WHERE Path = @path AND Bytes = @bytes AND ModifiedUtc = @modified;");
+        return command.With("@path", path).With("@bytes", bytes).With("@modified", modifiedUtc).ExecuteScalar() as byte[];
+    }
+
+    public static void RememberFileHash(
+        SqliteConnection connection, SqliteTransaction transaction, string path, long bytes, string modifiedUtc, byte[] sha256)
+    {
+        using var command = connection.Command(
+            "INSERT OR REPLACE INTO ModelFiles (Path, Bytes, ModifiedUtc, Sha256) VALUES (@path, @bytes, @modified, @hash);", transaction);
+        command.With("@path", path).With("@bytes", bytes).With("@modified", modifiedUtc).With("@hash", sha256).ExecuteNonQuery();
     }
 
     public static bool Has(SqliteConnection connection, byte[] contentHash, long modelId)
@@ -146,9 +180,9 @@ internal static class EmbeddingStore
     /// </list>
     /// </summary>
     public static EmbeddingReconciliation Reconcile(
-        SqliteConnection connection, SqliteTransaction transaction, string name, string version, int dimensions)
+        SqliteConnection connection, SqliteTransaction transaction, ModelIdentity model)
     {
-        var modelId = EnsureActiveModel(connection, transaction, name, version, dimensions);
+        var modelId = EnsureActiveModel(connection, transaction, model);
 
         int Run(string sql)
         {

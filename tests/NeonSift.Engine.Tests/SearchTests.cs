@@ -259,7 +259,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task Searchable_photos_are_read_with_their_volume_and_capture_day_and_copies_share_a_vector()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
 
@@ -293,7 +293,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task The_index_follows_the_catalog_new_photos_appear_and_removed_ones_go()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         var first = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
 
@@ -319,7 +319,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task When_many_photos_have_gone_their_vectors_are_let_go_at_the_next_change()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         var gone = SearchIndex.UnusedVectorsAlwaysKept + 1;
         static byte[] Numbered(int n) => [.. BitConverter.GetBytes(n), .. new byte[12]];
         await database.WriteAsync(
@@ -359,7 +359,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task A_few_vectors_no_photo_uses_are_not_worth_reading_everything_again()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
         var first = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
@@ -377,7 +377,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task While_reading_the_rows_is_slow_a_search_uses_rows_a_little_old_and_then_catches_up()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(3), model, Axis(2)), Token);
@@ -424,7 +424,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task A_first_load_that_fails_keeps_nothing_and_the_next_one_reads_everything_again()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(2), model, Axis(1)), Token);
         var first = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
@@ -447,7 +447,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task One_row_that_cannot_be_read_is_left_out_and_the_others_stay_searchable()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         var good = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1), capturedAt: "2024-06-01T12:00:00");
         var strangeDate = await AddAssetAsync(database, s_volumeA, "b.jpg", Hash(1), capturedAt: "-9000-01-01T00:00:00");
@@ -471,7 +471,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task An_engine_that_is_stopping_does_not_start_or_finish_a_load()
     {
         await using var database = Open();
-        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
         await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
 
@@ -488,7 +488,7 @@ public sealed class SearchIndexTests : IDisposable
     public async Task Another_model_becoming_active_starts_the_index_again_with_its_vectors()
     {
         await using var database = Open();
-        var old = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, "m", "1", 8), Token);
+        var old = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
         await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), old, Axis(0)), Token);
         var asset = await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
 
@@ -496,7 +496,7 @@ public sealed class SearchIndexTests : IDisposable
         Assert.Single((await index.GetAsync(Token)).Rows);
 
         // The start-up check for a new model: everything goes back to be embedded.
-        await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, "m", "2", 8), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Reconcile(c, t, new ModelIdentity("m", "2", 8, "files")), Token);
         var changed = await index.GetAsync(Token);
         Assert.Empty(changed.Rows);
         Assert.Equal("m (2)", changed.Model);

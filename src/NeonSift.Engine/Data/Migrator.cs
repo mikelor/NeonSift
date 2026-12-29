@@ -24,6 +24,13 @@ internal sealed class CatalogVersionException(int databaseVersion, int supported
 /// </summary>
 internal static class Migrator
 {
+    /// <summary>
+    /// The first line of a script that builds again a table others refer to. SQLite would
+    /// treat dropping the old one as deleting its rows, so foreign keys are not enforced while
+    /// the script runs, and every reference is checked before it is committed.
+    /// </summary>
+    public const string ForeignKeysOff = "-- foreign-keys: off";
+
     private const string ResourcePrefix = "NeonSift.Engine.Data.Migrations.";
 
     /// <summary>The migrations embedded in this assembly, in order.</summary>
@@ -58,28 +65,71 @@ internal static class Migrator
         var applied = 0;
         foreach (var migration in migrations.Skip(current))
         {
-            using var transaction = connection.BeginTransaction();
-
-            using (var script = connection.CreateCommand())
+            // The pragma does nothing inside a transaction, so it goes around it.
+            var rebuilds = migration.Sql.StartsWith(ForeignKeysOff, StringComparison.Ordinal);
+            if (rebuilds)
             {
-                script.Transaction = transaction;
-                script.CommandText = migration.Sql;
-                script.ExecuteNonQuery();
+                Run(connection, "PRAGMA foreign_keys = OFF;");
             }
 
-            using (var version = connection.CreateCommand())
+            try
             {
-                // PRAGMA does not take parameters; the number is an int we generated.
-                version.Transaction = transaction;
-                version.CommandText = string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {migration.Number};");
-                version.ExecuteNonQuery();
+                ApplyOne(connection, migration, checkReferences: rebuilds);
+            }
+            finally
+            {
+                if (rebuilds)
+                {
+                    Run(connection, "PRAGMA foreign_keys = ON;");
+                }
             }
 
-            transaction.Commit();
             applied++;
         }
 
         return applied;
+    }
+
+    private static void ApplyOne(SqliteConnection connection, Migration migration, bool checkReferences)
+    {
+        using var transaction = connection.BeginTransaction();
+
+        using (var script = connection.CreateCommand())
+        {
+            script.Transaction = transaction;
+            script.CommandText = migration.Sql;
+            script.ExecuteNonQuery();
+        }
+
+        if (checkReferences)
+        {
+            using var check = connection.CreateCommand();
+            check.Transaction = transaction;
+            check.CommandText = "PRAGMA foreign_key_check;";
+            using var broken = check.ExecuteReader();
+            if (broken.Read())
+            {
+                throw new InvalidOperationException(
+                    $"Migration '{migration.Name}' would leave rows of {broken.GetString(0)} referring to nothing. The catalog has not been changed.");
+            }
+        }
+
+        using (var version = connection.CreateCommand())
+        {
+            // PRAGMA does not take parameters; the number is an int we generated.
+            version.Transaction = transaction;
+            version.CommandText = string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {migration.Number};");
+            version.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    private static void Run(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
     }
 
     private static Migration[] LoadEmbedded()
