@@ -1,6 +1,8 @@
 # Third-party notices
 
-NeonSift is published under the licence in [LICENSE](LICENSE). It is built with, and
+NeonSift is published under the licence in [LICENSE](LICENSE); its artwork (the mark, the
+icons and the images in `docs/brand/`) is under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) instead. It is built with, and
 carries, the software below. Each entry names the licence its publisher states for the
 version NeonSift uses. The full licence texts are in the app, on its About page, and in
 each package. If you find something missing or wrong here, please open an issue.

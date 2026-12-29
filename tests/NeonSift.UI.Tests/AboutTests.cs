@@ -75,6 +75,20 @@ public sealed class AboutTests : BunitContext
     }
 
     [Fact]
+    public void The_artwork_is_said_to_be_under_its_own_licence_and_not_the_codes()
+    {
+        Use();
+
+        var page = Page();
+
+        var link = page.Find($"a[href='{About.ArtworkLicence}']");
+        Assert.Equal("Creative Commons Attribution-NonCommercial 4.0", link.TextContent);
+        Assert.Equal("noopener", link.GetAttribute("rel"));
+        Assert.Contains("licensed apart from the code", page.Markup);
+        Assert.Contains("not for commercial use", page.Markup);
+    }
+
+    [Fact]
     public void Every_shipped_package_is_listed_with_its_version_publisher_and_licence_and_no_text_until_asked()
     {
         Use();

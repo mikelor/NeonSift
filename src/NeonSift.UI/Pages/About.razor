@@ -23,6 +23,11 @@
         <h2 id="ns-about-own">NeonSift's licence</h2>
         <p>NeonSift is open source, under the MIT licence.</p>
         <LicenceText Label="NeonSift's licence" Text="@LicenceInventory.OwnLicence" />
+        <p>
+            The artwork is licensed apart from the code. The mark, the icons and the pictures of NeonSift are under
+            <a href="@ArtworkLicence" target="_blank" rel="noopener">Creative Commons Attribution-NonCommercial 4.0</a>:
+            free to copy and change with credit to NeonSift, and not for commercial use.
+        </p>
     </section>
 
     <section class="ns-section" aria-labelledby="ns-about-apart">
@@ -107,6 +112,7 @@
 @code {
     internal const string Repository = "https://github.com/mikelor/NeonSift";
     internal const string Guide = "https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md";
+    internal const string ArtworkLicence = "https://creativecommons.org/licenses/by-nc/4.0/";
     internal const string Issues = "https://github.com/mikelor/NeonSift/issues/new";
 
     private readonly LicenceInventory _inventory = LicenceInventory.Current;
