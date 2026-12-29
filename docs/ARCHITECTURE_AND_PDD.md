@@ -694,24 +694,25 @@ As built in sprint 6 (CPU only; the NPU backend is sprint 8):
 As built in sprint 8 (the NPU backend):
 
 * **`QnnHtpBackend`** (`Inference/Backends`, id `qnn-htp`) runs both encoders on the Hexagon
-  NPU through ONNX Runtime's QNN execution provider, from the bundled
-  `Qualcomm.ML.OnnxRuntime.QNN` package (decision 11.3). Only the package's native
-  libraries are used; its managed helper reads `Assembly.Location`, which Native AOT cannot
-  answer, so the provider is registered by its literal name. The NPU device is named
+  NPU through ONNX Runtime's QNN execution provider. Since sprint 15 the provider is not
+  bundled: Windows installs it, after the person has accepted Qualcomm's licence (decision
+  11.3 and "How the QNN provider is obtained" below). The NPU device is named
   outright with `AppendExecutionProvider(env, devices, options)`, and
   `session.disable_cpu_ep_fallback` is always on: the whole graph runs on the NPU or the
   session fails. It uses the same float export as the CPU; the NPU runs it as FP16.
 * **`OrtSession`** is what the CPU and NPU backends share: one inference at a time, each
   encoder loaded when first needed, normalizing, releasing native memory. A backend only
   says how each encoder's session is made.
-* **Probe.** Not ARM64, provider library not beside the engine, or no NPU device listed by
-  `GetEpDevices()` after registering it: each is a reason in words. Probing loads no model
-  and writes nothing.
+* **Probe.** Not ARM64, Windows older than 24H2, the licence not accepted, Windows not
+  having the provider, or no NPU device listed by `GetEpDevices()` after registering it:
+  each is a reason in words. Probing loads no model, writes nothing and downloads nothing;
+  until the licence is accepted it does not call Windows ML at all.
 * **Compiled models** (`ContextCache`) live in `npu-cache` inside the data directory:
   `{model}-{hash}/{image|text}/context.onnx` and the binary the provider writes beside it
   (181 MB and 541 MB for this model). The hash covers the model's id, version and encoder
-  file sizes and when each was last written, the ONNX Runtime version, the provider and
-  `QnnHtp.dll` versions, and the processor, so any of them changing compiles again. (The
+  file sizes and when each was last written, the ONNX Runtime version, the provider's
+  library (its file version and size, so an update from Windows compiles again), and the
+  processor, so any of them changing compiles again. (The
   manifest gives sizes, not contents; the time written is what catches a file replaced by
   another of the same size.) A compiled model is written into a
   folder of its own and renamed when complete, so a write cut short is never loaded; one
@@ -788,7 +789,8 @@ provider 2.9, SigLIP2 base float, `burst` mode unless said otherwise:
   symbols: `QnnHtpPrepare.dll`, which compiles models on the machine, is 194 MB of it.
   `Genie.dll` and `QnnGpu.dll` are left out of the publish. The `win-x64` engine carries
   none of it and stays at 46 MB; run on a Snapdragon PC it says the NPU needs the ARM64
-  build and uses the CPU.
+  build and uses the CPU. (Sprint 15: the ARM64 engine no longer carries Qualcomm's
+  libraries and is 53 MB; see "How the QNN provider is obtained".)
 
 Known and not chased further:
 
@@ -855,13 +857,78 @@ under 200 ms. The cache is keyed by model hash and QNN version and lives in the 
 folder. `OrtModelCompilationOptions.CompileModel` is not used: it failed on the quantized
 encoder.
 
-**How the QNN provider is obtained** was open decision 11.3, decided 2026-12-27: the
-`Qualcomm.ML.OnnxRuntime.QNN` package is bundled. It pairs with the ONNX Runtime the CPU
-backend already uses, works offline, and is what the spikes measured. Windows ML's
-`ExecutionProviderCatalog` (which downloads and registers the right vendor provider per
-machine: QNN, NvTensorRtRtx, OpenVINO, VitisAI) stays attractive for the vNext multi-vendor
-story; it brings its own, older ONNX Runtime, so adopting it means moving the CPU backend
-onto it too. Because of the interface above, either choice stays inside `Backends/`.
+**How the QNN provider is obtained** was open decision 11.3. It was decided on 2026-12-27
+to bundle the `Qualcomm.ML.OnnxRuntime.QNN` package, and that was reversed on 2026-12-28
+(sprint 15) after the owner read Qualcomm's AI Stack License: NeonSift does not distribute
+Qualcomm's libraries. As built:
+
+* The engine references `Microsoft.Windows.AI.MachineLearning` (Windows ML) and nothing of
+  Qualcomm's. Windows ML carries ONNX Runtime 1.30.1, which the CPU backend now runs on
+  too, so there is still one ONNX Runtime in the process. That makes the engine's target
+  framework `net11.0-windows10.0.19041.0`.
+* **`INpuProvider`** (`Inference/Npu`) is the only thing that touches Windows ML's
+  `ExecutionProviderCatalog`; `WindowsMlNpuProvider` is the real one. `InstallAsync` is
+  `EnsureReadyAsync()` on the `QNNExecutionProvider` entry: Windows downloads it if the
+  machine does not have it, keeps one copy for all apps and updates it. `Register` is
+  `TryRegister()`: a provider that is missing is a reason in words, never fetched. One that
+  is installed but not yet loadable by the process (`NotReady`) is prepared first with the
+  same `EnsureReadyAsync()`, waited on for 30 seconds at most because it is on the engine's
+  way up. Microsoft's documentation says that call downloads when the installed copy is
+  older than the catalog's minimum, so "nothing is fetched at start" holds before
+  acceptance and is not promised after it. A provider whose library Windows does not name
+  is not registered, since the compiled models are keyed by that file.
+* **`NpuConsent`** is one file in the data directory, `npu-licence-accepted.txt`, holding
+  when the person agreed and an identifier of what the screen showed them (`TermsShown`).
+  A note for other terms than the ones shown now does not count, so changing what the
+  screen says or points to asks everyone again. NeonSift cannot see Qualcomm change its
+  licence. Without it the backend's probe returns "not set up" before any
+  call into Windows ML, even on a machine where another program has already had the
+  provider installed.
+* **`NpuSetupService`** and `GET`, `POST`, `DELETE /api/v1/system/npu`: the state
+  (`unavailable`, `offered`, `installing`, `failed`, `restart-needed`, `accepted`), accept,
+  and withdraw. Accepting writes the consent and starts the install in the background;
+  the state is polled. Accept and withdraw are answered only for the owner on loopback
+  (`local_only` otherwise), and paired devices are refused all three by the token gate.
+  A request that carries `Origin`, or a `Sec-Fetch-Site` other than `none`, is refused as
+  well: an engine started by hand has no token, and without this a web page open in the
+  owner's browser could post the acceptance for them. Withdrawing deletes the consent and
+  stops waiting on an install still running; Windows keeps whatever it has installed. A
+  consent note that cannot be written or removed is the `failed` state, and in the first
+  case Windows is asked for nothing.
+* The embedder chooses its backend when the engine starts, so a provider installed during
+  a run is used from the next start (`restart-needed`). Starting the engine never installs.
+* **Engine screen.** `NpuSetupCard` is the accept screen, shown only at the engine's own
+  machine: whose software it is, that Windows downloads it from Microsoft, and that
+  setting it up means agreeing to use it under Qualcomm's licence. The licence text cannot
+  be shown or linked: Qualcomm publishes it only as the LICENSE.pdf inside its Neural
+  Processing SDK download, which is what Microsoft's notice says, so the screen says that
+  and links both. The button is "Set up the NPU" (owner's decision on the review of #135).
+
+Measured 2026-12-28 on the Snapdragon X2 Elite (issue 129): the real float encoders through
+Windows ML's QNN provider, CPU fallback disabled, burst mode: image 3.85 ms median, text
+1.95 ms; cosine to the CPU's vectors 0.99982 and 0.99978. The Native AOT engine, published
+and started on a scratch catalog: accept, restart, `qnn-htp` in use, 60 synthetic photos
+embedded and a text search answered; the engine's own NPU tests (recall against the CPU
+included) pass. The CPU backend's move from ONNX Runtime 1.32.0 to 1.30.1 changes no
+stored vector: the same 60 photos embedded by the engine from `main` and by this one, on
+the CPU of this machine, gave byte-identical vectors for all 60, and the x64 engine (run
+under emulation here) gave vectors with cosine 1.000000 to them and the same search
+order. So the model id and version stay. A provider update from Windows changes the NPU's
+vectors no more than the NPU differs from the CPU, which decision 7 in section 11 already
+allows under one model id; the compiled models are made again when it happens. Not
+measured: a first install where Windows has to download the provider
+(this machine already had it), so its size, time and failure modes are known only from
+Microsoft's documentation; and Windows 11 before 24H2.
+
+What Qualcomm's licence is for an end user is not as clear as one would like: Microsoft's
+Windows ML notices say only to read the licence in Qualcomm's SDK download. The screen
+says so in those words and links the notice and the SDK's page. Windows ML itself, like the Windows App SDK the app already
+carries, is under Microsoft's licence terms (an indemnity to Microsoft from whoever
+distributes it, and a clause allowing it to send Microsoft diagnostic information); the
+owner accepted those on 2026-12-28. Watching the engine's connections five times a second
+through an accept, a restart, embedding and a search showed only its own loopback
+listener; a sampler cannot rule out a short-lived connection, and that check has not been
+made with a packet capture.
 
 #### 8.3 Vector index
 
@@ -1236,7 +1303,8 @@ native), a catalog of 360 **synthetic** photos already embedded, files in the OS
 * The folder is 557 MB: app 272 MB, engine 285 MB, of which Qualcomm's `QnnHtpPrepare.dll`
   is 185 MB. The Windows App SDK's own AI libraries (53 MB the app never loads) are left
   out. The x64 folder is 290 MB (no NPU libraries) and runs, tried under emulation on the
-  same machine. Trimming the app is not tried. The engine's start on a large catalog was measured in sprint 12 (5.2); the app's
+  same machine. (Sprint 15: without Qualcomm's libraries the ARM64 folder is 328 MB: app
+  275 MB, engine 53 MB.) Trimming the app is not tried. The engine's start on a large catalog was measured in sprint 12 (5.2); the app's
   first launch after a restart of the machine was not.
 
 As built in sprint 7 (search):
@@ -1322,6 +1390,7 @@ The reference hardware is a Snapdragon X2 Elite PC and an Android phone.
 | 12 | Mar 13 – Mar 19 | Hardening and v0.1 | v0.1 |
 | 13 | Mar 20 – Mar 26 | Backlog after v0.1 | after v0.1 |
 | 14 | Mar 27 – Apr 2 | Branding | after v0.1 |
+| 15 | Apr 3 – Apr 9 | NPU software on request, and an About page | v0.1 |
 
 Spikes to run during M0, because their answers can change the plan:
 WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under Native AOT ·
@@ -1343,10 +1412,14 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
    factored into a library that can run in-process on Android.
-3. ~~**QNN acquisition.**~~ **Decided 2026-12-27:** bundle `Qualcomm.ML.OnnxRuntime.QNN`
-   (pinned, works offline, larger installer). Windows ML's provider catalog (smaller,
-   multi-vendor for free, requires Windows 11 24H2+, a WinRT dependency in the AOT engine and
-   its own older ONNX Runtime) is the route to look at again for other vendors; see 8.2.
+3. ~~**QNN acquisition.**~~ **Decided 2026-12-27** to bundle `Qualcomm.ML.OnnxRuntime.QNN`;
+   **reversed 2026-12-28 (sprint 15):** NeonSift does not ship Qualcomm's libraries. The
+   provider comes from Windows ML's provider catalog, and only after the person at the
+   computer accepts Qualcomm's licence on the Engine screen. The cost is Windows 11 24H2 or
+   later for the NPU, a first use that needs the network once, a WinRT dependency in the
+   AOT engine and Windows ML's older ONNX Runtime (1.30.1) for both backends; the gain is
+   that the release carries nothing of Qualcomm's and the ARM64 folder is 229 MB smaller
+   (557 to 328). See 8.2.
 4. ~~**Removable volume identity.**~~ **Settled for v0.1 by what was built (recorded in
    sprint 13):** no marker file. NeonSift never writes to a volume it catalogs, and tells
    volumes apart by what Windows reports (8.5). The cases a marker would solve, a
@@ -1426,10 +1499,11 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * Never tried: typing the address, port and code by hand on a real phone (component
      tests only); the drive notification with a real drive; the `app` resource started
      from the Aspire dashboard after sprint 11; Android 8 to 16.
-   * Qualcomm's AI Stack License covers the NPU libraries the app carries. It allows them
-     to be distributed in object code as part of an application and not on their own, and
-     it puts conditions on whoever distributes (among them export rules and an indemnity).
-     The licence travels in the app folder. Publishing a release is accepting those terms,
+   * ~~Qualcomm's AI Stack License covers the NPU libraries the app carries.~~ Since sprint
+     15 the app carries none of them (decision 3). What it does carry under proprietary
+     terms is Microsoft's: the Windows App SDK and the Windows ML runtime. Their terms put
+     conditions on whoever distributes (among them an indemnity to Microsoft and binding
+     end users to terms at least as protective). Publishing a release is accepting those,
      which is the owner's decision and the reason the release workflow stops at a draft.
 7. ~~**One model version across backends.**~~ **Decided 2026-12-27 (sprint 8):** vectors
    made by the NPU and by the CPU from the same model files are stored under one model id

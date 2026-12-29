@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Inference.Npu;
 using SessionOptions = Microsoft.ML.OnnxRuntime.SessionOptions;
 
 namespace NeonSift.Engine.Inference.Backends;
@@ -11,8 +11,10 @@ namespace NeonSift.Engine.Inference.Backends;
 /// execution provider. The whole graph runs on the NPU or the session fails: nothing is
 /// quietly handed to the CPU, so a number measured here is an NPU number.
 /// <para>
-/// QNN is a plug-in provider. Its library is registered with ONNX Runtime once per process,
-/// after which the NPU appears as a device; that list is also the availability check, since
+/// QNN is a plug-in provider, and Qualcomm's software, not NeonSift's: Windows installs it
+/// (<see cref="INpuProvider"/>), and only once the person has accepted Qualcomm's licence
+/// (<see cref="NpuConsent"/>). It is registered with ONNX Runtime once per process, after
+/// which the NPU appears as a device; that list is also the availability check, since
 /// <c>GetAvailableProviders()</c> never names QNN.
 /// </para>
 /// </summary>
@@ -22,10 +24,10 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
     public const string PerformanceModeKey = "Engine:Npu:PerformanceMode";
     public const string DefaultPerformanceMode = "burst";
 
-    // The literal name. The package's own helper for it reads Assembly.Location, which a Native AOT build cannot answer.
-    private const string Provider = "QNNExecutionProvider";
-    private const string ProviderLibrary = "onnxruntime_providers_qnn.dll";
-    private const string HtpLibrary = "QnnHtp.dll";
+    /// <summary>What the backend says when the person has not accepted, so the screen can tell it from a fault.</summary>
+    public const string NotSetUp = "the NPU has not been set up on this computer; that is done under Snapdragon NPU on the Engine screen, at the computer itself.";
+
+    private const string Provider = WindowsMlNpuProvider.Name;
 
     // The provider only warns about a mode it does not know and carries on in its default,
     // so a typing mistake would go unnoticed. These are the ones it accepts.
@@ -35,17 +37,18 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
         "power_saver", "low_power_saver", "high_power_saver", "extreme_power_saver", "default",
     ];
 
-    private static readonly Lock s_registering = new();
-    private static string? s_registeredFrom;
-
     private readonly ILogger<QnnHtpBackend> _logger;
     private readonly ContextCache _cache;
     private readonly string _performanceMode;
     private readonly Lazy<BackendAvailability> _availability;
+    private readonly INpuProvider _provider;
+    private readonly NpuConsent _consent;
 
-    public QnnHtpBackend(IConfiguration configuration, CatalogOptions catalog, ILogger<QnnHtpBackend> logger)
+    public QnnHtpBackend(IConfiguration configuration, CatalogOptions catalog, INpuProvider provider, NpuConsent consent, ILogger<QnnHtpBackend> logger)
     {
         _logger = logger;
+        _provider = provider;
+        _consent = consent;
         _cache = new ContextCache(Path.Combine(catalog.DataDirectory, "npu-cache"), logger);
         _performanceMode = configuration[PerformanceModeKey] is { Length: > 0 } mode ? mode.Trim() : DefaultPerformanceMode;
         _availability = new Lazy<BackendAvailability>(ProbeOnce);
@@ -60,19 +63,24 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
 
     private BackendAvailability ProbeOnce()
     {
-        if (RuntimeInformation.ProcessArchitecture != Architecture.Arm64)
+        if (_provider.WhyNotOffered is { } why)
         {
-            return BackendAvailability.Unavailable("the Hexagon NPU is only reachable from an ARM64 build on a Snapdragon PC.");
+            return BackendAvailability.Unavailable(why);
         }
 
-        if (FindLibrary() is not { } library)
+        // Before anything is asked of Windows ML: no yes, no NPU, whatever is on the machine.
+        if (_consent.AcceptedAt() is null)
         {
-            return BackendAvailability.Unavailable($"the QNN provider library ({ProviderLibrary}) is not beside the engine.");
+            return BackendAvailability.Unavailable(NotSetUp);
         }
 
         try
         {
-            Register(library);
+            if (_provider.Register() is { } problem)
+            {
+                return BackendAvailability.Unavailable(problem);
+            }
+
             return Devices().Count > 0
                 ? BackendAvailability.Available
                 : BackendAvailability.Unavailable("ONNX Runtime found no NPU through the QNN provider (no Hexagon NPU, or its driver is missing).");
@@ -211,52 +219,13 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
         .Where(device => device.EpName == Provider && device.HardwareDevice.Type == OrtHardwareDeviceType.NPU)];
 
     /// <summary>
-    /// A RID-specific build and a publish put native libraries beside the executable; a
-    /// portable build (tests, <c>dotnet run</c>) keeps them under <c>runtimes</c>.
+    /// What a compiled model depends on besides the model: the runtime, the provider that
+    /// Windows installed, and the chip. Any of them changing means compiling again.
     /// </summary>
-    private static string? FindLibrary()
-    {
-        string[] folders =
-        [
-            AppContext.BaseDirectory,
-            Path.Combine(AppContext.BaseDirectory, "runtimes", "win-arm64", "native"),
-        ];
-
-        return folders.Select(folder => Path.Combine(folder, ProviderLibrary)).FirstOrDefault(File.Exists);
-    }
-
-    /// <summary>ONNX Runtime refuses a second registration under the same name, so it is done once for the process.</summary>
-    private static void Register(string library)
-    {
-        lock (s_registering)
-        {
-            if (s_registeredFrom is null)
-            {
-                OrtEnv.Instance().RegisterExecutionProviderLibrary(Provider, library);
-                s_registeredFrom = library;
-            }
-        }
-    }
-
-    /// <summary>
-    /// What a compiled model depends on besides the model: the runtime, the provider, the
-    /// QNN libraries and the chip. Any of them changing means compiling again.
-    /// </summary>
-    private static string RuntimeIdentity()
-    {
-        var folder = Path.GetDirectoryName(s_registeredFrom) ?? AppContext.BaseDirectory;
-        return string.Join('|',
-            OrtEnv.Instance().GetVersionString(),
-            Stamp(Path.Combine(folder, ProviderLibrary)),
-            Stamp(Path.Combine(folder, HtpLibrary)),
-            Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "");
-
-        static string Stamp(string path)
-        {
-            var file = new FileInfo(path);
-            return file.Exists ? $"{file.Name}:{FileVersionInfo.GetVersionInfo(path).FileVersion}:{file.Length}" : $"{file.Name}:missing";
-        }
-    }
+    private string RuntimeIdentity() => string.Join('|',
+        OrtEnv.Instance().GetVersionString(),
+        _provider.Identity,
+        Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "");
 
     /// <summary>
     /// When each model file was last written. The manifest gives sizes only, and a file

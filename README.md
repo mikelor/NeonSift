@@ -93,11 +93,18 @@ repository's `models` folder when neither of those is there.
 
 ### The Snapdragon NPU
 
-On a Snapdragon PC the ARM64 engine runs the model on the Hexagon NPU with no setup. The
-first time, it compiles each half of the model for the machine (about four seconds each) and
-keeps the result in `npu-cache` inside its data folder (about 720 MB); after that it starts
-in well under a second. **Engine** shows which backend is in use, and if the NPU could not
-be used it says why and carries on with the CPU. Nothing falls back without saying so.
+On a Snapdragon PC the ARM64 engine can run the model on the Hexagon NPU. The software that
+drives the NPU is Qualcomm's, under Qualcomm's licence, and NeonSift does not contain it.
+**Engine** offers to set it up, and says where Qualcomm's licence is: if you choose to,
+NeonSift asks Windows to install it (Windows ML's provider catalog; Windows 11 version 24H2
+or later), and the NPU is used from the next start. Until then, and if you never do, the CPU
+does the work and nothing is asked of Windows. The same screen stops using it again.
+
+The first time the NPU is used, the engine compiles each half of the model for the machine
+(about four seconds each) and keeps the result in `npu-cache` inside its data folder (about
+720 MB); after that it starts in well under a second. **Engine** shows which backend is in
+use, and if the NPU could not be used it says why and carries on with the CPU. Nothing falls
+back without saying so.
 
 On battery, embedding rests between photos; with battery saver on, or when Windows is
 slowing the processor to cool down, it waits. Browsing and searching are not affected, and
@@ -221,10 +228,10 @@ Publish the engine alone as a single native executable:
 dotnet publish src/NeonSift.Engine -c Release -r win-arm64
 ```
 
-The ARM64 engine is about 280 MB, most of it Qualcomm's NPU libraries (the compiler for the
-NPU alone is 194 MB); the x64 engine has no NPU support and is about 46 MB. The Qualcomm
-libraries come from the `Qualcomm.ML.OnnxRuntime.QNN` package under Qualcomm's own licence,
-which is in the package.
+The ARM64 engine is about 53 MB: the native executable, and the Windows ML runtime with its
+ONNX Runtime. It contains nothing of Qualcomm's; the NPU's software is installed by Windows
+when a person asks for it (see [The Snapdragon NPU](#the-snapdragon-npu)). The x64 engine
+has no NPU support.
 
 ## Repository layout
 

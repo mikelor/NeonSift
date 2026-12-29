@@ -130,6 +130,8 @@ a { color: inherit; }
 .ns-field input { flex: 1 1 18rem; font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .4rem .7rem; }
 .ns-error { color: var(--ns-coral); }
 .ns-section { margin: 0 0 2.5rem; }
+.ns-npu { margin-top: 2.5rem; max-width: 44rem; }
+.ns-progress { display: block; width: min(100%, 22rem); height: .5rem; margin-top: .6rem; accent-color: var(--ns-neon); }
 
 /* Folder list */
 .ns-folders { list-style: none; margin: 0 0 1rem; padding: 0; border-top: 1px solid var(--ns-rule); }

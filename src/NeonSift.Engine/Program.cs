@@ -3,6 +3,7 @@ using NeonSift.Engine.Api;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Backends;
+using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Media.Wic;
@@ -47,6 +48,9 @@ builder.Services.AddSingleton<EmbedThrottle>();
 builder.Services.AddHostedService<PowerWatcher>();
 
 builder.Services.AddSingleton<ModelStore>();
+builder.Services.AddSingleton<INpuProvider, WindowsMlNpuProvider>();   // Qualcomm's software, which Windows installs
+builder.Services.AddSingleton<NpuConsent>();                             // and only after the person said yes
+builder.Services.AddSingleton<NpuSetupService>();
 builder.Services.AddSingleton<IEmbeddingBackend, QnnHtpBackend>();   // `auto` takes the first that can run here: the NPU,
 builder.Services.AddSingleton<IEmbeddingBackend, CpuBackend>();      // then the CPU, which every PC has
 builder.Services.AddSingleton<Embedder>();

@@ -1,9 +1,11 @@
 using System.Numerics.Tensors;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Backends;
+using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Tests.Support;
 
@@ -158,29 +160,66 @@ public sealed class QnnHtpBackendLogicTests : IDisposable
 
     public void Dispose() => _data.Dispose();
 
-    [Fact]
-    public void The_probe_answers_without_a_model_and_says_why_when_the_npu_cannot_be_used()
+    private QnnHtpBackend Backend(FakeNpuProvider provider, bool accepted = false)
     {
-        var backend = new QnnHtpBackend(new ConfigurationBuilder().Build(), new CatalogOptions(_data.Path), NullLogger<QnnHtpBackend>.Instance);
+        var catalog = new CatalogOptions(_data.Path);
+        var consent = new NpuConsent(catalog);
+        if (accepted)
+        {
+            consent.Accept(DateTimeOffset.UtcNow);
+        }
+
+        return new QnnHtpBackend(new ConfigurationBuilder().Build(), catalog, provider, consent, NullLogger<QnnHtpBackend>.Instance);
+    }
+
+    [Fact]
+    public void Until_the_licence_is_accepted_the_provider_is_asked_for_nothing()
+    {
+        var provider = new FakeNpuProvider();
+        var backend = Backend(provider);
 
         var availability = backend.Probe();
 
         Assert.Equal("qnn-htp", backend.Id);
+        Assert.False(availability.IsAvailable);
+        Assert.Equal(QnnHtpBackend.NotSetUp, availability.Reason);
         Assert.Same(availability, backend.Probe());      // asked once, however often it is read
+        Assert.Equal(0, provider.Registrations);
+        Assert.Equal(0, provider.Installs);
         Assert.StartsWith(_data.Path, backend.CacheDirectory, StringComparison.OrdinalIgnoreCase);
-        if (!availability.IsAvailable)
-        {
-            Assert.False(string.IsNullOrWhiteSpace(availability.Reason));
-        }
-
         Assert.False(Directory.Exists(backend.CacheDirectory), "Probing must not write anything.");
     }
 
     [Fact]
-    public async Task Loading_where_there_is_no_npu_is_a_failure_with_the_reason_not_a_crash()
+    public void A_machine_that_cannot_have_the_npu_says_so_and_asks_the_provider_for_nothing_even_when_accepted()
     {
-        var backend = new QnnHtpBackend(new ConfigurationBuilder().Build(), new CatalogOptions(_data.Path), NullLogger<QnnHtpBackend>.Instance);
-        Assert.SkipWhen(backend.Probe().IsAvailable, "This machine has an NPU, so there is no refusal to test.");
+        var provider = new FakeNpuProvider { WhyNotOffered = "this is not a Snapdragon PC." };
+
+        var availability = Backend(provider, accepted: true).Probe();
+
+        Assert.Equal("this is not a Snapdragon PC.", availability.Reason);
+        Assert.Equal(0, provider.Registrations);
+    }
+
+    [Fact]
+    public void Once_accepted_a_provider_that_will_not_register_is_the_reason_and_nothing_is_downloaded()
+    {
+        var provider = new FakeNpuProvider { RegisterProblem = "Windows does not have it any more." };
+        var backend = Backend(provider, accepted: true);
+
+        var availability = backend.Probe();
+        backend.Probe();
+
+        Assert.False(availability.IsAvailable);
+        Assert.Equal("Windows does not have it any more.", availability.Reason);
+        Assert.Equal(1, provider.Registrations);
+        Assert.Equal(0, provider.Installs);            // starting the engine never installs
+    }
+
+    [Fact]
+    public async Task Loading_where_the_npu_cannot_be_used_is_a_failure_with_the_reason_not_a_crash()
+    {
+        var backend = Backend(new FakeNpuProvider());
 
         FakeModel.Write(Path.Combine(_data.Path, "models"));
         var store = new ModelStore(new CatalogOptions(_data.Path), new ConfigurationBuilder().Build(), NullLogger<ModelStore>.Instance);
@@ -189,6 +228,16 @@ public sealed class QnnHtpBackendLogicTests : IDisposable
             async () => await backend.LoadAsync(store.Manifest!, store, TestContext.Current.CancellationToken));
 
         Assert.Contains("cannot run on this machine", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(QnnHtpBackend.NotSetUp, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_real_provider_rules_a_machine_out_without_asking_windows()
+    {
+        // Only that the property answers from what the process knows; on a Snapdragon PC it is null.
+        var why = new WindowsMlNpuProvider().WhyNotOffered;
+
+        Assert.Equal(why is null, RuntimeInformation.ProcessArchitecture == Architecture.Arm64 && Environment.OSVersion.Version.Build >= 26100);
     }
 }
 
@@ -210,7 +259,7 @@ public sealed class QnnHtpBackendTests : IDisposable
             [Embedder.BackendKey] = QnnHtpBackend.BackendId,
         }).Build();
         var catalog = new CatalogOptions(_data.Path);
-        var backend = new QnnHtpBackend(configuration, catalog, NullLogger<QnnHtpBackend>.Instance);
+        var backend = new QnnHtpBackend(configuration, catalog, new WindowsMlNpuProvider(), RealNpu.Accepted(catalog), NullLogger<QnnHtpBackend>.Instance);
         Assert.SkipWhen(backend.Probe() is { IsAvailable: false }, $"No NPU to test on: {backend.Probe().Reason}");
 
         var store = new ModelStore(catalog, configuration, NullLogger<ModelStore>.Instance);
@@ -305,7 +354,7 @@ public sealed class QnnHtpBackendTests : IDisposable
             [QnnHtpBackend.PerformanceModeKey] = "brust",
         }).Build();
         var catalog = new CatalogOptions(_data.Path);
-        var backend = new QnnHtpBackend(configuration, catalog, NullLogger<QnnHtpBackend>.Instance);
+        var backend = new QnnHtpBackend(configuration, catalog, new WindowsMlNpuProvider(), RealNpu.Accepted(catalog), NullLogger<QnnHtpBackend>.Instance);
         Assert.SkipWhen(backend.Probe() is { IsAvailable: false }, $"No NPU to test on: {backend.Probe().Reason}");
         var store = new ModelStore(catalog, configuration, NullLogger<ModelStore>.Instance);
 
@@ -371,7 +420,7 @@ public sealed class CrossBackendRecallTests : IDisposable
             [Embedder.BackendKey] = backendId,
         }).Build();
         var catalog = new CatalogOptions(Path.Combine(_data.Path, backendId));
-        var npu = new QnnHtpBackend(configuration, catalog, NullLogger<QnnHtpBackend>.Instance);
+        var npu = new QnnHtpBackend(configuration, catalog, new WindowsMlNpuProvider(), RealNpu.Accepted(catalog), NullLogger<QnnHtpBackend>.Instance);
         Assert.SkipWhen(npu.Probe() is { IsAvailable: false }, $"No NPU to compare with: {npu.Probe().Reason}");
 
         var store = new ModelStore(catalog, configuration, NullLogger<ModelStore>.Instance);

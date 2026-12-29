@@ -12,19 +12,29 @@ Everything. NeonSift never uploads a photo, a thumbnail, a search or a statistic
 has no account and no telemetry. The catalog, the small copies it makes for browsing and
 the search data are files in a folder on your computer (see [Where things are kept](#where-things-are-kept)).
 
-Two things can cross a network, both only when you turn them on:
+Three things can cross a network, each only when you turn it on:
 
 * **Access from other devices** lets a phone or another computer *on your own network*
   look through the library. It is off until you turn it on, and each device has to be
   paired with a code shown on your screen.
 * **The search model** is a file you fetch once yourself (see [Search](#search-and-the-search-model)).
   NeonSift does not download it for you.
+* **Setting up the Snapdragon NPU** has Windows download Qualcomm's software for it from
+  Microsoft, and then keep it up to date as it does its own parts (see [The Snapdragon NPU](#the-snapdragon-npu)).
+  No photo, search or catalog data is part of that.
+
+NeonSift is built on two pieces of Microsoft's software that it carries with it, the
+Windows App SDK and the Windows ML runtime. They are under Microsoft's licence terms, and
+those terms let the software send Microsoft information about the computer and how the
+software is used. NeonSift does not ask them to send anything and gives them no photos.
 
 ## What you need
 
 * Windows 11 on an ARM64 (Snapdragon) or x64 computer.
-* For search on a Snapdragon X computer, the built-in NPU is used when it is there; other
-  computers use the processor, which is slower but gives the same results.
+* For search on a Snapdragon X computer, the built-in NPU can be used once you have set it
+  up (see [The Snapdragon NPU](#the-snapdragon-npu)); it needs Windows 11 version 24H2 or
+  later. Without it, and on other computers, the processor does the work, which is slower
+  but finds the same photos.
 * For the phone app, Android 8 or later on the same Wi-Fi network as the computer.
 
 ## Install
@@ -105,6 +115,31 @@ installed" and which file is missing. To add it:
 4. Restart NeonSift. **Engine** now names the model, and the strip at the bottom counts
    photos as they become searchable.
 
+## The Snapdragon NPU
+
+On a Snapdragon computer, photos can be made searchable on the NPU, which is quicker than
+the processor. The software that drives the NPU belongs to Qualcomm. It is not open
+source, it is not part of NeonSift, and it comes under Qualcomm's licence.
+
+Open **Engine** on the computer NeonSift runs on. Under **Snapdragon NPU** it says what
+will happen. Qualcomm does not publish its licence on a page of its own: the text is the
+LICENSE.pdf inside the download of Qualcomm's Neural Processing SDK, and the screen links
+to that and to Microsoft's notice that says so. Setting the NPU up means you agree to use
+Qualcomm's software under that licence. If you choose **Set up the NPU**:
+
+1. NeonSift notes that you agreed, when, and what the screen told you, in its own folder.
+2. It asks Windows to install Qualcomm's software. Windows downloads it from Microsoft,
+   keeps one copy for every app on the computer, and updates it. If it is already there,
+   nothing is downloaded.
+3. Close NeonSift and open it again. **Engine** now shows "Snapdragon NPU" as the
+   inference backend.
+
+If you leave it alone, NeonSift uses the processor and asks Windows for nothing. You can
+change your mind on the same screen with **Stop using the NPU**: NeonSift stops using it
+from its next start. Windows keeps Qualcomm's software, because other apps may be using it.
+
+This can only be done at the computer itself, not from a paired phone or browser.
+
 ## Drives that come and go
 
 Photos on an external drive or a network share stay in the catalog when the drive is not
@@ -161,6 +196,7 @@ Explorer's address bar):
 | `thumbs` | The small copies used for browsing |
 | `models` | The search model, once you have put it there |
 | `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
+| `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's licence for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
 | `lan-certificate.pfx` | The certificate other devices recognise your computer by |
@@ -179,6 +215,8 @@ finds your catalog as it was. To remove everything, uninstall and then delete
 * **Search finds nothing, or the box says photos are not searchable yet:** open **Engine**.
   It says whether the model is installed and how many photos are still to be made
   searchable.
+* **The NPU is set up but Engine shows the CPU:** **Engine** says why beside the backend.
+  If Windows no longer has Qualcomm's software, **Set up again** asks for it once more.
 * **A folder shows fewer photos than it holds:** files NeonSift could not read are listed
   with the reason; a format may need a codec from the Microsoft Store.
 * **The app says the engine is not answering:** it restarts its engine by itself. If it

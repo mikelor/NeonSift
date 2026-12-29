@@ -10,6 +10,20 @@ public interface INeonSiftClient
 {
     Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Where the Snapdragon NPU stands on the engine's machine.</summary>
+    Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The person at the engine's computer accepts Qualcomm's licence for the NPU's software,
+    /// and Windows is asked to install it. Answers at once; follow it with <see cref="GetNpuSetupAsync"/>.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">Asked from somewhere other than the engine's machine.</exception>
+    Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Takes that acceptance back. The NPU is not used from the next start.</summary>
+    /// <exception cref="NeonSiftApiException">Asked from somewhere other than the engine's machine.</exception>
+    Task<NpuSetup> WithdrawNpuLicenceAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Every volume the catalog knows, online or not.</summary>
     Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default);
 

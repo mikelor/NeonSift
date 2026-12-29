@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Backends;
+using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Media;
 
 namespace NeonSift.Benchmarks;
@@ -43,7 +44,10 @@ public class NpuEmbeddingBenchmarks
 
         var catalog = new CatalogOptions(_data);
         var store = new ModelStore(catalog, configuration, NullLogger<ModelStore>.Instance);
-        var backend = new QnnHtpBackend(configuration, catalog, NullLogger<QnnHtpBackend>.Instance);
+        // Running this benchmark is the yes: it is for a machine whose owner has set the NPU up.
+        var consent = new NpuConsent(catalog);
+        consent.Accept(DateTimeOffset.UtcNow);
+        var backend = new QnnHtpBackend(configuration, catalog, new WindowsMlNpuProvider(), consent, NullLogger<QnnHtpBackend>.Instance);
         _embedder = new Embedder(store, [backend], configuration, NullLogger<Embedder>.Instance);
         if (!_embedder.IsReady)
         {

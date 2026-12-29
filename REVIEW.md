@@ -47,6 +47,8 @@ Report as Important (fix before merging):
 **Reliability**
 
 - A failure that is swallowed without a log entry, an error result or a message the user can see.
+- Anything of Qualcomm's (the QNN provider, `Qnn*.dll`, its licence file) added to the repository, a package reference or the published app. NeonSift does not ship it; Windows installs it (design decision 11.3).
+- Any call into Windows ML's provider catalog that can run before the person at the computer has accepted the licence (`NpuConsent`), or an install started by anything other than `POST /system/npu` from the owner on loopback. Before acceptance, starting the engine asks Windows for nothing. After it, start-up only prepares and registers a provider Windows already has; it must not be given a path that installs one that is missing.
 - A silent fall back from the NPU to the CPU. The active backend must be visible through `GET /system`, and tests that target the NPU must set `session.disable_cpu_ep_fallback`.
 - Native or COM resources (WIC objects, ONNX Runtime sessions and values) that are not released on every path, including when an exception is thrown. The engine runs for hours over large libraries.
 
