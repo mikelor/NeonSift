@@ -9,7 +9,7 @@
     <h1 class="ns-visually-hidden">Photos</h1>
     <ModelOffer />
     <NpuOffer />
-    <SearchBar Query="_query" QueryChanged="ChangeAsync" />
+    <SearchBar @ref="_bar" Query="_query" QueryChanged="ChangeAsync" />
     @if (_query.IsActive)
     {
         <SearchResults Query="_query" OnFindSimilar="FindSimilar" OnClearFilters="ClearFiltersAsync" />
@@ -24,6 +24,7 @@
 @code {
     private SearchQuery _query = SearchQuery.None;
     private bool _typing;
+    private SearchBar? _bar;
 
     // The address is where a search is kept, so Back, Forward, a bookmark and a reload all lead
     // to it. What the person does here changes the screen at once and the address with it.
@@ -43,7 +44,14 @@
         return ShowAsync(change.Query, replace: sameStep);
     }
 
-    private Task ClearFiltersAsync() => ChangeAsync(new SearchChange(_query with { Filter = PhotoFilter.None }));
+    private async Task ClearFiltersAsync()
+    {
+        await ChangeAsync(new SearchChange(_query with { Filter = PhotoFilter.None }));
+        if (_bar is not null)
+        {
+            await _bar.FocusAsync();       // the button that was pressed goes with the message it was in
+        }
+    }
 
     // Look-alikes of a photo, within whatever filters are already chosen. An open photo is a
     // step in the history of its own, which this takes the place of: Back then leads to where

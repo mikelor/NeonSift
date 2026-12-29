@@ -215,7 +215,7 @@ come first.
 
 | ID | Feature | Acceptance |
 |---|---|---|
-| F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. **Built**; every page but the first after the catalog changes is under 10 ms (8.5) |
+| F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, with several drives, cameras or file types at once, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. **Built**; every page but the first after the catalog changes is under 10 ms (8.5) |
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
 | F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. |
@@ -1217,6 +1217,9 @@ The benchmarks again, with the filters in (X2 Elite, 100,000 vectors):
 | One volume in ten and one year in three | 0.27 ms |
 | Every filter at once | 0.06 ms |
 
+With two cameras and two file types in place of one of each, every filter at once takes 0.14 ms,
+for four times as many photos compared.
+
 That is inside the 10 ms, but slower than sprint 7's 2.9 ms. The one-core figure, whose
 arithmetic did not change, is slower by about as much (16.0 against 10.3 ms), so the machine
 ran slower that day; how much of the rest is the filters' was not separated. The rows read
@@ -1419,9 +1422,11 @@ folder was not watched is not found, and another photo put at the same path, wit
 nowhere to be found, is taken to be the first one edited.
 
 **Filters over the whole library** (v0.2, `008_photo_filters.sql`, `PhotoFilterRules`,
-`FilteredLists`). A filter is a volume, a folder with everything in it, a camera, a file type
-(one, or any RAW) and first and last days; whatever is given must all hold. A photo with no
-recorded date is left out while days are chosen, in the grid as in a search.
+`FilteredLists`). A filter is volumes, a folder with everything in it, cameras, file types
+(any RAW is one of them) and first and last days. Several of one kind widen it: a photo need
+match only one of them. Different kinds narrow it: each must hold. A folder is a path on a
+volume, so it needs exactly one volume. A photo with no recorded date is left out while days
+are chosen, in the grid as in a search.
 
 * **One index for all of them.** With v0.1's indexes a filtered page took up to about 340 ms
   at 100,000 photos, because each photo's row had to be read to be judged. `IX_Assets_Filter`
@@ -1455,9 +1460,22 @@ A page of 100, X2 Elite, a made-up catalog of 100,000 photos, median in ms
 **The first page misses the 10 ms** of 5.2, for most filters. It is the walk through the index
 that finds every match, which gives the total that the grid's scroll bar needs; without a
 total the grid could not be built. It happens once for a filter and again after the catalog
-has changed, and 12 to 28 ms is not a wait a person notices. While a scan runs the grid
-asks again at most every two seconds. The cameras and file types to choose from take 45 ms,
-asked for when the filters are opened, and the folders inside a folder 19 ms.
+has changed, and 12 to 28 ms is not a wait a person notices. While a scan is writing, the
+kept lists are dropped at every write, so any page then costs what a first page does, not
+0.2 ms; the grid asks again at most every two seconds. The cameras and file types to choose
+from take 45 ms, asked for when the filters are opened, and the folders inside a folder 19 ms. Neither list has
+a limit, by choice: a library has tens of cameras, and a folder left out could not be reached.
+
+**Several choices cost no more.** Measured when they were added, with the machine on battery
+and therefore about four times slower than the table: the version before and the version after,
+one straight after the other, gave the same times for the same filters. Three cameras took
+126 ms for a first page beside 108 ms for one, and two volumes with two file types 155 ms, for
+more photos found. Every later page took about 1 ms.
+
+**What the index costs a scan**, in the same run on battery: 20 MB of a 65 MB catalog at
+100,000 photos. Adding a photo's row takes the same time with it as without. Writing what was
+read from the photo takes 0.15 to 0.18 ms, against 0.07 to 0.09 without, which is about 8 s
+over 100,000 photos, spread through a scan that decodes every one of them.
 
 **What albums change about the catalog.** Until v0.2 all of it could be made again from the
 photos, and two choices rested on that:
@@ -1548,11 +1566,13 @@ content, at most every two seconds, and keeps its scroll position.
 search:
 
 ```csharp
-public sealed record PhotoFilter(Guid? VolumeId = null, string? Folder = null, string? Camera = null,
-                                 string? FileType = null, DateOnly? CapturedFrom = null, DateOnly? CapturedTo = null);
+public sealed record PhotoFilter(IReadOnlyList<Guid>? Volumes = null, string? Folder = null,
+                                 IReadOnlyList<string>? Cameras = null, IReadOnlyList<string>? FileTypes = null,
+                                 DateOnly? CapturedFrom = null, DateOnly? CapturedTo = null);
 ```
 
-* `GET /assets` takes it as query parameters and answers with the filtered total;
+* `GET /assets` takes it as query parameters, `volumeId`, `camera` and `fileType` repeated for
+  each choice, and answers with the filtered total;
   `GET /assets/filters` lists the cameras and file types there are; and
   `GET /assets/folders?volumeId=&folder=` the folders directly inside one. The last two are
   new to paired devices: they tell a device nothing that the photos it may already list do not
@@ -1560,10 +1580,14 @@ public sealed record PhotoFilter(Guid? VolumeId = null, string? Folder = null, s
 * `SearchRequest.Filter` carries it for a search. The request's own `VolumeId`,
   `CapturedFrom` and `CapturedTo` still work for a client from v0.1, and are not read when
   `Filter` is given.
-* A filter that cannot be used (a folder with no volume, days in the wrong order) is refused as
-  `invalid_filter`, with the reason in words.
+* A filter that cannot be used (a folder without exactly one volume, days in the wrong order,
+  more than 100 choices of a kind) is refused as `invalid_filter`, with the reason in words.
+* A folder's path can be long, and in an address each letter outside English takes six or nine
+  characters. Both hosts accept a request line of 32 KB; Kestrel's own limit is 8 KB.
 * **A v0.2 client with a v0.1 engine:** that engine does not know the filters and answers as
-  if none were chosen. A phone is the case that can happen; the engine is updated first.
+  if none were chosen. A phone is the case that can happen. It cannot get the choices from such
+  an engine (404, or 403 for a paired device), so *Filters* then offers none and says that the
+  computer has to be updated first. A bookmark with a filter in it still shows every photo.
 
 ### 9. Clients
 
@@ -1604,11 +1628,18 @@ As built for v0.2 (filters and the search header):
   they are many. The page is told how much of the window the header covers (`keepClearOf`), so
   a photo reached with the arrow keys is never under it.
 * **Filters need no search and no model.** *Filters* opens the choices: first and last day,
-  volume (with more than one), folder, camera, file type. Folders are walked a level at a
+  volumes (with more than one), folder, cameras, file types. Folders are walked a level at a
   time. Each filter in use is a button that removes it; *Show all photos* clears everything.
+  Either leaves the keyboard on *Filters*, since the button that was pressed is gone.
+* **Volumes, cameras and file types are lists of checkboxes** (`ChoiceList`), and each choice
+  has a button of its own among the filters in use. The list stays open while several are
+  ticked. It is a popover of the browser's own, which closes it on Escape or a press outside.
+  Choosing a second volume lets go of the folder.
   When nothing matches, the screen says so and offers to clear the filters.
 * **The address holds the search** (`SearchAddress`): `/?q=`, `like=`, `volume=`, `folder=`,
-  `camera=`, `type=`, `from=`, `to=`. Back and Forward move between searches, and Back closes
+  `camera=`, `type=`, `from=`, `to=`, with `volume=`, `camera=` and `type=` repeated for several.
+  What the engine would refuse is left out when an address is read. Back and Forward move
+  between searches, and Back closes
   an open photo first. One stretch of typing is one step, not one for each letter; Enter, or
   leaving the box, ends the stretch. *Find similar photos* takes the open photo's step, so
   Back returns to where the photo was opened. `like=` is an `AssetId`: after its folder is

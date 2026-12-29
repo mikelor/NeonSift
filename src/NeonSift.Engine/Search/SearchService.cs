@@ -50,7 +50,7 @@ internal sealed partial class SearchService(
         }
 
         var photos = PhotoFilterRules.Normalize(
-            request.Filter ?? new PhotoFilter(request.VolumeId, CapturedFrom: request.CapturedFrom, CapturedTo: request.CapturedTo));
+            request.Filter ?? new PhotoFilter(request.VolumeId is { } volume ? [volume] : null, CapturedFrom: request.CapturedFrom, CapturedTo: request.CapturedTo));
         if (PhotoFilterRules.Problem(photos) is { } wrong)
         {
             return SearchOutcome.Refused(StatusCodes.Status400BadRequest, "invalid_query", wrong);
@@ -141,7 +141,7 @@ internal sealed partial class SearchService(
 
         if (snapshot.Translate(photos) is not { } filter)
         {
-            return Found([], snapshot, started);       // no searchable photo is on that volume, or from that camera
+            return Found([], snapshot, started);       // no searchable photo is on those volumes, or from those cameras
         }
 
         filter = filter with { ExceptAssetId = except, MinScore = minScore };

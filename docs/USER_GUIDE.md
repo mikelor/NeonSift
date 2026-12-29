@@ -95,6 +95,10 @@ In the Windows app, **Show in Explorer** opens the photo's folder with the file 
 folder they are in, the camera and the kind of file, and by drive when you have more than one.
 This works with or without a search, and before you have the search model.
 
+You can tick several drives, cameras or file types. Two cameras show the photos from either
+one; a camera and a file type show only the photos that match both. Choosing a second drive
+takes the folder away, because a folder is on one drive.
+
 Folders open one level at a time: choose one, and the folders inside it join the list. While
 you choose by date, photos with no date recorded are left out.
 
@@ -233,6 +237,9 @@ A code works once and for five minutes. If the camera will not read it, the phon
 lets you type the address, port and code shown on the computer; it then shows the
 computer's certificate fingerprint for you to compare with the one on **Devices** before
 it pairs.
+
+If **Filters** on the phone says that NeonSift on the computer is an older version, update it
+on the computer.
 
 A paired device can browse and search. It cannot add or remove folders, and it never
 receives your original files, only the small copies.

@@ -29,22 +29,19 @@ internal sealed record IndexNames(string[] Cameras, string[] FileTypes, (int Vol
 internal readonly record struct ScoredAsset(long AssetId, float Score);
 
 /// <summary>Which rows a scan may return.</summary>
-/// <param name="Volume">An index into <see cref="IndexSnapshot.Volumes"/>, or <see cref="AnyVolume"/>.</param>
+/// <param name="Volumes">For each of <see cref="IndexSnapshot.Volumes"/>, whether it may be returned; null for all.</param>
 /// <param name="FromDay">Earliest capture day, inclusive; <see cref="int.MinValue"/> for none.</param>
 /// <param name="ToDay">Latest capture day, inclusive; <see cref="int.MaxValue"/> for none.</param>
 /// <param name="ExceptAssetId">A photo to leave out (the one being compared against), or 0.</param>
 /// <param name="MinScore">Scores below this are left out.</param>
-/// <param name="Camera">An index into <see cref="IndexNames.Cameras"/>, or <see cref="AnyCamera"/>.</param>
+/// <param name="Cameras">For each of <see cref="IndexNames.Cameras"/>, whether it may be returned; null for all, photos with no camera included.</param>
 /// <param name="FileTypes">For each of <see cref="IndexNames.FileTypes"/>, whether it may be returned; null for all.</param>
 /// <param name="Folders">For each of <see cref="IndexNames.Folders"/>, whether it may be returned; null for all.</param>
 internal readonly record struct ScanFilter(
-    int Volume, int FromDay, int ToDay, long ExceptAssetId, float MinScore,
-    int Camera = ScanFilter.AnyCamera, bool[]? FileTypes = null, bool[]? Folders = null)
+    bool[]? Volumes, int FromDay, int ToDay, long ExceptAssetId, float MinScore,
+    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null)
 {
-    public const int AnyVolume = -1;
-    public const int AnyCamera = -2;       // not -1, which is a photo with no camera
-
-    public static ScanFilter None => new(AnyVolume, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
+    public static ScanFilter None => new(null, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
 
     public bool HasDayRange => FromDay != int.MinValue || ToDay != int.MaxValue;
 }
@@ -119,29 +116,30 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     /// </summary>
     public ScanFilter? Translate(PhotoFilter filter)
     {
-        var volume = ScanFilter.AnyVolume;
-        if (filter.VolumeId is { } volumeId && (volume = Array.IndexOf(volumes, volumeId)) < 0)
+        static bool[]? Marked<T>(T[] known, IReadOnlyList<T> chosen, Func<T, bool>? also = null)
         {
-            return null;
+            if (chosen.Count == 0)
+            {
+                return null;
+            }
+
+            var wanted = chosen.ToHashSet();
+            return Array.ConvertAll(known, value => wanted.Contains(value) || also?.Invoke(value) == true);
         }
 
-        var camera = ScanFilter.AnyCamera;
-        if (filter.Camera is { } name && (camera = Array.IndexOf(Names.Cameras, name)) < 0)
+        var onVolumes = Marked(volumes, filter.Volumes);
+        var cameras = Marked(Names.Cameras, filter.Cameras);
+        var anyRaw = filter.FileTypes.Contains(PhotoFilter.AnyRaw);
+        var types = Marked(Names.FileTypes, filter.FileTypes, type => anyRaw && type.StartsWith("raw:", StringComparison.Ordinal));
+        if (((bool[]?[])[onVolumes, cameras, types]).Any(marks => marks is not null && !marks.Contains(true)))
         {
             return null;
-        }
-
-        bool[]? types = null;
-        if (filter.FileType is { } type)
-        {
-            types = Array.ConvertAll(Names.FileTypes, known => type == PhotoFilter.AnyRaw
-                ? known.StartsWith("raw:", StringComparison.Ordinal)
-                : string.Equals(known, type, StringComparison.Ordinal));
         }
 
         bool[]? folders = null;
         if (filter.Folder is { } folder)
         {
+            var volume = Array.IndexOf(volumes, filter.Volumes[0]);        // the one it is on (PhotoFilterRules)
             var below = folder + '\\';
             folders = Array.ConvertAll(Names.Folders, known => known.Volume == volume &&
                 (string.Equals(known.Path, folder, StringComparison.Ordinal) || known.Path.StartsWith(below, StringComparison.Ordinal)));
@@ -149,8 +147,8 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
 
         return ScanFilter.None with
         {
-            Volume = volume,
-            Camera = camera,
+            Volumes = onVolumes,
+            Cameras = cameras,
             FileTypes = types,
             Folders = folders,
             FromDay = filter.CapturedFrom?.DayNumber ?? int.MinValue,
@@ -220,8 +218,8 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     private TopK ScanRange(ReadOnlySpan<float> query, int start, int end, int topK, in ScanFilter filter)
     {
         var best = new TopK(topK);
-        var filtered = filter.Volume != ScanFilter.AnyVolume || filter.HasDayRange || filter.ExceptAssetId != 0 ||
-            filter.Camera != ScanFilter.AnyCamera || filter.FileTypes is not null || filter.Folders is not null;
+        var filtered = filter.Volumes is not null || filter.HasDayRange || filter.ExceptAssetId != 0 ||
+            filter.Cameras is not null || filter.FileTypes is not null || filter.Folders is not null;
 
         // Copies of one picture sit next to each other and share a slot: one dot product serves them all.
         var lastSlot = -1;
@@ -231,9 +229,9 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
         {
             ref readonly var row = ref rows[i];
             if (filtered &&
-                ((filter.Volume != ScanFilter.AnyVolume && row.Volume != filter.Volume) ||
+                ((filter.Volumes is { } on && !on[row.Volume]) ||
                  row.AssetId == filter.ExceptAssetId ||
-                 (filter.Camera != ScanFilter.AnyCamera && row.Camera != filter.Camera) ||
+                 (filter.Cameras is { } cameras && (row.Camera == IndexRow.NoCamera || !cameras[row.Camera])) ||
                  (filter.FileTypes is { } types && !types[row.FileType]) ||
                  (filter.Folders is { } folders && !folders[row.Folder]) ||
                  (filter.HasDayRange && (row.CaptureDay == IndexRow.NoDay || row.CaptureDay < filter.FromDay || row.CaptureDay > filter.ToDay))))

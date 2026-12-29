@@ -12,7 +12,7 @@ public sealed record FilterChip(string Text, string? Detail, PhotoFilter Without
 /// <summary>How filters are worded, in one place.</summary>
 public static class FilterText
 {
-    /// <summary>The filters in use. A folder and the volume it is on are one: neither means anything here without the other.</summary>
+    /// <summary>The filters in use, one for each thing chosen. A folder and the volume it is on are one: neither means anything here without the other.</summary>
     public static IReadOnlyList<FilterChip> Chips(PhotoFilter filter, IReadOnlyList<VolumeInfo> volumes)
     {
         var chips = new List<FilterChip>();
@@ -21,24 +21,19 @@ public static class FilterText
             chips.Add(new FilterChip(dates, null, filter with { CapturedFrom = null, CapturedTo = null }));
         }
 
-        if (filter.VolumeId is { } volumeId)
+        foreach (var volumeId in filter.Volumes)
         {
             var volume = Volume(volumes.FirstOrDefault(known => known.VolumeId == volumeId));
-            var without = filter with { VolumeId = null, Folder = null };
+            var without = filter with { Volumes = [.. filter.Volumes.Where(other => other != volumeId)], Folder = null };
             chips.Add(filter.Folder is { } folder
                 ? new FilterChip($"In {Leaf(folder)}", $"{folder} on {volume}", without)
                 : new FilterChip($"On {volume}", null, without));
         }
 
-        if (filter.Camera is { } camera)
-        {
-            chips.Add(new FilterChip(camera, null, filter with { Camera = null }));
-        }
-
-        if (filter.FileType is { } type)
-        {
-            chips.Add(new FilterChip(FileType(type), null, filter with { FileType = null }));
-        }
+        chips.AddRange(filter.Cameras.Select(camera =>
+            new FilterChip(camera, null, filter with { Cameras = [.. filter.Cameras.Where(other => other != camera)] })));
+        chips.AddRange(filter.FileTypes.Select(type =>
+            new FilterChip(FileType(type), null, filter with { FileTypes = [.. filter.FileTypes.Where(other => other != type)] })));
 
         return chips;
     }

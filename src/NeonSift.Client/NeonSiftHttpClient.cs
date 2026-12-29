@@ -177,10 +177,23 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
 
         static string? Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
-        Add("volumeId", filter.VolumeId?.ToString("D"));
+        // A name given more than once is a list to the engine.
+        foreach (var volume in filter.Volumes)
+        {
+            Add("volumeId", volume.ToString("D"));
+        }
+
         Add("folder", filter.Folder);
-        Add("camera", filter.Camera);
-        Add("fileType", filter.FileType);
+        foreach (var camera in filter.Cameras)
+        {
+            Add("camera", camera);
+        }
+
+        foreach (var type in filter.FileTypes)
+        {
+            Add("fileType", type);
+        }
+
         Add("capturedFrom", Day(filter.CapturedFrom));
         Add("capturedTo", Day(filter.CapturedTo));
         return query.ToString();

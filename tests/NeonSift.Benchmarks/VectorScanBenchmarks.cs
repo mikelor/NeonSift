@@ -61,7 +61,7 @@ public class VectorScanBenchmarks
             [.. Enumerable.Range(0, 8).Select(i => $"Camera {i}")],
             ["jpeg", "heif", "png", "raw:cr3", "raw:nef"],
             [.. Enumerable.Range(0, 2000).Select(i => (i % 3, $@"Photos\{2000 + i % 20}\{i}"))]));
-        _everyFilter = _index.Translate(new PhotoFilter(volumes[0], "Photos", "Camera 0", "jpeg", DateOnly.MinValue, DateOnly.MaxValue))!.Value;
+        _everyFilter = _index.Translate(new PhotoFilter([volumes[0]], "Photos", ["Camera 0", "Camera 3"], ["jpeg", "heif"], DateOnly.MinValue, DateOnly.MaxValue))!.Value;
         _query = new float[Dimensions];
         Fill(random, _query);
         _queryBytes = new sbyte[Dimensions];
@@ -97,7 +97,7 @@ public class VectorScanBenchmarks
 
     /// <summary>A third of the rows pass the volume filter and a tenth of those the dates: the filter is cheaper than the dot product it saves.</summary>
     [Benchmark]
-    public int Fp32Filtered() => _index.Scan(_query, TopK, ScanFilter.None with { Volume = 1, FromDay = 730_000, ToDay = 730_364 }).Length;
+    public int Fp32Filtered() => _index.Scan(_query, TopK, ScanFilter.None with { Volumes = [false, true, false], FromDay = 730_000, ToDay = 730_364 }).Length;
 
     /// <summary>Volume, folder, camera, file type and dates together: the most tests a row can be put to.</summary>
     [Benchmark]
@@ -105,7 +105,7 @@ public class VectorScanBenchmarks
 
     /// <summary>A file type two rows in five have: the filter saves less than half of the work.</summary>
     [Benchmark]
-    public int Fp32Raw() => _index.Scan(_query, TopK, _index.Translate(new PhotoFilter(FileType: PhotoFilter.AnyRaw))!.Value).Length;
+    public int Fp32Raw() => _index.Scan(_query, TopK, _index.Translate(new PhotoFilter(FileTypes: [PhotoFilter.AnyRaw]))!.Value).Length;
 
     [Benchmark]
     public int Fp16() => Scan(Environment.ProcessorCount, Fp16Score);

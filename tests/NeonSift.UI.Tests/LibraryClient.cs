@@ -97,7 +97,7 @@ internal sealed class LibraryClient : FakeNeonSiftClient
 
         // Camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
         var day = (AssetInfo asset) => asset.CapturedAt is { } taken ? DateOnly.FromDateTime(taken) : (DateOnly?)null;
-        var passing = Assets.Where(asset => (filter?.Camera is null || asset.CameraModel == filter.Camera)
+        var passing = Assets.Where(asset => (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
             && (filter?.CapturedFrom is null || day(asset) >= filter.CapturedFrom)
             && (filter?.CapturedTo is null || day(asset) <= filter.CapturedTo)).ToList();
         return Task.FromResult(new AssetPage([.. passing.Skip(skip).Take(take)], passing.Count, skip));
@@ -111,7 +111,11 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     /// <summary>The folders inside a folder, by its path; empty for a volume's top level.</summary>
     public Dictionary<string, string[]> Subfolders { get; } = [];
 
-    public override Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Choices);
+    public override Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) =>
+        ChoicesFailure is { } failure ? Task.FromException<FilterChoices>(failure) : Task.FromResult(Choices);
+
+    /// <summary>When set, what asking for the choices ends in.</summary>
+    public Exception? ChoicesFailure { get; set; }
 
     public override Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>(Subfolders.GetValueOrDefault(folder ?? string.Empty) ?? []);

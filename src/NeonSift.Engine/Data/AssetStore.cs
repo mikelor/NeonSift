@@ -445,10 +445,19 @@ internal static class AssetStore
         const string Taken = "COALESCE(CapturedAt, FirstSeenUtc)";
         var command = connection.CreateCommand();
         var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE 1");
-        if (filter.VolumeId is { } volume)
+
+        // One parameter for each choice: the text holds only their numbers, never a value.
+        string In(string name, IEnumerable<string> values) =>
+            string.Join(", ", values.Select((value, i) =>
+            {
+                var parameter = string.Create(CultureInfo.InvariantCulture, $"@{name}{i}");
+                command.With(parameter, value);
+                return parameter;
+            }));
+
+        if (filter.Volumes.Count > 0)
         {
-            sql.Append(" AND VolumeId = @volume");
-            command.With("@volume", volume.ToDbText());
+            sql.Append(" AND VolumeId IN (" + In("volume", filter.Volumes.Select(volume => volume.ToDbText())) + ")");
         }
 
         if (filter.Folder is { } folder && VolumeStore.PathRange(folder) is { } range)
@@ -457,20 +466,15 @@ internal static class AssetStore
             command.With("@pathFrom", range.From).With("@pathTo", range.To);
         }
 
-        if (filter.Camera is { } camera)
+        if (filter.Cameras.Count > 0)
         {
-            sql.Append(" AND " + CameraName + " = @camera");
-            command.With("@camera", camera);
+            sql.Append(" AND " + CameraName + " IN (" + In("camera", filter.Cameras) + ")");
         }
 
-        if (filter.FileType is PhotoFilter.AnyRaw)
+        if (filter.FileTypes.Count > 0)
         {
-            sql.Append(" AND MediaType >= 'raw:' AND MediaType < 'raw;'");      // ';' follows ':'
-        }
-        else if (filter.FileType is { } type)
-        {
-            sql.Append(" AND MediaType = @type");
-            command.With("@type", type);
+            var anyRaw = filter.FileTypes.Contains(PhotoFilter.AnyRaw) ? "(MediaType >= 'raw:' AND MediaType < 'raw;') OR " : "";     // ';' follows ':'
+            sql.Append(" AND (" + anyRaw + "MediaType IN (" + In("type", filter.FileTypes) + "))");
         }
 
         if (filter.CapturedFrom is not null || filter.CapturedTo is not null)

@@ -67,7 +67,7 @@ public sealed class IndexSnapshotTests
     private static ScoredAsset[] Reference(float[][] vectors, IndexRow[] rows, float[] query, int topK, ScanFilter filter) =>
     [
         .. rows
-            .Where(row => (filter.Volume == ScanFilter.AnyVolume || row.Volume == filter.Volume) &&
+            .Where(row => (filter.Volumes is null || filter.Volumes[row.Volume]) &&
                           row.AssetId != filter.ExceptAssetId &&
                           (!filter.HasDayRange || (row.CaptureDay != IndexRow.NoDay && row.CaptureDay >= filter.FromDay && row.CaptureDay <= filter.ToDay)))
             .Select(row => new ScoredAsset(row.AssetId, TensorPrimitives.Dot<float>(query, vectors[row.Slot])))
@@ -113,11 +113,11 @@ public sealed class IndexSnapshotTests
 
         foreach (var filter in new[]
         {
-            ScanFilter.None with { Volume = 1 },
+            ScanFilter.None with { Volumes = [false, true, false] },
             ScanFilter.None with { FromDay = 700_100 },
             ScanFilter.None with { ToDay = 700_010 },
             ScanFilter.None with { FromDay = 700_200, ToDay = 700_200 },
-            ScanFilter.None with { Volume = 2, FromDay = 700_050, ToDay = 700_060, MinScore = 0.1f },
+            ScanFilter.None with { Volumes = [true, false, true], FromDay = 700_050, ToDay = 700_060, MinScore = 0.1f },
             ScanFilter.None with { MinScore = 0.5f },
             ScanFilter.None with { MinScore = 2f },
         })
@@ -282,7 +282,7 @@ public sealed class SearchIndexTests : IDisposable
         Assert.Equal(IndexRow.NoDay, rows[undated].CaptureDay);
         Assert.Equal(s_volumeA, snapshot.Volumes[rows[first].Volume]);
         Assert.Equal(s_volumeB, snapshot.Volumes[rows[copy].Volume]);
-        Assert.Null(snapshot.Translate(new PhotoFilter(Guid.NewGuid())));
+        Assert.Null(snapshot.Translate(new PhotoFilter([Guid.NewGuid()])));
 
         // Half floats in, whole floats out: the vector is the one that was stored.
         Assert.True(TensorPrimitives.Dot<float>(Axis(0), snapshot.VectorOf(first)) > 0.999f);
@@ -661,9 +661,9 @@ public sealed class SearchServiceTests
         // The older fields still work, and the filter wins where both are sent.
         var older = await FoundAsync(harness, new SearchRequest("red", MinScore: -1, CapturedFrom: new DateOnly(2024, 6, 2)));
         Assert.Equal(["dark-red.jpg"], Names(older));
-        var both = await FoundAsync(harness, new SearchRequest("red", MinScore: -1, CapturedFrom: new DateOnly(2024, 6, 2), Filter: new PhotoFilter(FileType: "jpeg")));
+        var both = await FoundAsync(harness, new SearchRequest("red", MinScore: -1, CapturedFrom: new DateOnly(2024, 6, 2), Filter: new PhotoFilter(FileTypes: ["jpeg"])));
         Assert.Equal(5, both.Hits.Count);
-        Assert.Empty((await FoundAsync(harness, new SearchRequest("red", MinScore: -1, Filter: new PhotoFilter(Camera: "None such")))).Hits);
+        Assert.Empty((await FoundAsync(harness, new SearchRequest("red", MinScore: -1, Filter: new PhotoFilter(Cameras: ["None such"])))).Hits);
         Assert.Equal("invalid_query", (await RefusedAsync(harness, new SearchRequest("red", Filter: new PhotoFilter(Folder: "2024")), 400)).Code);
     }
 

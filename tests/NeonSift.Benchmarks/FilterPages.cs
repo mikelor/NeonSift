@@ -25,22 +25,26 @@ internal static class FilterPages
         {
             await using var database = new CatalogDatabase(new CatalogOptions(data), NullLogger<CatalogDatabase>.Instance);
             var volume = Guid.NewGuid();
-            await FillAsync(database, volume, count);
+            var others = new[] { Guid.NewGuid(), Guid.NewGuid() };
+            await FillAsync(database, [volume, .. others], count);
+            await IndexCostAsync(database);
 
-            var month = new PhotoFilter(Camera: "Canon EOS R5", CapturedFrom: new DateOnly(2018, 5, 1), CapturedTo: new DateOnly(2018, 5, 31));
+            var month = new PhotoFilter(Cameras: ["Canon EOS R5"], CapturedFrom: new DateOnly(2018, 5, 1), CapturedTo: new DateOnly(2018, 5, 31));
             (string Name, PhotoFilter Filter)[] filters =
             [
-                ("volume", new PhotoFilter(volume)),
-                ("folder, all of a volume", new PhotoFilter(volume, @"Users\someone\Pictures")),
-                ("folder, one year", new PhotoFilter(volume, @"Users\someone\Pictures\2018")),
-                ("camera", new PhotoFilter(Camera: "Canon EOS R5")),
-                ("file type", new PhotoFilter(FileType: "jpeg")),
-                ("any RAW", new PhotoFilter(FileType: PhotoFilter.AnyRaw)),
+                ("volume", new PhotoFilter([volume])),
+                ("folder, all of a volume", new PhotoFilter([volume], @"Users\someone\Pictures")),
+                ("folder, one year", new PhotoFilter([volume], @"Users\someone\Pictures\2018")),
+                ("camera", new PhotoFilter(Cameras: ["Canon EOS R5"])),
+                ("3 cameras", new PhotoFilter(Cameras: ["Canon EOS R5", "Apple iPhone 12", "SONY ILCE-7M4"])),
+                ("file type", new PhotoFilter(FileTypes: ["jpeg"])),
+                ("any RAW", new PhotoFilter(FileTypes: [PhotoFilter.AnyRaw])),
+                ("2 volumes, JPEG or RAW", new PhotoFilter([volume, .. others], FileTypes: ["jpeg", PhotoFilter.AnyRaw])),
                 ("dates, 8 years", new PhotoFilter(CapturedFrom: new DateOnly(2012, 1, 1), CapturedTo: new DateOnly(2019, 12, 31))),
                 ("one camera, one month", month),
                 ("every filter", month with
                 {
-                    VolumeId = volume, Folder = @"Users\someone\Pictures", FileType = "jpeg",
+                    Volumes = [volume], Folder = @"Users\someone\Pictures", Cameras = ["Canon EOS R5", "Apple iPhone 12"], FileTypes = ["jpeg", PhotoFilter.AnyRaw],
                     CapturedFrom = new DateOnly(2012, 1, 1), CapturedTo = new DateOnly(2019, 12, 31),
                 }),
             ];
@@ -74,6 +78,72 @@ internal static class FilterPages
         return 0;
     }
 
+    /// <summary>
+    /// What the filters' index costs a scan: the same writes with it and without, inside
+    /// transactions that are not kept, and the room it takes in the catalog.
+    /// </summary>
+    private static async Task IndexCostAsync(CatalogDatabase database)
+    {
+        // What the thumbnail stage does to a photo: the state, and the columns the index holds.
+        const string Update = "UPDATE Assets SET PipelineState = 2, CapturedAt = datetime(CapturedAt, '+1 day'), CameraMake = CameraMake || 'x' WHERE AssetId % 10 = 0;";
+        const string Insert =
+            """
+            INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc)
+            SELECT VolumeId, RelativePath || '2', FileSizeBytes, FileModifiedUtc, MediaType, 0, FirstSeenUtc FROM Assets WHERE AssetId % 10 = 0;
+            """;
+        long free = 0, pages = 0;
+        await UndoneAsync(database, (connection, transaction) =>
+        {
+            connection.Command("DROP INDEX IX_Assets_Filter;", transaction).ExecuteNonQuery();
+            free = (long)connection.Command("PRAGMA freelist_count;", transaction).ExecuteScalar()!;      // what it held
+            pages = (long)connection.Command("PRAGMA page_count;", transaction).ExecuteScalar()!;
+        });
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"the filters' index: {free * 4096 / 1e6:F1} MB of {pages * 4096 / 1e6:F1} MB"));
+
+        foreach (var (name, sql) in ((string, string)[])[("found", Insert), ("read", Update)])
+        {
+            foreach (var without in (bool[])[false, true])
+            {
+                var times = new List<double>();
+                for (var round = 0; round < 5; round++)
+                {
+                    await UndoneAsync(database, (connection, transaction) =>
+                    {
+                        if (without)
+                        {
+                            connection.Command("DROP INDEX IX_Assets_Filter;", transaction).ExecuteNonQuery();
+                        }
+
+                        var started = Stopwatch.GetTimestamp();
+                        var rows = connection.Command(sql, transaction).ExecuteNonQuery();
+                        times.Add(Stopwatch.GetElapsedTime(started).TotalMicroseconds / rows);
+                    });
+                }
+
+                times.Sort();
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"a photo {name}, {(without ? "without" : "with")} the index: {times[2]:F1} microseconds"));
+            }
+        }
+    }
+
+    private static async Task UndoneAsync(CatalogDatabase database, Action<SqliteConnection, SqliteTransaction> work)
+    {
+        try
+        {
+            await database.WriteAsync((connection, transaction) =>
+            {
+                work(connection, transaction);
+                throw new NotKeptException();
+            }, CancellationToken.None);
+        }
+        catch (NotKeptException)
+        {
+            // Rolled back, a dropped index with it.
+        }
+    }
+
+    private sealed class NotKeptException : Exception;
+
     private static string Time<T>(Func<T> work)
     {
         var times = new double[Rounds];
@@ -88,10 +158,9 @@ internal static class FilterPages
         return string.Create(CultureInfo.InvariantCulture, $"{times[Rounds / 2]:F1} ({times[^1]:F1})");
     }
 
-    private static Task FillAsync(CatalogDatabase database, Guid volume, int count) => database.WriteAsync(
+    private static Task FillAsync(CatalogDatabase database, Guid[] volumes, int count) => database.WriteAsync(
         (connection, transaction) =>
         {
-            Guid[] volumes = [volume, Guid.NewGuid(), Guid.NewGuid()];
             foreach (var id in volumes)
             {
                 using var add = connection.Command("INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES (@id, 'Bench', 0, 'now');", transaction);

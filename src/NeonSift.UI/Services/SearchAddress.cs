@@ -6,7 +6,8 @@ namespace NeonSift.UI.Services;
 
 /// <summary>
 /// A search and its filters as the query part of the Photos screen's address, so Back and a
-/// bookmark return to them: <c>?q=dog&amp;camera=Canon%20EOS%20R5&amp;from=2024-05-01</c>.
+/// bookmark return to them: <c>?q=dog&amp;camera=Canon%20EOS%20R5&amp;from=2024-05-01</c>. Of
+/// what can be chosen several times, each has a part of its own: <c>type=jpeg&amp;type=raw</c>.
 /// </summary>
 public static class SearchAddress
 {
@@ -35,20 +36,32 @@ public static class SearchAddress
         }
 
         var filter = query.Filter;
-        Add("volume", filter.VolumeId?.ToString("D"));
+        foreach (var volume in filter.Volumes)
+        {
+            Add("volume", volume.ToString("D"));
+        }
+
         Add("folder", filter.Folder);
-        Add("camera", filter.Camera);
-        Add("type", filter.FileType);
+        foreach (var camera in filter.Cameras)
+        {
+            Add("camera", camera);
+        }
+
+        foreach (var type in filter.FileTypes)
+        {
+            Add("type", type);
+        }
+
         Add("from", Day(filter.CapturedFrom));
         Add("to", Day(filter.CapturedTo));
         return address.ToString();
     }
 
-    /// <summary>Reads an address back. What it does not understand, someone's own edits included, is left out and not an error.</summary>
+    /// <summary>Reads an address back. What it does not understand, or the engine would refuse, is left out and not an error.</summary>
     /// <param name="uri">Absolute or relative; only the query part is read.</param>
     public static SearchQuery Read(string uri)
     {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var values = new List<(string Name, string Value)>();
         var end = uri.IndexOf('#', StringComparison.Ordinal);
         var start = uri.IndexOf('?', StringComparison.Ordinal);
         if (start < 0 || (end >= 0 && end < start))
@@ -61,20 +74,23 @@ public static class SearchAddress
             var equals = pair.IndexOf('=', StringComparison.Ordinal);
             if (equals > 0)
             {
-                values.TryAdd(pair[..equals], Uri.UnescapeDataString(pair[(equals + 1)..].Replace('+', ' ')));
+                values.Add((pair[..equals], Uri.UnescapeDataString(pair[(equals + 1)..].Replace('+', ' '))));
             }
         }
 
-        string? Value(string name) => values.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+        IEnumerable<string> All(string name, int longest) => values
+            .Where(part => part.Name == name && !string.IsNullOrWhiteSpace(part.Value) && part.Value.Length <= longest)
+            .Select(part => part.Value).Distinct(StringComparer.Ordinal).Take(PhotoFilter.MaxChoices);
+        string? Value(string name, int longest = PhotoFilter.MaxNameLength) => All(name, longest).FirstOrDefault();
 
         var like = long.TryParse(Value("like"), NumberStyles.None, CultureInfo.InvariantCulture, out var assetId) ? new LikePhoto(assetId) : null;
-        var text = like is null && Value("q") is { Length: <= MaxText } words ? words : string.Empty;
-        var volume = Guid.TryParse(Value("volume"), out var volumeId) ? volumeId : (Guid?)null;
+        var text = like is null && Value("q", MaxText) is { } words ? words : string.Empty;
+        Guid[] volumes = [.. All("volume", PhotoFilter.MaxNameLength).Where(id => Guid.TryParse(id, out _)).Select(Guid.Parse).Distinct()];
         return new SearchQuery(text, like, new PhotoFilter(
-            volume,
-            volume is null ? null : Value("folder"),            // a folder means nothing without its volume
-            Value("camera"),
-            Value("type"),
+            volumes,
+            volumes.Length == 1 ? Value("folder", PhotoFilter.MaxFolderLength) : null,       // a folder means nothing without its volume
+            [.. All("camera", PhotoFilter.MaxNameLength)],
+            [.. All("type", PhotoFilter.MaxNameLength)],
             Day(Value("from")),
             Day(Value("to"))));
     }

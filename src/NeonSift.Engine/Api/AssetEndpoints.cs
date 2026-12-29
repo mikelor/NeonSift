@@ -25,7 +25,7 @@ internal static class AssetEndpoints
 
     private static async Task<Results<Ok<AssetPage>, JsonHttpResult<ApiError>>> ListAssetsAsync(
         CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, CancellationToken cancellationToken,
-        int skip = 0, int take = 100, Guid? volumeId = null, string? folder = null, string? camera = null, string? fileType = null,
+        int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
         DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
     {
         var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
@@ -59,7 +59,8 @@ internal static class AssetEndpoints
     private static Results<Ok<IReadOnlyList<string>>, JsonHttpResult<ApiError>> GetSubfolders(
         CatalogDatabase database, Guid volumeId, string? folder = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder));
+        // The filter is made only to hold the folder to the same rules as one that is browsed.
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter([volumeId], folder));
         return PhotoFilterRules.Problem(filter) is { } problem
             ? Refused(problem)
             : TypedResults.Ok<IReadOnlyList<string>>(database.Read(c => AssetStore.ListSubfolders(c, volumeId, filter.Folder ?? string.Empty)));

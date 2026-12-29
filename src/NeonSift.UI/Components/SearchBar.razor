@@ -1,3 +1,4 @@
+@using System.Net
 @implements IAsyncDisposable
 @inject INeonSiftClient Client
 @inject IJSRuntime Js
@@ -26,20 +27,20 @@
                @oninput="OnTyped"
                @onblur="SettleAsync"
                @onkeydown="OnKeyAsync" />
-        <button type="button" class="ns-button ns-filters-toggle" aria-expanded="@(_open ? "true" : "false")" aria-controls="ns-filters" @onclick="ToggleAsync">Filters</button>
+        <button type="button" class="ns-button ns-filters-toggle" @ref="_toggle" aria-expanded="@(_open ? "true" : "false")" aria-controls="ns-filters" @onclick="ToggleAsync">Filters</button>
         @if (Query.IsActive || Query.HasFilters)
         {
-            <button type="button" class="ns-button ns-button-quiet ns-show-all" @onclick="ClearAsync"><span class="ns-roomy">Show all photos</span><span class="ns-tight">Clear</span></button>
+            <button type="button" class="ns-button ns-button-quiet ns-show-all" @onclick="ShowAllAsync"><span class="ns-roomy">Show all photos</span><span class="ns-tight">Clear</span></button>
         }
     </div>
 
     @if (Query.HasFilters)
     {
-        <ul class="ns-chips" aria-label="Filters in use">
+        <ul class="ns-chips" role="list" aria-label="Filters in use">
             @foreach (var chip in FilterText.Chips(Query.Filter, _volumes))
             {
                 <li @key="chip.Text">
-                    <button type="button" class="ns-chip" title="@chip.Detail" aria-label="Remove filter: @(chip.Detail ?? chip.Text)" @onclick="() => FilterAsync(chip.Without)">
+                    <button type="button" class="ns-chip" title="@chip.Detail" aria-label="Remove filter: @(chip.Detail ?? chip.Text)" @onclick="() => RemoveAsync(chip)">
                         <span>@chip.Text</span><span aria-hidden="true">×</span>
                     </button>
                 </li>
@@ -48,9 +49,13 @@
     }
 
     <div class="ns-filters" id="ns-filters" role="group" aria-label="Narrow the photos" hidden="@(!_open)">
-        @if (_open)
+        @if (_open && _tooOld)
         {
-            @* The choices have keys: the lists grow while one is chosen, and a browser goes on
+            <p class="ns-filters-note" role="status">NeonSift on the computer is an older version that cannot filter. Update it there first.</p>
+        }
+        else if (_open)
+        {
+            @* Choices have keys: a list grows while one is chosen, and a browser goes on
                showing the place that was chosen, whatever name is written there next. *@
             <label>
                 <span>Taken from</span>
@@ -62,16 +67,9 @@
             </label>
             @if (_volumes.Count > 1)
             {
-                <label>
-                    <span>On</span>
-                    <select class="ns-filter-volume" value="@Query.Filter.VolumeId?.ToString()" @onchange="e => FilterAsync(Query.Filter with { VolumeId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null, Folder = null })">
-                        <option value="">every volume</option>
-                        @foreach (var volume in _volumes)
-                        {
-                            <option value="@volume.VolumeId.ToString()" @key="volume.VolumeId">@FilterText.Volume(volume)@(volume.IsOnline ? null : " (not connected)")</option>
-                        }
-                    </select>
-                </label>
+                <ChoiceList Id="ns-choose-volume" Class="ns-filter-volume" Label="On" Any="every volume" Several="volumes"
+                            Choices="VolumeChoices" Chosen="[.. Query.Filter.Volumes.Select(id => id.ToString())]"
+                            ChosenChanged="chosen => FilterAsync(Query.Filter with { Volumes = [.. chosen.Select(Guid.Parse)], Folder = null })" />
             }
             @if (_folders.Count > 0)
             {
@@ -88,29 +86,15 @@
             }
             @if (Cameras.Count > 0)
             {
-                <label>
-                    <span>Camera</span>
-                    <select class="ns-filter-camera" value="@(Query.Filter.Camera ?? "")" @onchange="e => FilterAsync(Query.Filter with { Camera = Chosen(e) })">
-                        <option value="">any camera</option>
-                        @foreach (var camera in Cameras)
-                        {
-                            <option value="@camera" @key="camera">@camera</option>
-                        }
-                    </select>
-                </label>
+                <ChoiceList Id="ns-choose-camera" Class="ns-filter-camera" Label="Camera" Any="any camera" Several="cameras"
+                            Choices="[.. Cameras.Select(camera => new ChoiceList.Choice(camera, camera))]" Chosen="Query.Filter.Cameras"
+                            ChosenChanged="chosen => FilterAsync(Query.Filter with { Cameras = chosen })" />
             }
             @if (FileTypes.Count > 0)
             {
-                <label>
-                    <span>File type</span>
-                    <select class="ns-filter-type" value="@(Query.Filter.FileType ?? "")" @onchange="e => FilterAsync(Query.Filter with { FileType = Chosen(e) })">
-                        <option value="">any type</option>
-                        @foreach (var type in FileTypes)
-                        {
-                            <option value="@type" @key="type">@FilterText.FileType(type)</option>
-                        }
-                    </select>
-                </label>
+                <ChoiceList Id="ns-choose-type" Class="ns-filter-type" Label="File type" Any="any type" Several="types"
+                            Choices="[.. FileTypes.Select(type => new ChoiceList.Choice(type, FilterText.FileType(type)))]" Chosen="Query.Filter.FileTypes"
+                            ChosenChanged="chosen => FilterAsync(Query.Filter with { FileTypes = chosen })" />
             }
         }
     </div>
@@ -119,6 +103,7 @@
 @code {
     private ElementReference _bar;
     private ElementReference _box;
+    private ElementReference _toggle;
     private IJSObjectReference? _module;
     private IJSObjectReference? _shortcut;
     private IJSObjectReference? _header;
@@ -129,10 +114,11 @@
     private bool _fromTop;
 
     private bool _open;
+    private bool _tooOld;
     private FilterChoices _choices = new([], []);
     private IReadOnlyList<RootInfo> _roots = [];
     private IReadOnlyList<FolderStep> _folders = [];
-    private (Guid? VolumeId, string? Folder)? _foldersFor;
+    private PhotoFilter? _foldersFor;        // only its volumes and folder
 
     /// <summary>The search as it stands. The bar never changes it in place; it raises <see cref="QueryChanged"/>.</summary>
     [Parameter, EditorRequired]
@@ -275,27 +261,50 @@
 
     private Task FilterAsync(PhotoFilter filter) => QueryChanged.InvokeAsync(new SearchChange(Query with { Filter = filter }));
 
-    private static string? Chosen(ChangeEventArgs e) => e.Value?.ToString() is { Length: > 0 } value ? value : null;
+    private async Task RemoveAsync(FilterChip chip)
+    {
+        await FilterAsync(chip.Without);
+        await FocusAsync();
+    }
+
+    private async Task ShowAllAsync()
+    {
+        await ClearAsync();
+        await FocusAsync();
+    }
+
+    /// <summary>
+    /// For when the button that was pressed is gone with what it cleared: the keyboard goes on
+    /// from here and not from the top of the page. The box is not used, since on a phone that
+    /// brings up the keyboard.
+    /// </summary>
+    public ValueTask FocusAsync() => _toggle.FocusAsync(preventScroll: true);
 
     // What is chosen is always in its list, or the field would show "any" while it narrows:
     // a bookmark can name a camera whose photos have gone.
-    private IReadOnlyList<string> Cameras => With(_choices.Cameras, Query.Filter.Camera);
+    private IReadOnlyList<string> Cameras => With(_choices.Cameras, Query.Filter.Cameras);
 
     private IReadOnlyList<string> FileTypes => With(
         _choices.FileTypes.Any(type => type.StartsWith("raw:", StringComparison.Ordinal)) ? [PhotoFilter.AnyRaw, .. _choices.FileTypes] : _choices.FileTypes,
-        Query.Filter.FileType);
+        Query.Filter.FileTypes);
 
-    private static IReadOnlyList<string> With(IReadOnlyList<string> choices, string? chosen) =>
-        chosen is null || choices.Contains(chosen) ? choices : [chosen, .. choices];
+    private IReadOnlyList<ChoiceList.Choice> VolumeChoices =>
+    [
+        .. Query.Filter.Volumes.Where(id => _volumes.All(volume => volume.VolumeId != id)).Select(id => new ChoiceList.Choice(id.ToString(), FilterText.Volume(null))),
+        .. _volumes.Select(volume => new ChoiceList.Choice(volume.VolumeId.ToString(), FilterText.Volume(volume) + (volume.IsOnline ? null : " (not connected)"))),
+    ];
 
-    private string ChosenFolder => Query.Filter is { VolumeId: { } volume, Folder: { } folder } ? new FolderStep(volume, folder, string.Empty).Key : string.Empty;
+    private static IReadOnlyList<string> With(IReadOnlyList<string> choices, IReadOnlyList<string> chosen) =>
+        [.. chosen.Except(choices), .. choices];
+
+    private string ChosenFolder => Query.Filter is { Volumes: [var volume], Folder: { } folder } ? new FolderStep(volume, folder, string.Empty).Key : string.Empty;
 
     private Task MoveToAsync(string? key)
     {
         var step = _folders.FirstOrDefault(step => step.Key == key);
         return FilterAsync(step is null
-            ? Query.Filter with { VolumeId = _volumes.Count > 1 ? Query.Filter.VolumeId : null, Folder = null }      // a volume that cannot be seen chosen is not left behind
-            : Query.Filter with { VolumeId = step.VolumeId, Folder = step.Folder });
+            ? Query.Filter with { Volumes = _volumes.Count > 1 ? Query.Filter.Volumes : [], Folder = null }      // a volume that cannot be seen chosen is not left behind
+            : Query.Filter with { Volumes = [step.VolumeId], Folder = step.Folder });
     }
 
     private async Task ToggleAsync()
@@ -314,6 +323,13 @@
             var volumes = Client.GetVolumesAsync();
             await Task.WhenAll(choices, roots, volumes);
             (_choices, _roots, _volumes) = (await choices, await roots, await volumes);
+            _tooOld = false;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            // A phone updated before its computer. That engine would answer every filter with
+            // all the photos, so none is offered.
+            _tooOld = true;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
@@ -327,7 +343,7 @@
     private async Task ListFoldersAsync()
     {
         var filter = Query.Filter;
-        var place = (filter.VolumeId, filter.Folder);
+        var place = new PhotoFilter(filter.Volumes, filter.Folder);
         if (_foldersFor == place)
         {
             return;
@@ -341,7 +357,7 @@
             {
                 // Something to show at once; the folders inside follow.
                 _folders = FolderSteps.From(filter, _roots, []);
-                inside = await Client.GetSubfoldersAsync(filter.VolumeId!.Value, filter.Folder);
+                inside = await Client.GetSubfoldersAsync(filter.Volumes[0], filter.Folder);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

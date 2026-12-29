@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,11 @@ public static class Extensions
         // here and not only in appsettings.json, which is not read when a host is started from
         // another folder: words and folder names do not reach a log for want of a file.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+
+        // Filters travel in the address, and a deep folder with letters beyond ASCII is written
+        // with up to nine bytes for each. The default of 8 KB would refuse some before
+        // anything could say why.
+        builder.Services.Configure<KestrelServerOptions>(options => options.Limits.MaxRequestLineSize = 32 * 1024);
 
         builder.ConfigureOpenTelemetry();
 

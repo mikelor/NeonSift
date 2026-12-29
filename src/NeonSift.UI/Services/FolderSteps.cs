@@ -22,9 +22,9 @@ public static class FolderSteps
     public static IReadOnlyList<FolderStep> From(
         PhotoFilter filter, IReadOnlyList<RootInfo> roots, IReadOnlyList<string> inside)
     {
-        if (filter.VolumeId is not { } volume)
+        if (filter.Volumes is not [var volume])
         {
-            return [.. roots.Select(root => Watched(root, everyVolume: true))];
+            return [.. roots.Where(root => filter.Volumes.Count == 0 || filter.Volumes.Contains(root.VolumeId)).Select(root => Watched(root, everyVolume: true))];
         }
 
         var onVolume = roots.Where(root => root.VolumeId == volume).ToList();
@@ -52,7 +52,7 @@ public static class FolderSteps
 
     /// <summary>Whether the folders inside the chosen place are needed to draw the list.</summary>
     public static bool NeedsInside(PhotoFilter filter, IReadOnlyList<RootInfo> roots) =>
-        filter.VolumeId is { } volume && (filter.Folder is not null || roots.Any(root => root.VolumeId == volume && root.RelativePath.Length == 0));
+        filter.Volumes is [var volume] && (filter.Folder is not null || roots.Any(root => root.VolumeId == volume && root.RelativePath.Length == 0));
 
     private static FolderStep Watched(RootInfo root, bool everyVolume)
     {

@@ -28,11 +28,11 @@ public sealed class SearchQueryTests
     public void The_request_carries_trimmed_words_or_the_photo_and_a_backwards_date_range_is_turned_round()
     {
         var volume = Guid.NewGuid();
-        var words = new SearchQuery("  dog on a beach ", Filter: new PhotoFilter(volume, CapturedFrom: new DateOnly(2024, 12, 31), CapturedTo: new DateOnly(2024, 1, 1))).ToRequest();
+        var words = new SearchQuery("  dog on a beach ", Filter: new PhotoFilter([volume], CapturedFrom: new DateOnly(2024, 12, 31), CapturedTo: new DateOnly(2024, 1, 1))).ToRequest();
         var like = new SearchQuery("ignored", SimilarTo: LikePhoto.Of(LibraryClient.Photo(7)), Filter: new PhotoFilter(CapturedFrom: new DateOnly(2020, 5, 5))).ToRequest();
 
         Assert.Equal(
-            new SearchRequest("dog on a beach", TopK: SearchQuery.TopK, Filter: new PhotoFilter(volume, CapturedFrom: new DateOnly(2024, 1, 1), CapturedTo: new DateOnly(2024, 12, 31))),
+            new SearchRequest("dog on a beach", TopK: SearchQuery.TopK, Filter: new PhotoFilter([volume], CapturedFrom: new DateOnly(2024, 1, 1), CapturedTo: new DateOnly(2024, 12, 31))),
             words);
         Assert.Equal(new SearchRequest(SimilarToAssetId: 7, TopK: SearchQuery.TopK, Filter: new PhotoFilter(CapturedFrom: new DateOnly(2020, 5, 5))), like);
         Assert.Equal("“dog”", new SearchQuery(" dog ").Describe());
@@ -116,6 +116,11 @@ public sealed class SearchBarTests : UiTestContext
         Library.Volumes.Add(new VolumeInfo(s_card, "", "exFAT", true, false, @"F:\", DateTimeOffset.UtcNow));
     }
 
+    private static string[] Choices(IRenderedComponent<SearchBar> bar, string list) =>
+        [.. bar.FindAll($"{list} label").Select(choice => choice.TextContent.Trim())];
+
+    private static string Says(IRenderedComponent<SearchBar> bar, string list) => bar.Find($"{list} button").GetAttribute("aria-label")!;
+
     private static string[] Options(IRenderedComponent<SearchBar> bar, string select) =>
         [.. bar.FindAll($"{select} option").Select(option => option.TextContent.Trim())];
 
@@ -128,31 +133,84 @@ public sealed class SearchBarTests : UiTestContext
         Assert.Equal("false", bar.Find(".ns-filters-toggle").GetAttribute("aria-expanded"));
 
         bar.Find(".ns-filters-toggle").Click();
-        bar.WaitForAssertion(() => Assert.Equal(["any camera", "Maker Model 7", "Other 1"], Options(bar, ".ns-filter-camera")));
+        bar.WaitForAssertion(() => Assert.Equal(["Maker Model 7", "Other 1"], Choices(bar, ".ns-filter-camera")));
         Assert.Equal("true", bar.Find(".ns-filters-toggle").GetAttribute("aria-expanded"));
-        Assert.Equal(["every volume", "Pictures", "Unnamed volume (not connected)"], Options(bar, ".ns-filter-volume"));
-        Assert.Equal(["any type", "RAW, any kind", "JPEG", "RAW (CR3)"], Options(bar, ".ns-filter-type"));
+        Assert.Equal(["Pictures", "Unnamed volume (not connected)"], Choices(bar, ".ns-filter-volume"));
+        Assert.Equal(["RAW, any kind", "JPEG", "RAW (CR3)"], Choices(bar, ".ns-filter-type"));
+        Assert.Equal(["On: every volume", "Camera: any camera", "File type: any type"], [Says(bar, ".ns-filter-volume"), Says(bar, ".ns-filter-camera"), Says(bar, ".ns-filter-type")]);
 
         bar.FindAll(".ns-filters input[type=date]")[0].Change("2024-06-01");
         bar.FindAll(".ns-filters input[type=date]")[1].Change("2024-06-30");
-        bar.Find(".ns-filter-volume").Change(s_card.ToString());
-        bar.Find(".ns-filter-camera").Change("Other 1");
-        bar.Find(".ns-filter-type").Change("raw");
-        var all = new PhotoFilter(s_card, null, "Other 1", "raw", new DateOnly(2024, 6, 1), new DateOnly(2024, 6, 30));
+        bar.Find($"input[value='{s_card}']").Change(true);
+        bar.Find("input[value='Other 1']").Change(true);
+        bar.Find("input[value=raw]").Change(true);
+        var all = new PhotoFilter([s_card], null, ["Other 1"], ["raw"], new DateOnly(2024, 6, 1), new DateOnly(2024, 6, 30));
         Assert.Equal(new SearchQuery(Filter: all), sent[^1]);
         Assert.Equal(5, sent.Count);
 
-        // A date field emptied, and "every volume", take the filter off.
+        // A date field emptied, and a box no longer ticked, take the filter off.
         bar.FindAll(".ns-filters input[type=date]")[0].Change(string.Empty);
-        bar.Find(".ns-filter-volume").Change(string.Empty);
-        Assert.Equal(new SearchQuery(Filter: all with { VolumeId = null, CapturedFrom = null }), sent[^1]);
+        bar.Find($"input[value='{s_card}']").Change(false);
+        Assert.Equal(new SearchQuery(Filter: all with { Volumes = [], CapturedFrom = null }), sent[^1]);
+    }
+
+    [Fact]
+    public void Several_can_be_chosen_of_one_filter_and_each_is_shown_and_taken_off_by_itself()
+    {
+        TwoVolumes();
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter([s_pictures], @"Photos\2024")));
+        bar.Find(".ns-filters-toggle").Click();
+        bar.WaitForAssertion(() => Assert.NotEmpty(bar.FindAll("input[value='Other 1']")));
+
+        // Ticked last to first; kept in the order of the list, so the same choices are one address.
+        bar.Find("input[value='Other 1']").Change(true);
+        bar.Find("input[value='Maker Model 7']").Change(true);
+        Assert.Equal(["Maker Model 7", "Other 1"], sent[^1].Filter.Cameras);
+        Assert.Equal("Camera: 2 cameras", Says(bar, ".ns-filter-camera"));
+        Assert.Equal(@"Photos\2024", sent[^1].Filter.Folder);
+
+        // A folder is on one volume, so with a second it is let go.
+        bar.Find($"input[value='{s_card}']").Change(true);
+        Assert.Equal(new PhotoFilter([s_pictures, s_card], null, ["Maker Model 7", "Other 1"]), sent[^1].Filter);
+        Assert.Equal(["On Pictures", "On Unnamed volume", "Maker Model 7", "Other 1"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        bar.FindAll(".ns-chip")[1].Click();
+        Assert.Equal(new PhotoFilter([s_card], null, ["Other 1"]), sent[^1].Filter);
+        Assert.False(bar.Find("input[value='Maker Model 7']").HasAttribute("checked"));
+        Assert.True(bar.Find("input[value='Other 1']").HasAttribute("checked"));
+    }
+
+    [Fact]
+    public void What_was_removed_leaves_the_keyboard_on_the_filters_button()
+    {
+        var (bar, _) = RenderBar(new SearchQuery("dog", Filter: new PhotoFilter(Cameras: ["a", "b"])));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        JSInterop.VerifyFocusAsyncInvoke(1);
+        bar.Find(".ns-show-all").Click();
+        JSInterop.VerifyFocusAsyncInvoke(2);
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.NotFound)]
+    [InlineData(System.Net.HttpStatusCode.Forbidden)]        // what a paired phone is told of anything not on its list
+    public void An_engine_too_old_to_filter_is_named_and_no_filter_is_offered(System.Net.HttpStatusCode answer)
+    {
+        Library.ChoicesFailure = new HttpRequestException("no such thing", null, answer);
+        var (bar, _) = RenderBar();
+
+        bar.Find(".ns-filters-toggle").Click();
+
+        bar.WaitForAssertion(() => Assert.Contains("older version that cannot filter", bar.Find(".ns-filters").TextContent, StringComparison.Ordinal));
+        Assert.Empty(bar.FindAll(".ns-filters input"));
     }
 
     [Fact]
     public void Each_filter_in_use_is_shown_and_can_be_taken_off_by_itself()
     {
         TwoVolumes();
-        var filter = new PhotoFilter(s_pictures, @"Photos\2024\Trip", "Other 1", "raw:cr3", new DateOnly(2024, 6, 1));
+        var filter = new PhotoFilter([s_pictures], @"Photos\2024\Trip", ["Other 1"], ["raw:cr3"], new DateOnly(2024, 6, 1));
         var (bar, sent) = RenderBar(new SearchQuery("dog", Filter: filter));
 
         bar.WaitForAssertion(() => Assert.Equal(
@@ -160,9 +218,9 @@ public sealed class SearchBarTests : UiTestContext
         Assert.Equal(@"Remove filter: Photos\2024\Trip on Pictures", bar.FindAll(".ns-chip")[1].GetAttribute("aria-label"));
 
         bar.FindAll(".ns-chip")[1].Click();
-        Assert.Equal(new SearchQuery("dog", Filter: filter with { VolumeId = null, Folder = null }), sent[^1]);
+        Assert.Equal(new SearchQuery("dog", Filter: filter with { Volumes = [], Folder = null }), sent[^1]);
         bar.FindAll(".ns-chip")[1].Click();
-        Assert.Equal(new SearchQuery("dog", Filter: new PhotoFilter(FileType: "raw:cr3", CapturedFrom: new DateOnly(2024, 6, 1))), sent[^1]);
+        Assert.Equal(new SearchQuery("dog", Filter: new PhotoFilter(FileTypes: ["raw:cr3"], CapturedFrom: new DateOnly(2024, 6, 1))), sent[^1]);
     }
 
     [Fact]
@@ -179,7 +237,7 @@ public sealed class SearchBarTests : UiTestContext
         Assert.Empty(bar.FindAll(".ns-filter-volume"));                   // one volume is nothing to choose
 
         bar.Find(".ns-filter-folder").Change($@"{volume}|Users\me\Photos");
-        Assert.Equal(new PhotoFilter(volume, @"Users\me\Photos"), sent[^1].Filter);
+        Assert.Equal(new PhotoFilter([volume], @"Users\me\Photos"), sent[^1].Filter);
         bar.WaitForAssertion(() => Assert.Equal(["any folder", "Photos", "2023", "2024"], Options(bar, ".ns-filter-folder")));
 
         bar.Find(".ns-filter-folder").Change($@"{volume}|Users\me\Photos\2024");
@@ -505,10 +563,10 @@ public sealed class HomeSearchTests : UiTestContext
 
         home.Find(".ns-filters-toggle").Click();
         home.WaitForAssertion(() => Assert.NotEmpty(home.FindAll(".ns-filter-camera")));
-        home.Find(".ns-filter-camera").Change("Other 1");
+        home.Find("input[value='Other 1']").Change(true);
 
         home.WaitForAssertion(() => Assert.Equal("1 photo", home.Find(".ns-found-count").TextContent));
-        Assert.Equal(new PhotoFilter(Camera: "Other 1"), Library.LastFilter);
+        Assert.Equal(new PhotoFilter(Cameras: ["Other 1"]), Library.LastFilter);
         Assert.Empty(Library.Searches);
         Assert.Equal("?camera=Other%201", Address);
 
@@ -527,7 +585,7 @@ public sealed class HomeSearchTests : UiTestContext
     {
         Navigation.NavigateTo("?q=dog&camera=Other%201");
         var home = Render<Home>();
-        home.WaitForAssertion(() => Assert.Equal(new SearchRequest("dog", TopK: SearchQuery.TopK, Filter: new PhotoFilter(Camera: "Other 1")), Assert.Single(Library.Searches)));
+        home.WaitForAssertion(() => Assert.Equal(new SearchRequest("dog", TopK: SearchQuery.TopK, Filter: new PhotoFilter(Cameras: ["Other 1"])), Assert.Single(Library.Searches)));
         Assert.Equal("dog", home.Find("input[type=search]").GetAttribute("value"));
         Assert.Equal("Other 1", home.Find(".ns-chip span").TextContent);
 
@@ -585,9 +643,10 @@ public sealed class SearchAddressTests
     [Fact]
     public void Everything_that_can_be_searched_for_or_filtered_by_comes_back_from_its_address()
     {
-        var filter = new PhotoFilter(Guid.NewGuid(), @"R&D = 100%\Üí + 🏖#1?", "Canon EOS R5", "raw:cr3", new DateOnly(2024, 2, 29), new DateOnly(2023, 1, 1));
+        var filter = new PhotoFilter([Guid.NewGuid()], @"R&D = 100%\Üí + 🏖#1?", ["Canon EOS R5", "R&D, two"], ["raw:cr3", "jpeg"], new DateOnly(2024, 2, 29), new DateOnly(2023, 1, 1));
         foreach (var query in (SearchQuery[])
-            [SearchQuery.None, new("cats & dogs = 100% + #1? 🐕"), new("dog", Filter: filter), new(SimilarTo: new LikePhoto(42), Filter: filter), new(Filter: filter)])
+            [SearchQuery.None, new("cats & dogs = 100% + #1? 🐕"), new("dog", Filter: filter), new(SimilarTo: new LikePhoto(42), Filter: filter), new(Filter: filter),
+             new(Filter: new PhotoFilter([Guid.NewGuid(), Guid.NewGuid()]))])
         {
             Assert.Equal(query, SearchAddress.Read("https://host/" + SearchAddress.Of(query)));
             Assert.Equal(query, SearchAddress.Read(SearchAddress.Of(query) + "#top"));
@@ -611,6 +670,12 @@ public sealed class SearchAddressTests
         Assert.Equal("red car", SearchAddress.Read("?q=red+car").Text);
         Assert.Equal(new SearchQuery(SimilarTo: new LikePhoto(7)), SearchAddress.Read("?q=dog&like=7"));
         Assert.Equal(SearchQuery.None, SearchAddress.Read("?q=" + new string('x', 501)));
+
+        // Nor what the engine would refuse: the same twice, too long, or a folder on two volumes.
+        var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal(new PhotoFilter(Cameras: ["a"]), SearchAddress.Read($"?camera=a&camera=a&camera={new string('x', 201)}").Filter);
+        Assert.Equal(new PhotoFilter([one]), SearchAddress.Read($"?volume={one}&folder={new string('x', 2001)}").Filter);
+        Assert.Equal(new PhotoFilter([one, two]), SearchAddress.Read($"?volume={one}&volume={two}&folder=x").Filter);
     }
 }
 
@@ -626,10 +691,11 @@ public sealed class FolderStepsTests
     public void It_starts_at_the_watched_folders_and_a_whole_volume_opens_at_its_top_level()
     {
         Assert.Equal([(@"me\Photos", @"me\Photos (Pictures)"), (null, "All of Card")], Steps(PhotoFilter.None));
-        Assert.Equal([(@"me\Photos", @"me\Photos")], Steps(new PhotoFilter(s_photos.VolumeId)));
-        Assert.Equal([("DCIM", "DCIM")], Steps(new PhotoFilter(s_whole.VolumeId), "DCIM"));
-        Assert.True(FolderSteps.NeedsInside(new PhotoFilter(s_whole.VolumeId), [s_photos, s_whole]));
-        Assert.False(FolderSteps.NeedsInside(new PhotoFilter(s_photos.VolumeId), [s_photos, s_whole]));
+        Assert.Equal([(@"me\Photos", @"me\Photos")], Steps(new PhotoFilter([s_photos.VolumeId])));
+        Assert.Equal([(@"me\Photos", @"me\Photos (Pictures)"), (null, "All of Card")], Steps(new PhotoFilter([s_photos.VolumeId, s_whole.VolumeId])));
+        Assert.Equal([("DCIM", "DCIM")], Steps(new PhotoFilter([s_whole.VolumeId]), "DCIM"));
+        Assert.True(FolderSteps.NeedsInside(new PhotoFilter([s_whole.VolumeId]), [s_photos, s_whole]));
+        Assert.False(FolderSteps.NeedsInside(new PhotoFilter([s_photos.VolumeId]), [s_photos, s_whole]));
     }
 
     [Fact]
@@ -637,10 +703,10 @@ public sealed class FolderStepsTests
     {
         Assert.Equal(
             [(@"me\Photos", "Photos"), (@"me\Photos\2024", "2024"), (@"me\Photos\2024\Trip", "Trip"), (@"me\Photos\2024\Trip\Day 1", "Day 1")],
-            Steps(new PhotoFilter(s_photos.VolumeId, @"me\Photos\2024\Trip"), "Day 1"));
-        Assert.Equal([("DCIM", "DCIM"), (@"DCIM\100", "100")], Steps(new PhotoFilter(s_whole.VolumeId, @"DCIM\100")));
+            Steps(new PhotoFilter([s_photos.VolumeId], @"me\Photos\2024\Trip"), "Day 1"));
+        Assert.Equal([("DCIM", "DCIM"), (@"DCIM\100", "100")], Steps(new PhotoFilter([s_whole.VolumeId], @"DCIM\100")));
 
         // Named by a bookmark, and watched no longer.
-        Assert.Equal([(@"old\Place", "Place")], Steps(new PhotoFilter(s_photos.VolumeId, @"old\Place")));
+        Assert.Equal([(@"old\Place", "Place")], Steps(new PhotoFilter([s_photos.VolumeId], @"old\Place")));
     }
 }

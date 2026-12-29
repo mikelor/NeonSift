@@ -1,0 +1,63 @@
+@* One filter of which several can be chosen: a button that says what is chosen, and under it
+   the choices with a box each. The list is a popover, so the browser itself puts it over the
+   photos, and closes it on Escape or a press beside it. *@
+<div class="ns-filter-choice @Class">
+    <span aria-hidden="true">@Label</span>
+    <button type="button" class="ns-choice-button" popovertarget="@Id" aria-label="@Label: @Summary">
+        <span>@Summary</span><span aria-hidden="true">▾</span>
+    </button>
+    <div class="ns-choice-list" id="@Id" popover role="group" aria-label="@Label">
+        @foreach (var choice in Choices)
+        {
+            <label @key="choice.Value">
+                <input type="checkbox" value="@choice.Value" checked="@Chosen.Contains(choice.Value)" @onchange="e => ToggleAsync(choice.Value, e.Value is true)" />
+                <span>@choice.Text</span>
+            </label>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>Names the list in the page, once.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>What the button says when nothing is chosen, which lets everything through.</summary>
+    [Parameter, EditorRequired]
+    public string Any { get; set; } = "";
+
+    /// <summary>What several of them are called: "2 cameras".</summary>
+    [Parameter, EditorRequired]
+    public string Several { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Choice> Choices { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Chosen { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<string>> ChosenChanged { get; set; }
+
+    private string Summary => Chosen.Count switch
+    {
+        0 => Any,
+        1 => Choices.FirstOrDefault(choice => choice.Value == Chosen[0])?.Text ?? Chosen[0],
+        var several => $"{several} {Several}",
+    };
+
+    // In the order of the list, whatever order they were ticked in: the same choices are then
+    // the same address, and the same step for Back.
+    private Task ToggleAsync(string value, bool chosen) => ChosenChanged.InvokeAsync(
+        [.. Choices.Select(choice => choice.Value).Where(known => known == value ? chosen : Chosen.Contains(known))]);
+
+    /// <param name="Value">What is chosen by it.</param>
+    /// <param name="Text">What a person reads.</param>
+    public sealed record Choice(string Value, string Text);
+}

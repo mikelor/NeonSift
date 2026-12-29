@@ -60,10 +60,10 @@ public sealed class PhotoFilterTests : IDisposable
     private static bool Passes(Row row, PhotoFilter filter)
     {
         var day = row.Taken is null ? (DateOnly?)null : DateOnly.ParseExact(row.Taken[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        return (filter.VolumeId is null || row.Volume == filter.VolumeId)
+        return (filter.Volumes.Count == 0 || filter.Volumes.Contains(row.Volume))
             && (filter.Folder is null || row.Path.StartsWith(filter.Folder + "\\", StringComparison.Ordinal))
-            && (filter.Camera is null || row.Model == filter.Camera)
-            && (filter.FileType is null || (filter.FileType == "raw" ? row.Type.StartsWith("raw:", StringComparison.Ordinal) : row.Type == filter.FileType))
+            && (filter.Cameras.Count == 0 || (row.Model is not null && filter.Cameras.Contains(row.Model)))
+            && (filter.FileTypes.Count == 0 || filter.FileTypes.Contains(row.Type) || (filter.FileTypes.Contains("raw") && row.Type.StartsWith("raw:", StringComparison.Ordinal)))
             && (filter.CapturedFrom is null || day >= filter.CapturedFrom)
             && (filter.CapturedTo is null || day <= filter.CapturedTo);
     }
@@ -90,13 +90,14 @@ public sealed class PhotoFilterTests : IDisposable
         for (var round = 0; round < 400; round++)
         {
             T? Maybe<T>(T value) where T : class => random.Next(2) == 0 ? value : null;
-            var volume = random.Next(2) == 0 ? (random.Next(2) == 0 ? s_volumeA : s_volumeB) : (Guid?)null;
+            string[] Some(params string[] from) => [.. from.Where(_ => random.Next(3) == 0)];      // none of them as often as not, sometimes several
+            Guid[] on = random.Next(4) switch { 0 => [s_volumeA], 1 => [s_volumeB], 2 => [s_volumeA, s_volumeB], _ => [] };
             var from = random.Next(2) == 0 ? new DateOnly(2023, 11, 1).AddDays(random.Next(100)) : (DateOnly?)null;
             var filter = new PhotoFilter(
-                volume,
-                volume is null ? null : Maybe(folders[1 + random.Next(folders.Length - 1)].TrimEnd('\\')),
-                Maybe(random.Next(2) == 0 ? "Canon EOS R5" : "iPhone 15 Pro"),
-                Maybe(random.Next(2) == 0 ? "raw" : types[random.Next(types.Length)]),
+                on,
+                on.Length != 1 ? null : Maybe(folders[1 + random.Next(folders.Length - 1)].TrimEnd('\\')),
+                Some("Canon EOS R5", "iPhone 15 Pro", "Never seen"),
+                Some(["raw", "png", .. types]),
                 from,
                 random.Next(2) == 0 ? (from ?? new DateOnly(2023, 11, 20)).AddDays(random.Next(60)) : null);
 
@@ -146,7 +147,7 @@ public sealed class PhotoFilterTests : IDisposable
 
         Assert.Equal([name], choices.Cameras);
         Assert.Equal(["heif", "jpeg"], choices.FileTypes);
-        Assert.Equal([photos[0].Id], database.Read(connection => AssetStore.ListFiltered(connection, new PhotoFilter(Camera: name))));
+        Assert.Equal([photos[0].Id], database.Read(connection => AssetStore.ListFiltered(connection, new PhotoFilter(Cameras: [name]))));
     }
 
     [Fact]
@@ -155,8 +156,8 @@ public sealed class PhotoFilterTests : IDisposable
         // Sorting, and reading rows for the name, is what made a filtered page take hundreds of milliseconds
         // (design 5.2). It comes back if the camera's name here and in the index drift apart.
         await using var database = Open();
-        var everything = new PhotoFilter(s_volumeA, "2024", "R5", "raw", new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31));
-        foreach (var filter in (PhotoFilter[])[everything, new(s_volumeA), new(s_volumeA, "2024"), new(Camera: "R5"), new(FileType: "jpeg")])
+        var everything = new PhotoFilter([s_volumeA], "2024", ["R5", "R6"], ["raw", "jpeg"], new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31));
+        foreach (var filter in (PhotoFilter[])[everything, new([s_volumeA]), new([s_volumeA, s_volumeB]), new([s_volumeA], "2024"), new(Cameras: ["R5"]), new(Cameras: ["R5", "R6"]), new(FileTypes: ["jpeg"])])
         {
             var operations = database.Read(connection =>
             {
@@ -201,7 +202,7 @@ public sealed class PhotoFilterTests : IDisposable
     {
         await using var database = Open();
         var lists = new FilteredLists(database);
-        var filter = new PhotoFilter(Camera: "R5");
+        var filter = new PhotoFilter(Cameras: ["R5"]);
         await AddAsync(database, [.. Enumerable.Range(0, 5).Select(i => new Row(s_volumeA, $"{i}.jpg", Model: "R5", Taken: $"2024-05-0{i + 1}T10:00:00"))]);
         (string[] Names, long Total) Page(int skip, int take)
         {
@@ -232,12 +233,17 @@ public sealed class PhotoFilterTests : IDisposable
     [Fact]
     public void What_was_not_chosen_is_nothing_and_what_cannot_be_used_is_refused_with_a_reason()
     {
-        Assert.Equal(PhotoFilter.None, PhotoFilterRules.Normalize(new PhotoFilter(Folder: @"\", Camera: " ", FileType: "")));
-        Assert.Equal(@"a\b", PhotoFilterRules.Normalize(new PhotoFilter(s_volumeA, @"a\b\")).Folder);
+        Assert.Equal(PhotoFilter.None, PhotoFilterRules.Normalize(new PhotoFilter(Folder: @"\", Cameras: [" ", null!], FileTypes: [""])));
+        Assert.Equal(@"a\b", PhotoFilterRules.Normalize(new PhotoFilter([s_volumeA], @"a\b\")).Folder);
+        Assert.Equal(
+            PhotoFilterRules.Normalize(new PhotoFilter([s_volumeA, s_volumeB], Cameras: ["b", "a"], FileTypes: ["jpeg", "raw"])),
+            PhotoFilterRules.Normalize(new PhotoFilter([s_volumeB, s_volumeA, s_volumeB], Cameras: ["a", "b", "a"], FileTypes: ["raw", "jpeg"])));
         Assert.Null(PhotoFilterRules.Problem(PhotoFilter.None));
+        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter([s_volumeA, s_volumeB], "2024")));       // on which of the two?
+        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(Cameras: [.. Enumerable.Range(0, 101).Select(i => $"Camera {i}")])));
         Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(Folder: "2024")));
-        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(s_volumeA, new string('x', 2001))));
-        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(Camera: new string('x', 201))));
+        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter([s_volumeA], new string('x', 2001))));
+        Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(Cameras: [new string('x', 201)])));
         Assert.NotNull(PhotoFilterRules.Problem(new PhotoFilter(CapturedFrom: new DateOnly(2024, 2, 1), CapturedTo: new DateOnly(2024, 1, 1))));
     }
 }
@@ -287,12 +293,14 @@ public sealed class PhotoFilterApiTests : IAsyncDisposable
             return [.. page.Items.Select(item => item.FileName)];
         }
 
-        Assert.Equal(["two.jpg", "other.jpg", "one.jpg"], await NamesAsync(new PhotoFilter(root.VolumeId, folder)));
-        Assert.Equal(["two.jpg", "one.jpg"], await NamesAsync(new PhotoFilter(root.VolumeId, folder, camera)));
-        Assert.Equal(["one.jpg"], await NamesAsync(new PhotoFilter(root.VolumeId, folder, camera, "jpeg", new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 31))));
-        Assert.Empty(await NamesAsync(new PhotoFilter(FileType: "raw")));
+        Assert.Equal(["two.jpg", "other.jpg", "one.jpg"], await NamesAsync(new PhotoFilter([root.VolumeId], folder)));
+        Assert.Equal(["two.jpg", "one.jpg"], await NamesAsync(new PhotoFilter([root.VolumeId], folder, [camera])));
+        Assert.Equal(["one.jpg"], await NamesAsync(new PhotoFilter([root.VolumeId], folder, [camera], ["jpeg"], new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 31))));
+        Assert.Empty(await NamesAsync(new PhotoFilter(FileTypes: ["raw"])));
+        Assert.Equal(["two.jpg", "three.jpg", "other.jpg", "one.jpg"], await NamesAsync(new PhotoFilter([root.VolumeId, Guid.NewGuid()], null, [camera, "Snapper 4"], ["raw", "jpeg"])));
+        Assert.Empty(await NamesAsync(new PhotoFilter([root.VolumeId], new string('Ü', PhotoFilter.MaxFolderLength))));     // 12 KB of address, and still an answer
 
-        var second = await client.GetAssetsAsync(1, 1, new PhotoFilter(Camera: camera), Token);
+        var second = await client.GetAssetsAsync(1, 1, new PhotoFilter(Cameras: [camera]), Token);
         Assert.Equal((3L, 1, "three.jpg"), (second.Total, second.Skip, Assert.Single(second.Items).FileName));
         Assert.Equal(4, (await client.GetAssetsAsync(filter: PhotoFilter.None, cancellationToken: Token)).Total);
     }
