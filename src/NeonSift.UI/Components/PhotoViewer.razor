@@ -126,6 +126,10 @@
     [CascadingParameter]
     public HostContext? HostContext { get; set; }
 
+    /// <summary>What narrows the catalog that <see cref="Index"/> counts through; not read when <see cref="Items"/> is set.</summary>
+    [Parameter]
+    public PhotoFilter Filter { get; set; } = PhotoFilter.None;
+
     /// <summary>The photo's position in the catalog, newest first.</summary>
     [Parameter, EditorRequired]
     public int Index { get; set; }
@@ -217,7 +221,7 @@
             }
             else
             {
-                var page = await Client.GetAssetsAsync(Index, 1);
+                var page = await Client.GetAssetsAsync(Index, 1, Filter);
                 if (_loaded != Index)
                 {
                     return;

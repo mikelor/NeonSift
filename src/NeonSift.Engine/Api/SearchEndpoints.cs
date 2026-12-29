@@ -14,10 +14,11 @@ internal static class SearchEndpoints
     }
 
     /// <summary>
-    /// The longest search allowed is 500 characters. Kestrel's own limit is 30 MB, all of which
+    /// The longest search allowed is 500 characters, and a folder to search in 2,000 more, each
+    /// up to six bytes when written as an escape. Kestrel's own limit is 30 MB, all of which
     /// would be read and parsed before the length check could refuse it.
     /// </summary>
-    internal const long MaxRequestBytes = 16 * 1024;
+    internal const long MaxRequestBytes = 32 * 1024;
 
     private sealed record BodyLimit(long? MaxRequestBodySize) : IRequestSizeLimitMetadata;
 

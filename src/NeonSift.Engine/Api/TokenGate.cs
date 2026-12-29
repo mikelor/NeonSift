@@ -60,6 +60,9 @@ internal static partial class TokenGate
     /// That is meant: it repairs what the device is looking at, is found by a key from the
     /// catalog and takes no path, and without it a paired device would see a gap that only
     /// someone at the computer could fill.
+    /// Under <c>/assets/</c> are one photo's details, the cameras and file types there are, and
+    /// the folders inside a folder. The last says no more than the details of the photos in
+    /// them already do: it is read from the catalog, never the disk.
     /// </remarks>
     public static bool DeviceMay(string method, PathString path)
     {

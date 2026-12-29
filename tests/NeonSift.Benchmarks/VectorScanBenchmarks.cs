@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using BenchmarkDotNet.Attributes;
+using NeonSift.Contracts;
 using NeonSift.Engine.Search;
 
 namespace NeonSift.Benchmarks;
@@ -30,6 +31,7 @@ public class VectorScanBenchmarks
     private Half[] _halves = [];
     private sbyte[] _bytes = [];
     private float[] _query = [];
+    private ScanFilter _everyFilter;
     private sbyte[] _queryBytes = [];
 
     [Params(100_000)]
@@ -51,10 +53,15 @@ public class VectorScanBenchmarks
             vector.CopyTo(block.Append(out var slot));
             TensorPrimitives.ConvertToHalf(vector, _halves.AsSpan(i * Dimensions, Dimensions));
             Quantize(vector, _bytes.AsSpan(i * Dimensions, Dimensions));
-            rows[i] = new IndexRow(i + 1, slot, i % 3, 730_000 + (i % 3650));
+            rows[i] = new IndexRow(i + 1, slot, i % 3, 730_000 + (i % 3650), Camera: i % 8, FileType: i % 5, Folder: i % 2000);
         }
 
-        _index = new IndexSnapshot(Dimensions, block.Chunks, rows, [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()], 1, "bench");
+        Guid[] volumes = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+        _index = new IndexSnapshot(Dimensions, block.Chunks, rows, volumes, 1, "bench", new IndexNames(
+            [.. Enumerable.Range(0, 8).Select(i => $"Camera {i}")],
+            ["jpeg", "heif", "png", "raw:cr3", "raw:nef"],
+            [.. Enumerable.Range(0, 2000).Select(i => (i % 3, $@"Photos\{2000 + i % 20}\{i}"))]));
+        _everyFilter = _index.Translate(new PhotoFilter(volumes[0], "Photos", "Camera 0", "jpeg", DateOnly.MinValue, DateOnly.MaxValue))!.Value;
         _query = new float[Dimensions];
         Fill(random, _query);
         _queryBytes = new sbyte[Dimensions];
@@ -91,6 +98,14 @@ public class VectorScanBenchmarks
     /// <summary>A third of the rows pass the volume filter and a tenth of those the dates: the filter is cheaper than the dot product it saves.</summary>
     [Benchmark]
     public int Fp32Filtered() => _index.Scan(_query, TopK, ScanFilter.None with { Volume = 1, FromDay = 730_000, ToDay = 730_364 }).Length;
+
+    /// <summary>Volume, folder, camera, file type and dates together: the most tests a row can be put to.</summary>
+    [Benchmark]
+    public int Fp32EveryFilter() => _index.Scan(_query, TopK, _everyFilter).Length;
+
+    /// <summary>A file type two rows in five have: the filter saves less than half of the work.</summary>
+    [Benchmark]
+    public int Fp32Raw() => _index.Scan(_query, TopK, _index.Translate(new PhotoFilter(FileType: PhotoFilter.AnyRaw))!.Value).Length;
 
     [Benchmark]
     public int Fp16() => Scan(Environment.ProcessorCount, Fp16Score);

@@ -190,13 +190,18 @@ internal sealed partial class SearchIndex(
 
         var volumes = new List<Guid>();
         var volumeIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var cameras = new Names();
+        var fileTypes = new Names();
+        var folders = new List<(int Volume, string Path)>();
+        var foldersOf = new List<Names>();             // by volume; each numbers its own paths
         var rows = new List<IndexRow>(_slots.Count);
         var hashBuffer = new byte[16];
 
         // julianday counts from noon, so half a day is added before the fraction is dropped.
         using (var command = connection.Command(
-            """
-            SELECT AssetId, ContentHash, VolumeId, CAST(julianday(substr(CapturedAt, 1, 10)) + 0.5 AS INTEGER)
+            $"""
+            SELECT AssetId, ContentHash, VolumeId, CAST(julianday(substr(CapturedAt, 1, 10)) + 0.5 AS INTEGER),
+                   {AssetStore.CameraName}, MediaType, RelativePath
             FROM Assets
             WHERE PipelineState = @searchable AND ContentHash IS NOT NULL;
             """, transaction))
@@ -250,6 +255,7 @@ internal sealed partial class SearchIndex(
                     volume = volumes.Count;
                     volumeIndex[volumeText] = volume;
                     volumes.Add(volumeId);
+                    foldersOf.Add(new Names());
                 }
 
                 // A date SQLite reads as something outside the calendar counts as no date.
@@ -259,7 +265,18 @@ internal sealed partial class SearchIndex(
                     day = (int)dayNumber;
                 }
 
-                rows.Add(new IndexRow(reader.GetInt64(0), slot, volume, day));
+                var path = reader.GetString(6);
+                var folder = foldersOf[volume].IndexOf(path.AsSpan(0, Math.Max(0, path.LastIndexOf('\\'))), folders.Count, out var added);
+                if (added is not null)
+                {
+                    folders.Add((volume, added));
+                }
+
+                rows.Add(new IndexRow(
+                    reader.GetInt64(0), slot, volume, day,
+                    reader.IsDBNull(4) ? IndexRow.NoCamera : cameras.IndexOf(reader.GetString(4)),
+                    fileTypes.IndexOf(reader.GetString(5)),
+                    folder));
             }
         }
 
@@ -267,7 +284,8 @@ internal sealed partial class SearchIndex(
         var sorted = rows.ToArray();
         Array.Sort(sorted, static (a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.AssetId.CompareTo(b.AssetId));
 
-        var snapshot = new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})");
+        var snapshot = new IndexSnapshot(model.Dimensions, vectors.Chunks, sorted, [.. volumes], model.ModelId, $"{model.Name} ({model.Version})",
+            new IndexNames(cameras.InOrder(), fileTypes.InOrder(), [.. folders]));
 
         // Vectors are only ever added: one whose photos have all gone keeps its place. When
         // a quarter of them (and more than a handful) belong to no photo, the block is let
@@ -290,6 +308,31 @@ internal sealed partial class SearchIndex(
         }
 
         return (snapshot, loaded, all, unreadable);
+    }
+
+    /// <summary>Gives each different text a number, the first one 0, without keeping a copy of every repeat.</summary>
+    private sealed class Names
+    {
+        private readonly Dictionary<string, int> _known = new(StringComparer.Ordinal);
+
+        public int IndexOf(ReadOnlySpan<char> text) => IndexOf(text, _known.Count, out _);
+
+        /// <param name="next">The number to give a text not seen before.</param>
+        /// <param name="added">That text, when it was new.</param>
+        public int IndexOf(ReadOnlySpan<char> text, int next, out string? added)
+        {
+            added = null;
+            var known = _known.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (known.TryGetValue(text, out var index))
+            {
+                return index;
+            }
+
+            _known[added = text.ToString()] = next;
+            return next;
+        }
+
+        public string[] InOrder() => [.. _known.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
     }
 
     /// <summary>Below this many, vectors no photo uses are not worth reading the index again for.</summary>

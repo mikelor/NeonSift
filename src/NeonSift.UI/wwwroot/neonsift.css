@@ -18,12 +18,15 @@
     --ns-amber: #e2a93b;
     --ns-ok: #8fbf9a;
     --ns-bar: 2.25rem;
+    --ns-header: 3.1rem;
     --ns-gap: 3px;
     --ns-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
     --ns-body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
+
+html { scroll-padding-bottom: calc(var(--ns-bar) + 4px); }   /* the strip at the bottom covers that much */
 
 html, body {
     margin: 0;
@@ -44,13 +47,14 @@ a { color: inherit; }
 
 /* Shell */
 .ns-shell { min-height: 100vh; padding-bottom: var(--ns-bar); }
-.ns-header { display: flex; align-items: baseline; gap: 2rem; padding: .7rem 1.25rem; border-bottom: 1px solid var(--ns-rule); position: sticky; top: 0; z-index: 5; background: var(--ns-ground); }
+.ns-header { display: flex; align-items: center; gap: 2rem; height: var(--ns-header); padding: 0 1.25rem; border-bottom: 1px solid var(--ns-rule); position: sticky; top: 0; z-index: 5; background: var(--ns-ground); }
 .ns-wordmark { font-family: var(--ns-display); font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; text-decoration: none; }
 .ns-wordmark::after { content: ""; display: inline-block; width: .42em; height: .42em; margin-left: .18em; border-radius: 50%; background: var(--ns-neon); box-shadow: 0 0 .5em var(--ns-neon); }
 .ns-nav { display: flex; gap: 1.25rem; }
 .ns-nav a { color: var(--ns-muted); text-decoration: none; padding: .15rem 0; border-bottom: 2px solid transparent; }
 .ns-nav a:hover { color: var(--ns-text); }
 .ns-nav a.active { color: var(--ns-text); border-bottom-color: var(--ns-neon); }
+.ns-subnav { padding: .6rem 1.25rem 0; }
 .ns-main { padding: 2rem 1.25rem; max-width: 56rem; }
 .ns-main-wide { padding: 0; max-width: none; }
 .ns-muted { color: var(--ns-muted); }
@@ -76,7 +80,7 @@ a { color: inherit; }
 .ns-empty { padding: 4rem 1.25rem; max-width: 40rem; }
 
 /* Search */
-.ns-search { display: block; padding: .75rem 1.25rem .6rem; border-bottom: 1px solid var(--ns-rule); }
+.ns-search { display: block; position: sticky; top: var(--ns-header); z-index: 4; background: var(--ns-ground); padding: .75rem 1.25rem .6rem; border-bottom: 1px solid var(--ns-rule); }
 .ns-search-line { display: flex; align-items: center; gap: .6rem; }
 .ns-search-box { flex: 1 1 auto; min-width: 0; max-width: 46rem; font: inherit; font-size: 1.05rem; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .5rem .8rem; }
 .ns-search-box::placeholder { color: var(--ns-muted); }
@@ -85,9 +89,19 @@ a { color: inherit; }
 .ns-like img { width: 2.3rem; height: 2.3rem; object-fit: cover; display: block; }
 .ns-like-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-like:not(:has(img)) { padding: .5rem .75rem; }
+.ns-filters-toggle, .ns-show-all { flex: none; }
+.ns-tight { display: none; }
+.ns-filters-toggle[aria-expanded="true"] { border-color: var(--ns-neon); }
+.ns-chips { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: .6rem 0 0; padding: 0; }
+.ns-chips li { min-width: 0; }
+.ns-chip { display: flex; gap: .5rem; max-width: 20rem; font: inherit; font-size: .9rem; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-neon); border-radius: 999px; padding: .1rem .7rem .15rem; cursor: pointer; }
+.ns-chip > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-chip > :last-child { color: var(--ns-muted); }
+.ns-chip:hover > :last-child { color: var(--ns-text); }
+.ns-filters[hidden] { display: none; }
 .ns-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; margin-top: .6rem; color: var(--ns-muted); font-size: .92rem; }
 .ns-filters label { display: flex; align-items: center; gap: .45rem; }
-.ns-filters input, .ns-filters select { font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .2rem .5rem; color-scheme: dark; }
+.ns-filters input, .ns-filters select { max-width: 16rem; font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .2rem .5rem; color-scheme: dark; }
 .ns-found-count { margin: 0; padding: .6rem 1.25rem; max-width: none; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
 .ns-found-stale + .ns-found-grid { opacity: .55; }
 .ns-found-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); padding-left: var(--ns-gap); }
@@ -203,20 +217,32 @@ body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
 .ns-gate, .ns-pair { --ns-ground: var(--ns-night); --ns-surface: #101b2b; --ns-rule: #24344a; --ns-text: #f2fbff; --ns-muted: #9fb1c7; color: var(--ns-text); }
 
 @media (max-width: 720px) {
-    .ns-header { gap: 1rem; padding: .6rem .75rem; }
-    /* Five entries and the wordmark on a phone held upright: closer together, and never wrapped. */
+    .ns-header { gap: 1rem; padding: 0 .75rem; }
+    /* Over the photos only the search and its filters stay; the menu scrolls away and leaves them the room. */
+    .ns-header:has(~ .ns-main .ns-search) { position: static; }
+    .ns-subnav { padding: .6rem .75rem 0; }
     .ns-nav { gap: .85rem; white-space: nowrap; }
     .ns-wordmark { white-space: nowrap; }
-    .ns-main { padding: 1.25rem .75rem; }
+    .ns-main:not(.ns-main-wide) { padding: 1.25rem .75rem; }
     .ns-viewer { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
     .ns-inspector { border-left: 0; border-top: 1px solid var(--ns-rule); }
     .ns-step { opacity: .7; }
     .ns-statusbar { padding: 0 .75rem; }
     .ns-statusbar-detail { display: none; }
-    .ns-search { padding: .6rem .75rem .5rem; }
+    .ns-search { top: 0; padding: .5rem .75rem; }
     .ns-search-line { flex-wrap: wrap; }
-    .ns-search-box { flex-basis: 100%; order: 2; }
+    .ns-search-box { flex-basis: 45%; }
+    /* One line for all of it: every line the search keeps is a line the photos lose. */
+    .ns-roomy { display: none; }
+    .ns-tight { display: inline; }
+    .ns-show-all { padding-inline: .4rem; }
     .ns-like { max-width: 100%; }
+    /* One line that is swiped sideways: however many filters, the photos keep their room. */
+    .ns-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; margin-top: .5rem; padding-bottom: .15rem; }
+    .ns-chips li { flex: none; }
+    .ns-filters { display: grid; grid-template-columns: 1fr 1fr; max-height: 45vh; overflow-y: auto; }
+    .ns-filters label { display: grid; gap: .1rem; min-width: 0; }
+    .ns-filters input, .ns-filters select { width: 100%; max-width: none; min-width: 0; }
     .ns-found-count { padding: .5rem .75rem; }
     .ns-found-grid { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 }
@@ -253,7 +279,9 @@ body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
     .ns-nav a { padding: .6rem 0; }
     .ns-button { min-height: 2.75rem; }
     .ns-statusbar .ns-button { min-height: 0; }
-    .ns-field input, .ns-search-box { min-height: 2.75rem; }
+    .ns-field input, .ns-search-box, .ns-filters input, .ns-filters select, .ns-chip { min-height: 2.75rem; }
+    .ns-chip { align-items: center; }
+    .ns-chips { scrollbar-width: none; }
     .ns-close { top: .5rem; right: .5rem; background: rgb(17 17 18 / .7); color: var(--ns-text); }
 }
 @media (max-width: 420px) {

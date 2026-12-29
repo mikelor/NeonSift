@@ -1,4 +1,5 @@
 using System.Globalization;
+using NeonSift.Contracts;
 using NeonSift.UI.Services;
 
 namespace NeonSift.UI.Tests;
@@ -41,7 +42,7 @@ public sealed class GridPagerTests : IDisposable
     {
         var client = Library(count: 10, perMonth: 4);
 
-        var (rows, total) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 3, columns: 3, Token);
+        var (rows, total) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 3, columns: 3, PhotoFilter.None, Token);
 
         Assert.Equal(10, total);
         Assert.Equal([0, 1, 2], rows.Select(row => row.Index));
@@ -59,8 +60,8 @@ public sealed class GridPagerTests : IDisposable
         var client = Library(count: 40, perMonth: 4);
 
         // Row 4 at 3 a row starts at photo 12, which is the first of its month; row 5 at photo 15 is not.
-        var (fromTwelve, _) = await GridPager.LoadRowsAsync(client, firstRow: 4, rowCount: 1, columns: 3, Token);
-        var (fromFifteen, _) = await GridPager.LoadRowsAsync(client, firstRow: 5, rowCount: 1, columns: 3, Token);
+        var (fromTwelve, _) = await GridPager.LoadRowsAsync(client, firstRow: 4, rowCount: 1, columns: 3, PhotoFilter.None, Token);
+        var (fromFifteen, _) = await GridPager.LoadRowsAsync(client, firstRow: 5, rowCount: 1, columns: 3, PhotoFilter.None, Token);
 
         Assert.Equal(["September 2026", null, null], fromTwelve[0].Cells.Select(cell => cell.MonthLabel));
         Assert.Equal([12, 13, 14], fromTwelve[0].Cells.Select(cell => cell.Index));
@@ -76,8 +77,8 @@ public sealed class GridPagerTests : IDisposable
     {
         var client = Library(count: 10, perMonth: 100);
 
-        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 2, rowCount: 5, columns: 4, Token);
-        var (past, total) = await GridPager.LoadRowsAsync(client, firstRow: 50, rowCount: 5, columns: 4, Token);
+        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 2, rowCount: 5, columns: 4, PhotoFilter.None, Token);
+        var (past, total) = await GridPager.LoadRowsAsync(client, firstRow: 50, rowCount: 5, columns: 4, PhotoFilter.None, Token);
 
         var row = Assert.Single(rows);
         Assert.Equal((2, 2), (row.Index, row.Cells.Count));
@@ -91,8 +92,8 @@ public sealed class GridPagerTests : IDisposable
     {
         var client = Library(count: 10, perMonth: 100);
 
-        var (atStart, totalAtStart) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 0, columns: 4, Token);
-        var (later, totalLater) = await GridPager.LoadRowsAsync(client, firstRow: 1, rowCount: 0, columns: 4, Token);
+        var (atStart, totalAtStart) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 0, columns: 4, PhotoFilter.None, Token);
+        var (later, totalLater) = await GridPager.LoadRowsAsync(client, firstRow: 1, rowCount: 0, columns: 4, PhotoFilter.None, Token);
 
         // A list control measuring itself asks for nothing; that must not read as an empty catalog.
         Assert.Empty(atStart);
@@ -105,7 +106,7 @@ public sealed class GridPagerTests : IDisposable
     {
         var client = Library(count: 1300, perMonth: 1300);
 
-        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 1, rowCount: 120, columns: 10, Token);
+        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 1, rowCount: 120, columns: 10, PhotoFilter.None, Token);
 
         Assert.Equal(120, rows.Count);
         Assert.Equal(Enumerable.Range(10, 1200), rows.SelectMany(row => row.Cells).Select(cell => cell.Index));
@@ -121,7 +122,7 @@ public sealed class GridPagerTests : IDisposable
         client.Assets.Add(LibraryClient.Photo(2));
         client.Assets.Add(LibraryClient.Photo(3));
 
-        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 1, columns: 3, Token);
+        var (rows, _) = await GridPager.LoadRowsAsync(client, firstRow: 0, rowCount: 1, columns: 3, PhotoFilter.None, Token);
 
         Assert.Equal(["December 2026", "No date", null], rows[0].Cells.Select(cell => cell.MonthLabel));
     }

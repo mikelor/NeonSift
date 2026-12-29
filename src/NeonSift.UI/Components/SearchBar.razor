@@ -2,7 +2,7 @@
 @inject INeonSiftClient Client
 @inject IJSRuntime Js
 
-<search class="ns-search">
+<search class="ns-search" @ref="_bar">
     <div class="ns-search-line">
         @if (Query.SimilarTo is { } photo)
         {
@@ -11,7 +11,7 @@
                 {
                     <img src="@Client.GetThumbnailUrl(key)" alt="" />
                 }
-                <span class="ns-like-name">Like @photo.FileName</span>
+                <span class="ns-like-name">Like @(photo.FileName ?? "this photo")</span>
             </span>
         }
         <input type="search"
@@ -24,74 +24,144 @@
                spellcheck="false"
                maxlength="500"
                @oninput="OnTyped"
+               @onblur="SettleAsync"
                @onkeydown="OnKeyAsync" />
+        <button type="button" class="ns-button ns-filters-toggle" aria-expanded="@(_open ? "true" : "false")" aria-controls="ns-filters" @onclick="ToggleAsync">Filters</button>
         @if (Query.IsActive || Query.HasFilters)
         {
-            <button type="button" class="ns-button ns-button-quiet" @onclick="ClearAsync">Show all photos</button>
+            <button type="button" class="ns-button ns-button-quiet ns-show-all" @onclick="ClearAsync"><span class="ns-roomy">Show all photos</span><span class="ns-tight">Clear</span></button>
         }
     </div>
 
-    @if (Query.IsActive || Query.HasFilters)
+    @if (Query.HasFilters)
     {
-        <div class="ns-filters" role="group" aria-label="Narrow the search">
+        <ul class="ns-chips" aria-label="Filters in use">
+            @foreach (var chip in FilterText.Chips(Query.Filter, _volumes))
+            {
+                <li @key="chip.Text">
+                    <button type="button" class="ns-chip" title="@chip.Detail" aria-label="Remove filter: @(chip.Detail ?? chip.Text)" @onclick="() => FilterAsync(chip.Without)">
+                        <span>@chip.Text</span><span aria-hidden="true">×</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+
+    <div class="ns-filters" id="ns-filters" role="group" aria-label="Narrow the photos" hidden="@(!_open)">
+        @if (_open)
+        {
+            @* The choices have keys: the lists grow while one is chosen, and a browser goes on
+               showing the place that was chosen, whatever name is written there next. *@
             <label>
                 <span>Taken from</span>
-                <input type="date" value="@Format(Query.From)" @onchange="e => SetAsync(Query with { From = Parse(e.Value) })" />
+                <input type="date" value="@SearchAddress.Day(Query.Filter.CapturedFrom)" @onchange="e => FilterAsync(Query.Filter with { CapturedFrom = SearchAddress.Day(e.Value?.ToString()) })" />
             </label>
             <label>
                 <span>to</span>
-                <input type="date" value="@Format(Query.To)" @onchange="e => SetAsync(Query with { To = Parse(e.Value) })" />
+                <input type="date" value="@SearchAddress.Day(Query.Filter.CapturedTo)" @onchange="e => FilterAsync(Query.Filter with { CapturedTo = SearchAddress.Day(e.Value?.ToString()) })" />
             </label>
             @if (_volumes.Count > 1)
             {
                 <label>
                     <span>On</span>
-                    <select @onchange="e => SetAsync(Query with { VolumeId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null })">
-                        <option value="" selected="@(Query.VolumeId is null)">every volume</option>
+                    <select class="ns-filter-volume" value="@Query.Filter.VolumeId?.ToString()" @onchange="e => FilterAsync(Query.Filter with { VolumeId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null, Folder = null })">
+                        <option value="">every volume</option>
                         @foreach (var volume in _volumes)
                         {
-                            <option value="@volume.VolumeId" selected="@(Query.VolumeId == volume.VolumeId)">
-                                @(volume.Label.Length == 0 ? "Unnamed volume" : volume.Label)@(volume.IsOnline ? null : " (not connected)")
-                            </option>
+                            <option value="@volume.VolumeId.ToString()" @key="volume.VolumeId">@FilterText.Volume(volume)@(volume.IsOnline ? null : " (not connected)")</option>
                         }
                     </select>
                 </label>
             }
-        </div>
-    }
+            @if (_folders.Count > 0)
+            {
+                <label>
+                    <span>In</span>
+                    <select class="ns-filter-folder" value="@ChosenFolder" @onchange="e => MoveToAsync(e.Value?.ToString())">
+                        <option value="">any folder</option>
+                        @foreach (var step in _folders)
+                        {
+                            <option value="@step.Key" @key="step.Key">@step.Label</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (Cameras.Count > 0)
+            {
+                <label>
+                    <span>Camera</span>
+                    <select class="ns-filter-camera" value="@(Query.Filter.Camera ?? "")" @onchange="e => FilterAsync(Query.Filter with { Camera = Chosen(e) })">
+                        <option value="">any camera</option>
+                        @foreach (var camera in Cameras)
+                        {
+                            <option value="@camera" @key="camera">@camera</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (FileTypes.Count > 0)
+            {
+                <label>
+                    <span>File type</span>
+                    <select class="ns-filter-type" value="@(Query.Filter.FileType ?? "")" @onchange="e => FilterAsync(Query.Filter with { FileType = Chosen(e) })">
+                        <option value="">any type</option>
+                        @foreach (var type in FileTypes)
+                        {
+                            <option value="@type" @key="type">@FilterText.FileType(type)</option>
+                        }
+                    </select>
+                </label>
+            }
+        }
+    </div>
 </search>
 
 @code {
+    private ElementReference _bar;
     private ElementReference _box;
     private IJSObjectReference? _module;
     private IJSObjectReference? _shortcut;
+    private IJSObjectReference? _header;
     private CancellationTokenSource? _pause;
     private IReadOnlyList<VolumeInfo> _volumes = [];
     private string _typed = string.Empty;
     private SearchQuery? _shown;
+    private bool _fromTop;
+
+    private bool _open;
+    private FilterChoices _choices = new([], []);
+    private IReadOnlyList<RootInfo> _roots = [];
+    private IReadOnlyList<FolderStep> _folders = [];
+    private (Guid? VolumeId, string? Folder)? _foldersFor;
 
     /// <summary>The search as it stands. The bar never changes it in place; it raises <see cref="QueryChanged"/>.</summary>
     [Parameter, EditorRequired]
     public SearchQuery Query { get; set; } = SearchQuery.None;
 
     [Parameter]
-    public EventCallback<SearchQuery> QueryChanged { get; set; }
+    public EventCallback<SearchChange> QueryChanged { get; set; }
 
     /// <summary>How long typing must stop before a search is sent. Enter sends at once.</summary>
     [Parameter]
     public TimeSpan Pause { get; set; } = TimeSpan.FromMilliseconds(280);
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        // The box follows the query when someone else changed it (find similar, cleared),
+        // The box follows the query when someone else changed it (find similar, cleared, Back),
         // not while the person is typing ahead of the pause.
         if (!ReferenceEquals(_shown, Query))
         {
+            _fromTop |= _shown is not null && SearchAddress.Of(_shown) != SearchAddress.Of(Query);
             _shown = Query;
             if (!string.Equals(_typed.Trim(), Query.Text.Trim(), StringComparison.Ordinal))
             {
                 _typed = Query.Text;
             }
+        }
+
+        if (_open)
+        {
+            await ListFoldersAsync();
         }
     }
 
@@ -103,21 +173,29 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            // Without the list there is no volume filter; the search itself says when the engine is away.
+            // Without the list there is no volume filter; the photos themselves say when the engine is away.
         }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-        {
-            return;
-        }
-
         try
         {
+            if (!firstRender)
+            {
+                // Other photos: they are looked at from the first, wherever the last ones were left.
+                if (_fromTop && _module is not null)
+                {
+                    _fromTop = false;
+                    await _module.InvokeVoidAsync("toTop");
+                }
+
+                return;
+            }
+
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/NeonSift.UI/neonsift.js");
             _shortcut = await _module.InvokeAsync<IJSObjectReference>("focusOnSlash", _box);
+            _header = await _module.InvokeAsync<IJSObjectReference>("keepClearOf", _bar);
         }
         catch (JSDisconnectedException)
         {
@@ -150,7 +228,7 @@
         // failure in whoever listens for the query is handed to Blazor here, or nobody sees it.
         try
         {
-            await InvokeAsync(SendTypedAsync);
+            await InvokeAsync(() => SendTypedAsync(typing: true));
         }
         catch (Exception ex)
         {
@@ -162,8 +240,7 @@
     {
         if (e.Key == "Enter")
         {
-            _pause?.Cancel();
-            await SendTypedAsync();
+            await SettleAsync();
         }
         else if (e.Key == "Escape" && (Query.IsActive || _typed.Length > 0))
         {
@@ -171,28 +248,112 @@
         }
     }
 
+    /// <summary>Enter, or the person leaving the box: what is typed is sent now, and what is typed next is another search.</summary>
+    private Task SettleAsync()
+    {
+        _pause?.Cancel();
+        return SendTypedAsync(typing: false);
+    }
+
     // Words replace a photo being compared against: a search is one or the other.
-    private Task SendTypedAsync() =>
-        string.IsNullOrWhiteSpace(_typed) && Query.SimilarTo is not null
-            ? Task.CompletedTask
-            : string.Equals(_typed.Trim(), Query.Text.Trim(), StringComparison.Ordinal) && Query.SimilarTo is null
-                ? Task.CompletedTask
-                : SetAsync(Query with { Text = _typed, SimilarTo = string.IsNullOrWhiteSpace(_typed) ? Query.SimilarTo : null });
+    private Task SendTypedAsync(bool typing)
+    {
+        var sent = Query.SimilarTo is null
+            ? string.Equals(_typed.Trim(), Query.Text.Trim(), StringComparison.Ordinal)
+            : string.IsNullOrWhiteSpace(_typed);
+        return sent
+            ? typing ? Task.CompletedTask : QueryChanged.InvokeAsync(new SearchChange(Query))
+            : QueryChanged.InvokeAsync(new SearchChange(Query with { Text = _typed, SimilarTo = null }, typing));
+    }
 
     private Task ClearAsync()
     {
         _pause?.Cancel();
         _typed = string.Empty;
-        return SetAsync(SearchQuery.None);
+        return QueryChanged.InvokeAsync(new SearchChange(SearchQuery.None));
     }
 
-    private Task SetAsync(SearchQuery query) => QueryChanged.InvokeAsync(query);
+    private Task FilterAsync(PhotoFilter filter) => QueryChanged.InvokeAsync(new SearchChange(Query with { Filter = filter }));
 
-    private static string? Format(DateOnly? day) => day?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static string? Chosen(ChangeEventArgs e) => e.Value?.ToString() is { Length: > 0 } value ? value : null;
 
-    private static DateOnly? Parse(object? value) =>
-        DateOnly.TryParseExact(value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var day) ? day : null;
+    // What is chosen is always in its list, or the field would show "any" while it narrows:
+    // a bookmark can name a camera whose photos have gone.
+    private IReadOnlyList<string> Cameras => With(_choices.Cameras, Query.Filter.Camera);
+
+    private IReadOnlyList<string> FileTypes => With(
+        _choices.FileTypes.Any(type => type.StartsWith("raw:", StringComparison.Ordinal)) ? [PhotoFilter.AnyRaw, .. _choices.FileTypes] : _choices.FileTypes,
+        Query.Filter.FileType);
+
+    private static IReadOnlyList<string> With(IReadOnlyList<string> choices, string? chosen) =>
+        chosen is null || choices.Contains(chosen) ? choices : [chosen, .. choices];
+
+    private string ChosenFolder => Query.Filter is { VolumeId: { } volume, Folder: { } folder } ? new FolderStep(volume, folder, string.Empty).Key : string.Empty;
+
+    private Task MoveToAsync(string? key)
+    {
+        var step = _folders.FirstOrDefault(step => step.Key == key);
+        return FilterAsync(step is null
+            ? Query.Filter with { VolumeId = _volumes.Count > 1 ? Query.Filter.VolumeId : null, Folder = null }      // a volume that cannot be seen chosen is not left behind
+            : Query.Filter with { VolumeId = step.VolumeId, Folder = step.Folder });
+    }
+
+    private async Task ToggleAsync()
+    {
+        _open = !_open;
+        if (!_open)
+        {
+            return;
+        }
+
+        try
+        {
+            // Asked each time the filters are opened: a scan may have found a new camera since.
+            var choices = Client.GetFilterChoicesAsync();
+            var roots = Client.GetRootsAsync();
+            var volumes = Client.GetVolumesAsync();
+            await Task.WhenAll(choices, roots, volumes);
+            (_choices, _roots, _volumes) = (await choices, await roots, await volumes);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            // The lists stay as they were; the photos themselves say when the engine is away.
+        }
+
+        _foldersFor = null;
+        await ListFoldersAsync();
+    }
+
+    private async Task ListFoldersAsync()
+    {
+        var filter = Query.Filter;
+        var place = (filter.VolumeId, filter.Folder);
+        if (_foldersFor == place)
+        {
+            return;
+        }
+
+        _foldersFor = place;
+        IReadOnlyList<string> inside = [];
+        try
+        {
+            if (FolderSteps.NeedsInside(filter, _roots))
+            {
+                // Something to show at once; the folders inside follow.
+                _folders = FolderSteps.From(filter, _roots, []);
+                inside = await Client.GetSubfoldersAsync(filter.VolumeId!.Value, filter.Folder);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // The way back up is still offered.
+        }
+
+        if (_foldersFor == place)
+        {
+            _folders = FolderSteps.From(filter, _roots, inside);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -204,6 +365,12 @@
             {
                 await _shortcut.InvokeVoidAsync("dispose");
                 await _shortcut.DisposeAsync();
+            }
+
+            if (_header is not null)
+            {
+                await _header.InvokeVoidAsync("dispose");
+                await _header.DisposeAsync();
             }
 
             if (_module is not null)

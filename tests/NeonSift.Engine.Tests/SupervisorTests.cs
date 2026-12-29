@@ -829,7 +829,7 @@ public sealed class SupervisedEngineProcessTests : IDisposable
 
         // The screens' client reaches the library, as a device: it may look, and may not add folders.
         var library = new NeonSift.Client.NeonSiftHttpClient(phone.Client);
-        Assert.Equal(0, (await library.GetAssetsAsync(0, 10, Token)).Total);
+        Assert.Equal(0, (await library.GetAssetsAsync(0, 10, cancellationToken: Token)).Total);
         Assert.Equal("Test phone", (await library.GetThisDeviceAsync(Token))?.Name);
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => library.AddRootAsync(_data.Path, Token));
         Assert.True(refused is HttpRequestException or NeonSift.Client.NeonSiftApiException, refused.ToString());
@@ -845,7 +845,7 @@ public sealed class SupervisedEngineProcessTests : IDisposable
         // Removed at the computer: the phone's next request says so.
         var device = Assert.Single(await owner.GetDevicesAsync(Token));
         Assert.True(await owner.RemoveDeviceAsync(device.DeviceId, Token));
-        await Assert.ThrowsAsync<HttpRequestException>(() => library.GetAssetsAsync(0, 10, Token));
+        await Assert.ThrowsAsync<HttpRequestException>(() => library.GetAssetsAsync(0, 10, cancellationToken: Token));
         Assert.IsType<NeonSift.Client.RemoteState.Removed>(phone.State);
 
         using var afterwards = new NeonSift.Client.RemoteConnection(store);

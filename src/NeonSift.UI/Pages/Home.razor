@@ -1,4 +1,7 @@
 @page "/"
+@implements IDisposable
+@inject INeonSiftClient Client
+@inject NavigationManager Navigation
 
 <PageTitle>@(_query.IsActive ? $"{_query.Describe()} · NeonSift" : "Photos · NeonSift")</PageTitle>
 
@@ -6,20 +9,106 @@
     <h1 class="ns-visually-hidden">Photos</h1>
     <ModelOffer />
     <NpuOffer />
-    <SearchBar Query="_query" QueryChanged="q => _query = q" />
+    <SearchBar Query="_query" QueryChanged="ChangeAsync" />
     @if (_query.IsActive)
     {
-        <SearchResults Query="_query" OnFindSimilar="FindSimilar" />
+        <SearchResults Query="_query" OnFindSimilar="FindSimilar" OnClearFilters="ClearFiltersAsync" />
     }
     else
     {
-        <PhotoGrid OnFindSimilar="FindSimilar" />
+        @* A grid for each filter: another filter is another list, from its start. *@
+        <PhotoGrid @key="_query.Narrowed" Filter="_query.Narrowed" OnFindSimilar="FindSimilar" OnClearFilters="ClearFiltersAsync" />
     }
 </main>
 
 @code {
     private SearchQuery _query = SearchQuery.None;
+    private bool _typing;
 
-    // Look-alikes of a photo, within whatever dates and volume are already chosen.
-    private void FindSimilar(AssetInfo photo) => _query = _query with { Text = string.Empty, SimilarTo = photo };
+    // The address is where a search is kept, so Back, Forward, a bookmark and a reload all lead
+    // to it. What the person does here changes the screen at once and the address with it.
+    protected override async Task OnInitializedAsync()
+    {
+        _query = SearchAddress.Read(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+        await NamePhotoAsync();
+    }
+
+    private Task ChangeAsync(SearchChange change)
+    {
+        // The searches of one stretch of typing take each other's place in the history: Back
+        // goes to what was there before it, not letter by letter.
+        var sameStep = change.Typing && _typing;
+        _typing = change.Typing;
+        return ShowAsync(change.Query, replace: sameStep);
+    }
+
+    private Task ClearFiltersAsync() => ChangeAsync(new SearchChange(_query with { Filter = PhotoFilter.None }));
+
+    // Look-alikes of a photo, within whatever filters are already chosen. An open photo is a
+    // step in the history of its own, which this takes the place of: Back then leads to where
+    // the photo was opened from.
+    private Task FindSimilar(AssetInfo photo)
+    {
+        _typing = false;
+        return ShowAsync(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }, replace: true);
+    }
+
+    private Task ShowAsync(SearchQuery query, bool replace)
+    {
+        var address = SearchAddress.Of(query);
+        if (address == SearchAddress.Of(_query))
+        {
+            return Task.CompletedTask;
+        }
+
+        _query = query;
+        Navigation.NavigateTo(Navigation.BaseUri + address, new NavigationOptions { ReplaceHistoryEntry = replace });
+        return Task.CompletedTask;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () =>
+    {
+        // Leaving for another screen is not a search. Nor is the change this screen just made,
+        // or a photo being closed by Back: the address is then what is already shown.
+        if (Navigation.ToBaseRelativePath(e.Location) is not ("" or ['?' or '#', ..]))
+        {
+            return;
+        }
+
+        var there = SearchAddress.Read(e.Location);
+        if (SearchAddress.Of(there) == SearchAddress.Of(_query))
+        {
+            return;
+        }
+
+        _query = there;
+        _typing = false;
+        StateHasChanged();
+        await NamePhotoAsync();
+        StateHasChanged();
+    });
+
+    // An address holds only which photo; its name and picture come from the engine.
+    private async Task NamePhotoAsync()
+    {
+        if (_query.SimilarTo is not { FileName: null, AssetId: var assetId })
+        {
+            return;
+        }
+
+        try
+        {
+            if (await Client.GetAssetAsync(assetId) is { } detail && _query.SimilarTo?.AssetId == assetId)
+            {
+                _query = _query with { SimilarTo = LikePhoto.Of(detail.Asset) };
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Shown without its name; the search itself says when the engine is away.
+        }
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 }

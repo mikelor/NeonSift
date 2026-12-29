@@ -2,37 +2,58 @@ using NeonSift.Contracts;
 
 namespace NeonSift.UI.Services;
 
+/// <summary>The photo others are compared with.</summary>
+/// <param name="AssetId">Which one. This is all a search needs, and all its address holds.</param>
+/// <param name="FileName">To say which one it is; null until the engine has been asked.</param>
+/// <param name="ThumbnailKey">To show it.</param>
+public sealed record LikePhoto(long AssetId, string? FileName = null, string? ThumbnailKey = null)
+{
+    public static LikePhoto Of(AssetInfo photo) => new(photo.AssetId, photo.FileName, photo.ThumbnailKey);
+}
+
 /// <summary>
-/// What the person is searching for, as the search bar holds it: words, or a photo to find
-/// look-alikes of (never both), and what narrows either down.
+/// What the person is looking at, as the search bar holds it: everything, words, or a photo to
+/// find look-alikes of (never both), and the filters that narrow any of the three.
 /// </summary>
 /// <param name="Text">The words as typed.</param>
 /// <param name="SimilarTo">The photo being compared against.</param>
-/// <param name="VolumeId">Only photos on this volume.</param>
-/// <param name="From">Only photos taken on or after this day.</param>
-/// <param name="To">Only photos taken on or before this day.</param>
-public sealed record SearchQuery(
-    string Text = "", AssetInfo? SimilarTo = null, Guid? VolumeId = null, DateOnly? From = null, DateOnly? To = null)
+/// <param name="Filter">What narrows it, as chosen; <see cref="Narrowed"/> is what the engine is asked.</param>
+public sealed record SearchQuery(string Text = "", LikePhoto? SimilarTo = null, PhotoFilter? Filter = null)
 {
     /// <summary>How many photos a search asks for: about six screens of the grid, which is as far as a ranked list stays useful.</summary>
     public const int TopK = 120;
 
     public static SearchQuery None { get; } = new();
 
+    public PhotoFilter Filter { get; init; } = Filter ?? PhotoFilter.None;
+
     /// <summary>True when there is something to search for. Filters alone are not a search.</summary>
     public bool IsActive => SimilarTo is not null || !string.IsNullOrWhiteSpace(Text);
 
-    public bool HasFilters => VolumeId is not null || From is not null || To is not null;
+    public bool HasFilters => Filter != PhotoFilter.None;
 
-    /// <summary>A date range typed backwards is read the way it was meant.</summary>
+    /// <summary>The filters, with a date range typed backwards read the way it was meant.</summary>
+    public PhotoFilter Narrowed =>
+        Filter.CapturedFrom > Filter.CapturedTo ? Filter with { CapturedFrom = Filter.CapturedTo, CapturedTo = Filter.CapturedFrom } : Filter;
+
     public SearchRequest ToRequest()
     {
-        var (from, to) = From > To ? (To, From) : (From, To);
+        var filter = HasFilters ? Narrowed : null;
         return SimilarTo is { } photo
-            ? new SearchRequest(SimilarToAssetId: photo.AssetId, TopK: TopK, VolumeId: VolumeId, CapturedFrom: from, CapturedTo: to)
-            : new SearchRequest(Text.Trim(), TopK: TopK, VolumeId: VolumeId, CapturedFrom: from, CapturedTo: to);
+            ? new SearchRequest(SimilarToAssetId: photo.AssetId, TopK: TopK, Filter: filter)
+            : new SearchRequest(Text.Trim(), TopK: TopK, Filter: filter);
     }
 
     /// <summary>What is being searched for, in words, for headings and messages.</summary>
-    public string Describe() => SimilarTo is { } photo ? $"photos like {photo.FileName}" : $"“{Text.Trim()}”";
+    public string Describe() => SimilarTo is { } photo
+        ? photo.FileName is { } name ? $"photos like {name}" : "photos like this one"
+        : $"“{Text.Trim()}”";
 }
+
+/// <summary>A search or its filters changed.</summary>
+/// <param name="Query">What it is now.</param>
+/// <param name="Typing">
+/// Sent because typing paused, so more may follow. The searches of one stretch of typing are
+/// one step for Back; false ends the stretch, even when the query is the same.
+/// </param>
+public sealed record SearchChange(SearchQuery Query, bool Typing = false);

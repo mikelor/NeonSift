@@ -118,7 +118,7 @@ public sealed class RemoteGateTests : UiTestContext
 
         // The computer did list the phone, so the person is told to remove it there.
         gate.WaitForAssertion(() => Assert.Contains("could not save the connection", gate.Find(".ns-error").TextContent, StringComparison.Ordinal));
-        Assert.Contains("remove this phone under Devices", gate.Markup, StringComparison.Ordinal);
+        Assert.Contains("remove this phone under Settings, Devices", gate.Markup, StringComparison.Ordinal);
         Assert.Single(_computer.Claims);
         Assert.Empty(gate.FindAll("#library"));
         Assert.IsNotType<RemoteState.Connected>(_connection.State);

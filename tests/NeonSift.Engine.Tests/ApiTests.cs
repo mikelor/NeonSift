@@ -109,7 +109,7 @@ public sealed class ApiTests : IAsyncDisposable
         Assert.Equal((600, 800, "Snapper 3"), (older.Width, older.Height, older.CameraModel));
 
         // Paging.
-        var second = await client.GetAssetsAsync(skip: 1, take: 2, Token);
+        var second = await client.GetAssetsAsync(skip: 1, take: 2, cancellationToken: Token);
         Assert.Equal(page.Items.Skip(1).Take(2).Select(asset => asset.AssetId), second.Items.Select(asset => asset.AssetId));
 
         // No absolute path leaves the engine.
@@ -295,8 +295,8 @@ public sealed class ApiTests : IAsyncDisposable
         await WaitForAsync(client, idle => idle.Assets == 7);
 
         var all = await client.GetAssetsAsync(cancellationToken: Token);
-        var last = await client.GetAssetsAsync(skip: 5, take: 5, Token);
-        var past = await client.GetAssetsAsync(skip: 50, take: 5, Token);
+        var last = await client.GetAssetsAsync(skip: 5, take: 5, cancellationToken: Token);
+        var past = await client.GetAssetsAsync(skip: 50, take: 5, cancellationToken: Token);
 
         Assert.Equal(all.Items.Skip(5).Select(asset => asset.AssetId), last.Items.Select(asset => asset.AssetId));
         Assert.Equal((7L, 5), (last.Total, last.Skip));

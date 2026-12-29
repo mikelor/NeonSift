@@ -45,6 +45,35 @@ export function focusOnSlash(input) {
     return { dispose: () => document.removeEventListener("keydown", onKey) };
 }
 
+// The first of the photos, when what is shown has changed.
+export function toTop() {
+    if (window.scrollY > 0) {
+        window.scrollTo(0, 0);
+    }
+}
+
+// The search bar stays on screen over the photos, and its height changes with what is in it.
+// The browser is told how much of the window it covers, so that focus moved by keyboard
+// scrolls the photo to where it can be seen and not to underneath the bar.
+export function keepClearOf(bar) {
+    const root = document.documentElement;
+    const report = () => {
+        const top = parseFloat(getComputedStyle(bar).top) || 0;
+        root.style.scrollPaddingTop = `${Math.ceil(top + bar.offsetHeight) + 4}px`;
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(bar);
+    window.addEventListener("resize", report);
+    report();
+    return {
+        dispose: () => {
+            observer.disconnect();
+            window.removeEventListener("resize", report);
+            root.style.scrollPaddingTop = "";
+        }
+    };
+}
+
 // Scroll so a given row is in view; used when the keyboard moves past what is rendered.
 export function scrollToRow(element, row, rowHeight) {
     const top = element.getBoundingClientRect().top + window.scrollY + row * rowHeight;

@@ -31,6 +31,10 @@
         <div class="ns-empty">
             <h2>Nothing found for @Query.Describe()</h2>
             <p class="ns-muted">@NothingFoundAdvice(_response)</p>
+            @if (Query.HasFilters && _response.Searched > 0)
+            {
+                <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
+            }
         </div>
     }
     else
@@ -80,7 +84,7 @@
     private ElementReference _host;
     private IJSObjectReference? _module;
     private CancellationTokenSource? _running;
-    private SearchQuery? _searched;
+    private SearchRequest? _searched;
     private SearchResponse? _response;
     private IReadOnlyList<AssetInfo> _assets = [];
     private ApiError? _refusal;
@@ -96,9 +100,14 @@
     [Parameter]
     public EventCallback<AssetInfo> OnFindSimilar { get; set; }
 
+    /// <summary>Raised when nothing was found within the filters and the person would rather look without them.</summary>
+    [Parameter]
+    public EventCallback OnClearFilters { get; set; }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (!Equals(_searched, Query))
+        // The name of a photo being compared with can arrive after the search for its like has begun.
+        if (_searched != Query.ToRequest())
         {
             await SearchAsync();
         }
@@ -106,7 +115,7 @@
 
     private async Task SearchAsync()
     {
-        _searched = Query;
+        var request = _searched = Query.ToRequest();
         _open = null;
 
         // Whatever the earlier search comes back with is no longer wanted.
@@ -119,7 +128,7 @@
         _refusal = null;
         try
         {
-            var response = await Client.SearchAsync(Query.ToRequest(), running.Token);
+            var response = await Client.SearchAsync(request, running.Token);
             if (running.IsCancellationRequested)
             {
                 return;
@@ -170,7 +179,7 @@
         response.Searched == 0
             ? "No photos are ready to search yet. They become searchable a little after they appear in the grid; the strip at the bottom shows how far that has got."
             : Query.HasFilters
-                ? $"None of the {response.Searched:N0} searchable photos matches within the dates and volume chosen. Try a wider range."
+                ? $"None of the {response.Searched:N0} searchable photos matches within the filters above."
                 : $"None of the {response.Searched:N0} searchable photos is close enough. Try describing what is in the picture: things, places, colors, weather.";
 
     private static string RefusalHeading(ApiError refusal) => refusal.Code switch

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using NeonSift.Contracts;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Media;
 
@@ -411,6 +412,142 @@ internal static class AssetStore
         }
 
         return assets;
+    }
+
+    /// <summary>
+    /// A camera's name as a person sees it, from the two columns that hold it. Word for word
+    /// what IX_Assets_Filter indexes, or a filter reads every row it passes.
+    /// </summary>
+    internal const string CameraName =
+        "CASE WHEN CameraModel IS NULL THEN CameraMake " +
+        "WHEN CameraMake IS NULL OR lower(substr(CameraModel, 1, length(CameraMake))) = lower(CameraMake) THEN CameraModel " +
+        "ELSE CameraMake || ' ' || CameraModel END";
+
+    /// <summary>The ids of every asset a filter lets through, in the order of <see cref="List"/>.</summary>
+    public static long[] ListFiltered(SqliteConnection connection, PhotoFilter filter)
+    {
+        using var command = FilteredCommand(connection, filter);
+        using var reader = command.ExecuteReader();
+        var ids = new List<long>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt64(0));
+        }
+
+        return [.. ids];
+    }
+
+    internal static SqliteCommand FilteredCommand(SqliteConnection connection, PhotoFilter filter)
+    {
+        // The index is named because, left to choose, SQLite takes the one on volume and path
+        // for a volume or a folder, and then reads and sorts every row it finds. This one holds
+        // all that is asked about, so no row is read whatever the filters are (design 8.5).
+        const string Taken = "COALESCE(CapturedAt, FirstSeenUtc)";
+        var command = connection.CreateCommand();
+        var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE 1");
+        if (filter.VolumeId is { } volume)
+        {
+            sql.Append(" AND VolumeId = @volume");
+            command.With("@volume", volume.ToDbText());
+        }
+
+        if (filter.Folder is { } folder && VolumeStore.PathRange(folder) is { } range)
+        {
+            sql.Append(" AND RelativePath >= @pathFrom AND RelativePath < @pathTo");
+            command.With("@pathFrom", range.From).With("@pathTo", range.To);
+        }
+
+        if (filter.Camera is { } camera)
+        {
+            sql.Append(" AND " + CameraName + " = @camera");
+            command.With("@camera", camera);
+        }
+
+        if (filter.FileType is PhotoFilter.AnyRaw)
+        {
+            sql.Append(" AND MediaType >= 'raw:' AND MediaType < 'raw;'");      // ';' follows ':'
+        }
+        else if (filter.FileType is { } type)
+        {
+            sql.Append(" AND MediaType = @type");
+            command.With("@type", type);
+        }
+
+        if (filter.CapturedFrom is not null || filter.CapturedTo is not null)
+        {
+            sql.Append(" AND CapturedAt IS NOT NULL");
+        }
+
+        if (filter.CapturedFrom is { } from)
+        {
+            sql.Append(" AND " + Taken + " >= @from");
+            command.With("@from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (filter.CapturedTo is { } to)
+        {
+            // Up to the last moment of the day: '~' sorts after every digit.
+            sql.Append(" AND " + Taken + " <= @to");
+            command.With("@to", to.ToString("yyyy-MM-dd'T~'", CultureInfo.InvariantCulture));
+        }
+
+        command.CommandText = sql.Append(" ORDER BY " + Taken + " DESC, AssetId DESC;").ToString();
+        return command;
+    }
+
+    /// <summary>The cameras and file types there are photos of.</summary>
+    public static FilterChoices ListFilterChoices(SqliteConnection connection)
+    {
+        List<string> Distinct(string column)
+        {
+            using var command = connection.Command(
+                $"SELECT DISTINCT {column} FROM Assets INDEXED BY IX_Assets_Filter;");
+            using var reader = command.ExecuteReader();
+            var values = new List<string>();
+            while (reader.Read())
+            {
+                if (reader.GetNullableString(0) is { } value)
+                {
+                    values.Add(value);
+                }
+            }
+
+            values.Sort(StringComparer.OrdinalIgnoreCase);
+            return values;
+        }
+
+        return new FilterChoices(Distinct(CameraName), Distinct("MediaType"));
+    }
+
+    /// <summary>The names of the folders directly inside a folder that have photos in them, or below them.</summary>
+    /// <param name="folder">Relative to the volume; empty for its top level.</param>
+    public static List<string> ListSubfolders(SqliteConnection connection, Guid volumeId, string folder)
+    {
+        // Lengths are taken by SQLite, which counts characters where .NET counts UTF-16 units.
+        using var command = connection.CreateCommand();
+        command.With("@volume", volumeId.ToDbText()).With("@inside", folder.Length == 0 ? string.Empty : folder + '\\');
+        var within = string.Empty;
+        if (VolumeStore.PathRange(folder) is { } range)
+        {
+            within = " AND RelativePath >= @from AND RelativePath < @to";
+            command.With("@from", range.From).With("@to", range.To);
+        }
+
+        command.CommandText =
+            $"""
+            SELECT DISTINCT substr(Rest, 1, instr(Rest, '\') - 1)
+            FROM (SELECT substr(RelativePath, length(@inside) + 1) AS Rest FROM Assets WHERE VolumeId = @volume{within})
+            WHERE instr(Rest, '\') > 0;
+            """;
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        return names;
     }
 
     /// <summary>One asset as the browse API shows it, or null.</summary>

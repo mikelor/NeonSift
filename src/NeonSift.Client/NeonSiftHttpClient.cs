@@ -152,12 +152,49 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
 
     public Task CancelScanAsync(CancellationToken cancellationToken = default) => PostAsync("api/v1/ingestion/cancel", cancellationToken);
 
-    public async Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default) =>
+    public async Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync(
-            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets?skip={skip}&take={take}"),
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets?skip={skip}&take={take}{Query(filter)}"),
             NeonSiftJsonContext.Default.AssetPage,
             cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty page.");
+
+    private static string Query(PhotoFilter? filter)
+    {
+        if (filter is null)
+        {
+            return string.Empty;
+        }
+
+        var query = new System.Text.StringBuilder();
+        void Add(string name, string? value)
+        {
+            if (value is not null)
+            {
+                query.Append('&').Append(name).Append('=').Append(Uri.EscapeDataString(value));
+            }
+        }
+
+        static string? Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        Add("volumeId", filter.VolumeId?.ToString("D"));
+        Add("folder", filter.Folder);
+        Add("camera", filter.Camera);
+        Add("fileType", filter.FileType);
+        Add("capturedFrom", Day(filter.CapturedFrom));
+        Add("capturedTo", Day(filter.CapturedTo));
+        return query.ToString();
+    }
+
+    public async Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/assets/filters", NeonSiftJsonContext.Default.FilterChoices, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned no filter choices.");
+
+    public async Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync(
+            $"api/v1/assets/folders?volumeId={volumeId:D}&folder={Uri.EscapeDataString(folder ?? string.Empty)}",
+            NeonSiftJsonContext.Default.IReadOnlyListString,
+            cancellationToken).ConfigureAwait(false) ?? [];
 
     public async Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default)
     {

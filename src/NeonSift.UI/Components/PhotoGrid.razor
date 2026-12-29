@@ -3,6 +3,10 @@
 @inject LibraryWatcher Watcher
 @inject IJSRuntime Js
 
+@if (IsFiltered && _total is > 0 and var count)
+{
+    <p class="ns-found-count" role="status">@(count == 1 ? "1 photo" : $"{count:N0} photos")</p>
+}
 <div class="ns-grid" role="list" aria-label="Photos, newest first" @ref="_host" style="--ns-cell: @CellCss">
     @if (_error is not null)
     {
@@ -10,6 +14,14 @@
             <h2>The engine is not answering</h2>
             <p class="ns-muted">@_error</p>
             <button type="button" class="ns-button" @onclick="ReloadAsync">Try again</button>
+        </div>
+    }
+    else if (_total == 0 && IsFiltered)
+    {
+        <div class="ns-empty" role="status">
+            <h2>No photos match</h2>
+            <p class="ns-muted">Nothing in your library gets through all of the filters above.@(Filter.CapturedFrom is null && Filter.CapturedTo is null ? null : " Photos with no date recorded are left out while dates are chosen.")</p>
+            <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
         </div>
     }
     else if (_total == 0)
@@ -35,7 +47,7 @@
 
 @if (_open is { } index && _total is { } total)
 {
-    <PhotoViewer Index="index" Total="total" IndexChanged="i => _open = i" OnClose="CloseAsync" OnFindSimilar="OnFindSimilar" />
+    <PhotoViewer Filter="Filter" Index="index" Total="total" IndexChanged="i => _open = i" OnClose="CloseAsync" OnFindSimilar="OnFindSimilar" />
 }
 
 @code {
@@ -57,6 +69,16 @@
     /// <summary>Raised from the viewer with the photo to find look-alikes of.</summary>
     [Parameter]
     public EventCallback<AssetInfo> OnFindSimilar { get; set; }
+
+    /// <summary>What narrows the library. Set once: a grid for another filter is another grid (<c>@key</c>).</summary>
+    [Parameter]
+    public PhotoFilter Filter { get; set; } = PhotoFilter.None;
+
+    /// <summary>Raised when no photo gets through and the person would rather look without the filters.</summary>
+    [Parameter]
+    public EventCallback OnClearFilters { get; set; }
+
+    private bool IsFiltered => Filter != PhotoFilter.None;
 
     private string CellCss => FormattableString.Invariant($"{_cell:0.###}px");
 
@@ -110,8 +132,16 @@
     {
         try
         {
-            var (rows, total) = await GridPager.LoadRowsAsync(Client, request.StartIndex, request.Count, _columns, request.CancellationToken);
-            _total = total;
+            var (rows, total) = await GridPager.LoadRowsAsync(Client, request.StartIndex, request.Count, _columns, Filter, request.CancellationToken);
+            if (_total != total)
+            {
+                _total = total;
+                if (IsFiltered)
+                {
+                    StateHasChanged();      // the count above the grid
+                }
+            }
+
             return new ItemsProviderResult<GridRow>(rows, GridPager.RowCount(total, _columns));
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !request.CancellationToken.IsCancellationRequested))
@@ -127,7 +157,7 @@
     {
         try
         {
-            _total = (await Client.GetAssetsAsync(0, 1)).Total;
+            _total = (await Client.GetAssetsAsync(0, 1, Filter)).Total;
             _error = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
