@@ -197,6 +197,8 @@ branding sprint it had one red-orange (`#ff5a36`) for both the accent and the wa
 | `docs/brand/neonsift-mark-small.svg` | The small mark, for 16 to 32 px: the hexagon and the prism on a rounded Night tile |
 | `docs/brand/neonsift-mark-mono.svg` | The one-color mark: no tile, no gradient; takes the surrounding text color |
 | `docs/brand/neonsift-mark-pulse.svg` | The pulsing mark, animated, for waiting screens on Night |
+| `docs/brand/neonsift-wordmark.svg` | The wordmark as a vector: "NeonSift" as neon tube lettering, no ground; for Night and other dark grounds |
+| `docs/brand/neonsift-lockup.svg` | The lockup as a vector: the mark without its tile, then the wordmark; no ground |
 
 The first four of these replaced the first three images (a banner, a hero and an icon, all JPEGs) on
 28 December 2026. The parts of this guide written from the first set, and the open
@@ -209,9 +211,16 @@ in the answer to question 7.
 
 Made in the branding sprint ([#101](https://github.com/mikelor/NeonSift/issues/101)): the vector mark, the small mark, the one-color
 mark, the pulsing mark, the Windows icon file, the Android adaptive icon and splash
-screen, the installer's icon and the social preview. Still to be made: the wordmark and
-the lockup as vectors (in Lexend, now that question 6 is answered), and a themed one-color
-layer in the Android icon, which the app build's icon step has no setting for.
+screen, the installer's icon and the social preview. Made after it: the wordmark and the
+lockup as vectors. Still to be made: a themed one-color layer in the Android icon, which
+the app build's icon step has no setting for.
+
+The wordmark's letters are the outlines of Lexend Bold at one size, taken from the font
+with Windows' own text engine and written into the files as paths, so the files carry no
+font and need none to be shown. They are stroked, not filled, and drawn four times like
+the mark (outer glow, inner glow, tube, hot core). The font file itself is not in the
+repository. The social image's lettering is lighter than this and was not traced: the
+JPEGs stay as they are.
 
 ## Open questions
 
@@ -227,13 +236,14 @@ layer in the Android icon, which the app build's icon step has no setting for.
    with no people.
 4. **The app's accent: answered.** Changed to Cyan, with Violet and Coral beside it, in
    the branding sprint (see "In the app").
-5. **Vector masters: answered in part.** There are no source files for the JPEGs, so the
+5. **Vector masters: answered.** There are no source files for the JPEGs, so the
    mark was redrawn as a vector from the social image (`neonsift-icon.svg`), and the small,
-   one-color and pulsing marks were drawn from that. The wordmark is still to be drawn,
-   and the three JPEGs are the only masters of those images.
+   one-color and pulsing marks were drawn from that. The wordmark and the lockup were drawn
+   in Lexend once question 6 was answered. The three JPEGs are the only masters of those
+   images.
 6. **A typeface for artwork: answered** (the owner, 28 December 2026). Lexend, chosen
    over Outfit from samples of both: wider and more open, and its letters stay apart at
-   small sizes. The wordmark and the lockup as vectors are to be drawn in it
+   small sizes. The wordmark and the lockup as vectors are drawn in it
    ([#104](https://github.com/mikelor/NeonSift/issues/104)).
 7. **License of the artwork: answered** (the owner, 28 December 2026). The banner, the
    hero and the social image were generated with an AI tool; the vector marks were redrawn
