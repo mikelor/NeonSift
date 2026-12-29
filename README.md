@@ -33,8 +33,10 @@ no account, no telemetry and no update check. It downloads two things, each only
 ask for it at the computer itself: the search model, and on a Snapdragon PC the NPU's
 software, which Windows fetches. Neither download carries anything about your photos.
 Other devices reach NeonSift only if you turn that on, only on your own network, and only
-after you pair them. The links the app shows (to the guide, and to the licences of those
-two downloads) open in your browser when you choose them.
+after you pair them. The links the app shows (to the guide, the source code, and the
+licences of those two downloads) open in your browser when you choose them. **About**, in
+the app, lists everything NeonSift is built from and shows each licence from inside the
+app, with no request to anywhere.
 
 ## Prerequisites
 
@@ -244,6 +246,24 @@ ONNX Runtime. It contains nothing of Qualcomm's; the NPU's software is installed
 when a person asks for it (see [The Snapdragon NPU](#the-snapdragon-npu)). The x64 engine
 has no NPU support.
 
+After adding, removing or updating a package, write the licence inventory again:
+
+```powershell
+dotnet restore src/NeonSift.Maui
+```
+
+```powershell
+./scripts/licence-inventory.ps1
+```
+
+It reads which packages the build resolved, and each package's own licence, from the
+restored packages on disk (the restore is without `-p:NeonSiftAndroid=false`, because the
+Android app's packages are listed too). It writes `src/NeonSift.UI/Licences/inventory.json`,
+which the **About** screen shows, and the tables in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); neither is edited by hand. It stops when
+it cannot tell a package's licence: say what it is in `eng/licences/config.json`, with the
+reason. CI runs it with `-Check` and fails when the two files are not what it would write.
+
 ## Repository layout
 
 | Path | What it is |
@@ -258,6 +278,8 @@ has no NPU support.
 | `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
+| `scripts/` | Publishing the app, building the installer, writing the licence inventory |
+| `eng/licences` | What the licence inventory cannot read from a package: standard licence texts, and the few licences stated by hand |
 
 Build output goes to `artifacts/`. Package versions are managed centrally in `Directory.Packages.props`.
 
@@ -270,4 +292,6 @@ design document.
 
 ## License
 
-See [LICENSE](LICENSE).
+NeonSift is under the MIT licence: see [LICENSE](LICENSE). What it is built from, and under
+what licences, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and on the app's
+**About** screen.

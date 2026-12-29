@@ -1,0 +1,180 @@
+@page "/about"
+@inject INeonSiftClient Client
+
+<PageTitle>About · NeonSift</PageTitle>
+
+@* What NeonSift is and what it is built from. Everything here but the two lines of state
+   under "Not part of NeonSift" comes from inside the app: no request is made to show a
+   licence, and the links open in the person's browser only when they choose one. *@
+<main class="ns-main ns-about">
+    <h1 class="ns-about-title"><PulsingMark /> NeonSift: Local Photo Library</h1>
+    <p>Version @LicenceInventory.Version</p>
+    <p>
+        Your photos, the catalog and your searches stay on your own computer. NeonSift has no account and no telemetry,
+        and it downloads only what you ask it to.
+    </p>
+    <p class="ns-about-links">
+        <a href="@Repository" target="_blank" rel="noopener">Source code</a>
+        <a href="@Guide" target="_blank" rel="noopener">User guide</a>
+        <a href="@Issues" target="_blank" rel="noopener">Report a problem</a>
+    </p>
+
+    <section class="ns-section" aria-labelledby="ns-about-own">
+        <h2 id="ns-about-own">NeonSift's licence</h2>
+        <p>NeonSift is open source, under the MIT licence.</p>
+        <LicenceText Label="NeonSift's licence" Text="@LicenceInventory.OwnLicence" />
+    </section>
+
+    <section class="ns-section" aria-labelledby="ns-about-apart">
+        <h2 id="ns-about-apart">Not part of NeonSift</h2>
+        <p>Two things NeonSift uses are not in it. Each is fetched only when the person at the computer asks, on the Engine screen.</p>
+        <dl class="ns-about-apart">
+            <dt>The search model</dt>
+            <dd>
+                SigLIP 2, made by Google, under the Apache License 2.0, in the copy Qualcomm AI Hub converted.
+                @ModelState
+            </dd>
+            <dt>The Snapdragon NPU's software</dt>
+            <dd>
+                Qualcomm's, under Qualcomm's own licence, which is not open source. Windows downloads it from Microsoft.
+                @NpuState
+            </dd>
+        </dl>
+    </section>
+
+    <section class="ns-section" aria-labelledby="ns-about-built">
+        <h2 id="ns-about-built">What NeonSift is built from</h2>
+        <p>
+            Every package in the apps, the engine and the web host, with the licence its publisher states.
+            Choose one to read its licence here.
+        </p>
+        <p>
+            <label class="ns-visually-hidden" for="ns-about-find">Find a package</label>
+            <input id="ns-about-find" class="ns-about-find" type="search" placeholder="Find a package" @bind="_find" @bind:event="oninput" />
+        </p>
+
+        <h3>In the Windows app, its engine and the web host</h3>
+        <ul class="ns-licences">
+            @foreach (var package in Matching(p => p.Windows))
+            {
+                <li @key="package.Id">@Row(package)</li>
+            }
+            @foreach (var carried in _inventory.Carried.Where(c => Matches(c.Name)))
+            {
+                <li @key="carried.Name">
+                    <button type="button" class="ns-licence-row" aria-expanded="@(_open == carried.Name ? "true" : "false")" @onclick="() => Toggle(carried.Name)">
+                        <span class="ns-licence-name">@carried.Name @carried.Version</span>
+                        <span class="ns-licence-by">@carried.Publisher · inside @carried.CarriedBy</span>
+                        <span class="ns-licence-kind">@carried.Licence</span>
+                    </button>
+                    @if (_open == carried.Name)
+                    {
+                        <LicenceText Label="@($"Licence of {carried.Name}")" Text="@_inventory.TextOf(carried.Text)" Open="true" />
+                    }
+                </li>
+            }
+        </ul>
+
+        <h3>In the Android app only</h3>
+        <ul class="ns-licences">
+            @foreach (var package in Matching(p => p.Android && !p.Windows))
+            {
+                <li @key="package.Id">@Row(package)</li>
+            }
+        </ul>
+
+        <h3>Used to build and test NeonSift</h3>
+        <p class="ns-muted">None of these is part of what is installed.</p>
+        @if (_showBuild)
+        {
+            <ul class="ns-licences ns-licences-plain">
+                @foreach (var package in _inventory.BuildOnly.Where(b => Matches(b.Id)))
+                {
+                    <li @key="package.Id + package.Version">
+                        <span class="ns-licence-name">@package.Id @package.Version</span>
+                        <span class="ns-licence-kind">@package.Licence</span>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p><button type="button" class="ns-button" @onclick="() => _showBuild = true">Show all @_inventory.BuildOnly.Count</button></p>
+        }
+    </section>
+</main>
+
+@code {
+    internal const string Repository = "https://github.com/mikelor/NeonSift";
+    internal const string Guide = "https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md";
+    internal const string Issues = "https://github.com/mikelor/NeonSift/issues/new";
+
+    private readonly LicenceInventory _inventory = LicenceInventory.Current;
+    private string _find = "";
+    private string? _open;
+    private bool _showBuild;
+    private string? ModelState;
+    private string? NpuState;
+
+    /// <summary>Supplied by the host. Only the engine's own machine is told where the two downloads stand.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HostContext is not { IsOnEngineMachine: true })
+        {
+            return;
+        }
+
+        // Two lines of colour on a page that is complete without them: an engine that does
+        // not answer is the Engine screen's to report, not this one's.
+        try
+        {
+            var model = await Client.GetModelSetupAsync();
+            ModelState = model.State switch
+            {
+                ModelSetupState.Installed or ModelSetupState.RestartNeeded => "It is on this computer.",
+                ModelSetupState.Downloading => "It is being downloaded now.",
+                _ => "It is not on this computer.",
+            };
+
+            var npu = await Client.GetNpuSetupAsync();
+            NpuState = npu switch
+            {
+                { State: NpuSetupState.Unavailable } => "This computer cannot use it.",
+                { AcceptedAtUtc: { } when } => $"You agreed to use it under that licence on {when.ToLocalTime():d}.",
+                _ => "It has not been set up on this computer.",
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+        }
+    }
+
+    private bool Matches(string name) => _find.Length == 0 || name.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<PackageLicence> Matching(Func<PackageLicence, bool> where) =>
+        _inventory.Packages.Where(p => where(p) && Matches(p.Id));
+
+    private void Toggle(string id) => _open = _open == id ? null : id;
+
+    // One licence open at a time, and its text in the page only while it is open: there are
+    // close to two hundred, and some notices run to hundreds of kilobytes.
+    private RenderFragment Row(PackageLicence package) =>
+        @<text>
+            <button type="button" class="ns-licence-row" aria-expanded="@(_open == package.Id ? "true" : "false")" @onclick="() => Toggle(package.Id)">
+                <span class="ns-licence-name">@package.Id @package.Version</span>
+                <span class="ns-licence-by">@package.Publisher</span>
+                <span class="ns-licence-kind">@package.Licence</span>
+            </button>
+            @if (_open == package.Id)
+            {
+                <LicenceText Label="@($"Licence of {package.Id}")" Text="@_inventory.TextOf(package.Text)" Open="true" />
+                @if (_inventory.TextOf(package.Notices) is { } notices)
+                {
+                    <LicenceText Label="@($"What {package.Id} is itself built from")" Text="@notices" />
+                }
+            }
+        </text>;
+}

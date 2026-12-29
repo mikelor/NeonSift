@@ -1,0 +1,53 @@
+{
+  "shipped": ["NeonSift.Engine", "NeonSift.EngineHost", "NeonSift.Web", "NeonSift.Maui"],
+  "buildOnly": ["NeonSift.AppHost", "NeonSift.Engine.Tests", "NeonSift.UI.Tests", "NeonSift.Web.Tests", "NeonSift.Benchmarks"],
+
+  "buildToolPackages": [
+    "Microsoft.Windows.CsWin32",
+    "Microsoft.Windows.SDK.Win32Docs",
+    "Microsoft.Windows.SDK.Win32Metadata",
+    "Microsoft.Windows.WDK.Win32Metadata",
+    "Microsoft.Windows.SDK.BuildTools",
+    "Microsoft.Windows.SDK.BuildTools.MSIX"
+  ],
+
+  "standardTexts": ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause"],
+
+  "fileLicenceNames": [
+    { "id": "Microsoft.WindowsAppSDK*", "licence": "Microsoft Software License Terms (Windows App SDK)" },
+    { "id": "Microsoft.Windows.AI.MachineLearning", "licence": "Microsoft Software License Terms (Windows ML Runtime)" },
+    { "id": "Microsoft.Web.WebView2", "licence": "Microsoft WebView2 licence (BSD-style)" },
+    { "id": "SQLite", "licence": "Public domain" }
+  ],
+
+  "overrides": [
+    { "id": "Microsoft.Graphics.Win2D", "licence": "Named by address only; source is MIT", "text": "Win2D.txt" }
+  ],
+
+  "carried": [
+    {
+      "name": ".NET runtime and ASP.NET Core",
+      "publisher": "Microsoft and the .NET Foundation",
+      "licence": "MIT",
+      "carriedBy": "The engine, the web host and both apps",
+      "projectUrl": "https://github.com/dotnet/dotnet",
+      "standardText": "MIT",
+      "copyright": "Copyright (c) .NET Foundation and Contributors"
+    },
+    {
+      "name": "ONNX Runtime",
+      "version": "1.30.1",
+      "publisher": "Microsoft",
+      "licence": "MIT",
+      "carriedBy": "Microsoft.Windows.AI.MachineLearning",
+      "projectUrl": "https://github.com/microsoft/onnxruntime",
+      "standardText": "MIT",
+      "copyright": "Copyright (c) Microsoft Corporation",
+      "fromPackage": { "id": "Microsoft.Windows.AI.MachineLearning", "version": "2.6.93" }
+    }
+  ],
+
+  "buildOnlyExtras": [
+    { "id": "WiX Toolset build tools (make the installer; not part of what it installs)", "version": "5.0.2", "licence": "MS-RL" }
+  ]
+}

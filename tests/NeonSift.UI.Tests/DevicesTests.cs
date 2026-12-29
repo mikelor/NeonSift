@@ -216,6 +216,7 @@ public sealed class DevicesTests : UiTestContext
 
         Assert.Equal(offered, layout.FindAll("nav a").Any(link => link.TextContent == "Devices"));
         Assert.Contains(layout.FindAll("nav a"), link => link.TextContent == "Folders");
+        Assert.Contains(layout.FindAll("nav a"), link => link.TextContent == "About" && link.GetAttribute("href") == "about");
     }
 
     [Fact]

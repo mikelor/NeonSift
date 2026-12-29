@@ -1,0 +1,31 @@
+@* A licence or a notice, word for word. Closed, it is a line; the text is put in the page
+   only when it is opened. *@
+<div class="ns-licence-text">
+    @if (Open || _opened)
+    {
+        @if (!Open)
+        {
+            <p><button type="button" class="ns-button ns-button-quiet" aria-expanded="true" @onclick="() => _opened = false">Hide: @Label</button></p>
+        }
+        <pre tabindex="0" aria-label="@Label">@(Text ?? "This build does not hold the text.")</pre>
+    }
+    else
+    {
+        <p><button type="button" class="ns-button ns-button-quiet" aria-expanded="false" @onclick="() => _opened = true">Read: @Label</button></p>
+    }
+</div>
+
+@code {
+    private bool _opened;
+
+    /// <summary>What the text is, for the button and for a screen reader.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public string? Text { get; set; }
+
+    /// <summary>Shown at once, with no button: the row above it is what opens and closes it.</summary>
+    [Parameter]
+    public bool Open { get; set; }
+}

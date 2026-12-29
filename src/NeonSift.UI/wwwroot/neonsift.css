@@ -138,6 +138,29 @@ a { color: inherit; }
 .ns-offer-actions { display: flex; gap: .5rem; align-items: center; }
 .ns-offer a.ns-button { text-decoration: none; display: inline-block; }
 .ns-progress { display: block; width: min(100%, 22rem); height: .5rem; margin-top: .6rem; accent-color: var(--ns-neon); }
+/* About: what NeonSift is built from */
+.ns-about-title { display: flex; align-items: center; gap: .6rem; }
+.ns-about-title .ns-pulse-mark { width: 1.6rem; height: 1.6rem; flex: none; }
+.ns-about-links { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; }
+.ns-about-find { font: inherit; color: var(--ns-text); background: var(--ns-surface); border: 1px solid var(--ns-rule); border-radius: 6px; padding: .4rem .7rem; width: 100%; max-width: 24rem; min-height: 2.75rem; color-scheme: dark; }
+.ns-about h3 { font-size: 1rem; margin: 1.75rem 0 .5rem; }
+.ns-about-apart { margin: 0; }
+.ns-about-apart dt { font-weight: 600; margin-top: .75rem; }
+.ns-about-apart dd { margin: .15rem 0 0; }
+.ns-licences { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ns-rule); }
+.ns-licences > li { border-bottom: 1px solid var(--ns-rule); }
+.ns-licence-row, .ns-licences-plain > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem 1rem; align-items: baseline; padding: .55rem 0; }
+.ns-licence-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ns-licence-row:hover .ns-licence-name, .ns-licence-row[aria-expanded="true"] .ns-licence-name { color: var(--ns-neon); }
+.ns-licence-name { font-weight: 600; overflow-wrap: anywhere; }
+.ns-licence-by { grid-column: 1; grid-row: 2; color: var(--ns-muted); font-size: .9em; }
+.ns-licence-kind { grid-column: 2; grid-row: 1; color: var(--ns-muted); text-align: right; max-width: 16rem; }
+.ns-licence-text .ns-button { text-align: left; padding-left: 0; }
+.ns-licence-text pre { margin: 0 0 1rem; padding: .9rem 1rem; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.45; border: 1px solid var(--ns-rule); border-radius: 6px; }
+@media (max-width: 560px) {
+    .ns-licence-row, .ns-licences-plain > li { grid-template-columns: minmax(0, 1fr); }
+    .ns-licence-kind { grid-column: 1; grid-row: 3; text-align: left; max-width: none; }
+}
 
 /* Folder list */
 .ns-folders { list-style: none; margin: 0 0 1rem; padding: 0; border-top: 1px solid var(--ns-rule); }
@@ -181,6 +204,9 @@ body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
 
 @media (max-width: 720px) {
     .ns-header { gap: 1rem; padding: .6rem .75rem; }
+    /* Five entries and the wordmark on a phone held upright: closer together, and never wrapped. */
+    .ns-nav { gap: .85rem; white-space: nowrap; }
+    .ns-wordmark { white-space: nowrap; }
     .ns-main { padding: 1.25rem .75rem; }
     .ns-viewer { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
     .ns-inspector { border-left: 0; border-top: 1px solid var(--ns-rule); }
@@ -229,4 +255,8 @@ body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
     .ns-statusbar .ns-button { min-height: 0; }
     .ns-field input, .ns-search-box { min-height: 2.75rem; }
     .ns-close { top: .5rem; right: .5rem; background: rgb(17 17 18 / .7); color: var(--ns-text); }
+}
+@media (max-width: 420px) {
+    .ns-header { gap: .6rem; }
+    .ns-nav { gap: .65rem; font-size: .93rem; }
 }
