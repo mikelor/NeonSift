@@ -1,6 +1,7 @@
 @using System.Globalization
 @implements IDisposable
 @inject INeonSiftClient Client
+@inject NavigationManager Navigation
 
 @* The NPU's software is Qualcomm's and not part of NeonSift. Nothing is asked of Windows
    until the person at the computer sets it up here (design 8.2, decision 11.3). A machine
@@ -8,16 +9,16 @@
 @if (_setup is { State: not NpuSetupState.Unavailable } setup)
 {
     <section class="ns-section ns-npu" aria-labelledby="ns-npu-heading">
-        <h2 id="ns-npu-heading">Snapdragon NPU</h2>
+        <h2 id="ns-npu-heading" tabindex="-1" @ref="_heading">Snapdragon NPU</h2>
         @switch (setup.State)
         {
-            case NpuSetupState.Offered:
+            case NpuSetupState.Offered or NpuSetupState.Declined:
                 <p>
                     This computer can make photos searchable on its Snapdragon NPU, which is quicker than the processor.
                     The software that drives the NPU is Qualcomm's. It is not part of NeonSift and it is not open source.
                 </p>
                 <p>
-                    If you accept, Windows downloads it from Microsoft, keeps one copy for every app on this computer,
+                    If you set it up, Windows downloads it from Microsoft, keeps one copy for every app on this computer,
                     and updates it. Your photos and your searches stay here either way.
                 </p>
                 <p>
@@ -26,7 +27,11 @@
                     <a href="@QualcommSdk" target="_blank" rel="noopener">Qualcomm's Neural Processing SDK</a>, as
                     <a href="@LicenceNotices" target="_blank" rel="noopener">Microsoft's notice for Windows</a> says.
                 </p>
-                @if (setup.Detail is { } note)
+                @if (_restarting)
+                {
+                    <p role="status">Starting the engine again without the NPU…</p>
+                }
+                else if (setup.Detail is { } note)
                 {
                     <p class="ns-muted">@note</p>
                 }
@@ -52,6 +57,18 @@
                     <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Stop using the NPU</button>
                 </p>
                 <p class="ns-muted">NeonSift is using the processor meanwhile.</p>
+                break;
+
+            case NpuSetupState.RestartNeeded when _restarting:
+                <p role="status">Windows has Qualcomm's NPU software ready. Starting the engine again to use it…</p>
+                break;
+
+            case NpuSetupState.RestartNeeded when HostContext?.Shell is { CanRestartEngine: true }:
+                <p role="status">Windows has Qualcomm's NPU software ready. NeonSift's engine has to start again to use it; that takes a few seconds.</p>
+                <p>
+                    <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="StartUsingAsync">Start using the NPU</button>
+                    <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="WithdrawAsync">Stop using the NPU</button>
+                </p>
                 break;
 
             case NpuSetupState.RestartNeeded:
@@ -97,7 +114,25 @@ else if (_error is not null)
     /// <summary>Where Microsoft's notice says the licence text is. Opens in the person's browser, and only when they choose it.</summary>
     internal const string QualcommSdk = "https://www.qualcomm.com/developer/software/neural-processing-sdk-for-ai";
 
+    /// <summary>Supplied by the host. An app that started the engine can start it again, which saves the person doing it.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
     private readonly CancellationTokenSource _gone = new();
+    private bool _restarting;
+    private ElementReference _heading;
+    private bool _arrived;
+
+    // Someone sent here by the offer on the Photos page is taken to this card, which is
+    // below the engine's details and loads after them, so the address alone does not do it.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_arrived && _setup is { State: not NpuSetupState.Unavailable } && Navigation.Uri.EndsWith("#ns-npu-heading", StringComparison.Ordinal))
+        {
+            _arrived = true;
+            await _heading.FocusAsync();
+        }
+    }
     private NpuSetup? _setup;
     private bool? _inUse;
     private bool _busy;
@@ -148,13 +183,63 @@ else if (_error is not null)
 
         _busy = true;
         await DoAsync(async () => _setup = await change());
+
+        // Stopped while the NPU is in use: it goes on being used until the engine starts again.
+        // Or Windows had the software already and was done before the answer came back.
+        if (_setup is { State: NpuSetupState.Declined, Detail: not null } or { State: NpuSetupState.RestartNeeded })
+        {
+            await RestartEngineAsync();
+        }
+
         _busy = false;
         _ = FollowAsync();
+    }
+
+    private async Task StartUsingAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        await RestartEngineAsync();
+        _busy = false;
+    }
+
+    // The engine picks what it runs the model on when it starts. Where this app started the
+    // engine it starts it again itself; a browser's host did not, and the card says what to do.
+    private async Task RestartEngineAsync()
+    {
+        if (HostContext?.Shell is not { CanRestartEngine: true } shell)
+        {
+            return;
+        }
+
+        _restarting = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            if (await shell.RestartEngineAsync(_gone.Token) is { } why)
+            {
+                _error = why;
+                return;
+            }
+
+            // Waits for the engine that is starting; an app that shows its screens anew for
+            // each engine replaces this card before the answer is used.
+            await LookAsync();
+        }
+        finally
+        {
+            _restarting = false;
+        }
     }
 
     // Windows reports as it goes; the engine keeps the latest and this asks for it.
     private async Task FollowAsync()
     {
+        var watched = _setup is { State: NpuSetupState.Installing };
         while (_setup is { State: NpuSetupState.Installing } && !_gone.IsCancellationRequested)
         {
             try
@@ -167,6 +252,14 @@ else if (_error is not null)
             }
 
             await DoAsync(async () => _setup = await Client.GetNpuSetupAsync(_gone.Token));
+            await InvokeAsync(StateHasChanged);
+        }
+
+        // Only what this card watched being installed: a card that finds the state already
+        // there (the page opened later) leaves the engine alone.
+        if (watched && _setup is { State: NpuSetupState.RestartNeeded })
+        {
+            await RestartEngineAsync();
             await InvokeAsync(StateHasChanged);
         }
     }

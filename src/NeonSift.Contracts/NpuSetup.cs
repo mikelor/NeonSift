@@ -17,8 +17,14 @@ public static class NpuSetupState
     /// <summary>This machine cannot use an NPU through Windows; <see cref="NpuSetup.Detail"/> says why.</summary>
     public const string Unavailable = "unavailable";
 
-    /// <summary>It could, and the person has not been asked or has said no.</summary>
+    /// <summary>It could, and the person has not answered yet. This is when the app brings it up by itself.</summary>
     public const string Offered = "offered";
+
+    /// <summary>
+    /// It could, and the person said "not now" or stopped using it. The Engine screen still
+    /// offers it; the app does not bring it up again by itself.
+    /// </summary>
+    public const string Declined = "declined";
 
     /// <summary>Accepted; Windows is installing or preparing the software.</summary>
     public const string Installing = "installing";

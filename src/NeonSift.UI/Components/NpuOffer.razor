@@ -1,0 +1,68 @@
+@inject INeonSiftClient Client
+
+@* The first time NeonSift is opened on a Snapdragon PC, and until the person answers: the
+   NPU is brought up once, here, where they will see it. Nothing is asked of Windows from
+   this strip. "Set it up" goes to the Engine screen, which says whose software it is and
+   under what licence before anything happens; "Not now" is remembered by the engine. *@
+@if (_show)
+{
+    <aside class="ns-offer" aria-labelledby="ns-offer-heading">
+        <p>
+            <strong id="ns-offer-heading">This computer has a Snapdragon NPU.</strong>
+            NeonSift can use it to make photos searchable more quickly. It needs Qualcomm's software, which Windows downloads.
+        </p>
+        <p class="ns-offer-actions">
+            <a class="ns-button ns-button-primary" href="engine#ns-npu-heading">Set it up</a>
+            <button type="button" class="ns-button ns-button-quiet" disabled="@_busy" @onclick="NotNowAsync">Not now</button>
+        </p>
+    </aside>
+}
+
+@code {
+    private bool _show;
+    private bool _busy;
+
+    /// <summary>Supplied by the host. Only the person at the engine's machine can set the NPU up, so only they are asked.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HostContext is not { IsOnEngineMachine: true })
+        {
+            return;
+        }
+
+        try
+        {
+            _show = (await Client.GetNpuSetupAsync()).State == NpuSetupState.Offered;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+            // An offer, not a report: with no answer there is nothing to offer, and the
+            // Engine screen is where an engine that does not answer is said.
+            _show = false;
+        }
+    }
+
+    private async Task NotNowAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await Client.WithdrawNpuLicenceAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
+        {
+            // Not remembered, then: it is offered again next time, which is the harmless way to be wrong.
+        }
+
+        _show = false;
+        _busy = false;
+    }
+}

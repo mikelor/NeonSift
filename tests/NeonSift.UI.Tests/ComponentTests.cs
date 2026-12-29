@@ -718,4 +718,25 @@ internal sealed class FakeShell : IHostShell
         Revealed.Add(path);
         return Task.FromResult(RevealProblem);
     }
+
+    /// <summary>Set to play an app that started the engine itself.</summary>
+    public bool CanRestartEngine { get; set; }
+
+    public string? RestartProblem { get; set; }
+
+    public int Restarts { get; private set; }
+
+    /// <summary>What starting the engine again does to it, for a test to say.</summary>
+    public Action? OnRestart { get; set; }
+
+    public Task<string?> RestartEngineAsync(CancellationToken cancellationToken = default)
+    {
+        Restarts++;
+        if (RestartProblem is null)
+        {
+            OnRestart?.Invoke();
+        }
+
+        return Task.FromResult(RestartProblem);
+    }
 }
