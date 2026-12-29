@@ -21,6 +21,8 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 ![The photo grid](docs/images/photos-grid.jpg)
 
+![A search by description: the closest 120 of 99,900 photos](docs/images/photo-search.jpg)
+
 *Generated pictures, not anyone's photos.*
 
 ## What stays on your machine
@@ -145,6 +147,10 @@ devices, run from source as above.
 The phone app shows the same library, from the computer. It holds no photos, and its only
 permission is the network. On Android 17 the phone asks once whether NeonSift may connect
 to devices on your network; it cannot reach the computer without a yes.
+
+<p><img src="docs/images/phone-pairing.jpg" alt="The phone app's pairing screen" width="240"> <img src="docs/images/phone-grid.jpg" alt="The photo grid on the phone" width="240"> <img src="docs/images/phone-search.jpg" alt="A search by description on the phone" width="240"></p>
+
+*Pairing, the library, and a search. Generated pictures; the phone's own clock and status icons are painted out.*
 
 1. On the computer, turn on access from other devices (above) and open **Devices**.
 2. Choose **Show a pairing code**, then **The NeonSift app**.
