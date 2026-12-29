@@ -112,19 +112,22 @@ Under **Search model**, **Engine** says what you would be getting before anythin
 * NeonSift uses the copy that Qualcomm AI Hub converted to run on PCs. Qualcomm AI Hub
   lists it under the same licence and states no separate terms for its copy.
 * Your computer fetches it from Qualcomm's storage at Amazon, and one small file from
-  Hugging Face. Those servers see your computer's internet address, as any website does.
-  Nothing about your photos is sent.
+  Hugging Face, which hands it over from its own content network. Those servers see your
+  computer's internet address, as any website does. Nothing about your photos is sent.
 
 **Download the search model** starts it. A bar shows how far it is, and you can keep using
-NeonSift meanwhile. NeonSift checks every file against a fingerprint it carries, so it
-uses exactly the model it was built for or nothing. When the files are in place NeonSift
+NeonSift meanwhile. NeonSift checks every file it downloads against a fingerprint it carries, and puts none
+in place that does not match. When the files are in place NeonSift
 restarts its engine, which takes a few seconds, and starts making your photos searchable.
 (In a browser, where NeonSift cannot restart the engine, it asks you to close NeonSift and
 open it again.)
 
 **Stop the download** stops it and keeps what has arrived; asking again later carries on
 from there, and so does a download that broke off because the connection did. It needs
-about 3 GB free while it downloads and unpacks, and 1.5 GB afterwards.
+about 3 GB free while it downloads and unpacks, and 1.5 GB afterwards. What a stopped
+download keeps can be as much as 1.4 GB: if you do not mean to carry on, delete the
+`.download` folder inside `models` (see [Where things are kept](#where-things-are-kept))
+to have the space back.
 
 Only the person at the computer NeonSift runs on can do this. A paired phone cannot.
 

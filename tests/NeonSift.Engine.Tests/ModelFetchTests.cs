@@ -78,6 +78,91 @@ public sealed class ModelFetcherTests : IDisposable
         Assert.Equal([null, 4L, null], _host.Requests.Select(request => request.From));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task A_server_that_is_busy_when_asked_to_carry_on_costs_nothing_of_what_arrived(HttpStatusCode busy)
+    {
+        _host.CloseAfter = 4;
+        await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        _host.Refuse = busy;
+        var failure = await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        Assert.Contains($"answered {(int)busy}", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("What has arrived is kept", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(4, new FileInfo(Part(TinyModel.Tokenizer)).Length);
+
+        _host.Refuse = null;
+        await FetchAsync();
+
+        AssertInPlace();
+        Assert.Equal([null, 4L, 4L, null], _host.Requests.Select(request => request.From));
+    }
+
+    [Fact]
+    public async Task A_server_that_says_the_range_cannot_be_had_has_the_download_start_again()
+    {
+        _host.CloseAfter = 4;
+        await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        _host.Refuse = HttpStatusCode.RequestedRangeNotSatisfiable;
+        await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        Assert.False(File.Exists(Part(TinyModel.Tokenizer)));
+    }
+
+    [Fact]
+    public async Task With_no_connection_it_says_so_and_keeps_what_arrived()
+    {
+        _host.CloseAfter = 4;
+        await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        _host.Offline = true;
+        var failure = await Assert.ThrowsAsync<ModelFetchException>(() => FetchAsync());
+
+        Assert.Contains("files.example could not be reached", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(4, new FileInfo(Part(TinyModel.Tokenizer)).Length);
+    }
+
+    [Fact]
+    public async Task An_archive_with_more_data_than_it_declares_is_stopped_at_the_declared_size_and_thrown_away()
+    {
+        // Five megabytes of data behind a directory that says five bytes, as a made-up archive could.
+        var zip = TinyModel.Zip(text: new byte[5_000_000]);
+        var name = "pack/text/text.bin"u8;
+        var header = zip.AsSpan().LastIndexOf(name) - 46;                 // the entry in the central directory
+        Assert.Equal(0x02014b50u, BitConverter.ToUInt32(zip, header));
+        BitConverter.TryWriteBytes(zip.AsSpan(header + 24, 4), 5u);     // its declared size, unpacked
+        _host.Files[TinyModel.Archive] = zip;
+        var source = _source with { Archive = _source.Archive with { Bytes = zip.Length } };
+        var seen = new List<double>();
+
+        var failure = await Assert.ThrowsAsync<ModelFetchException>(
+            () => new ModelFetcher(_host).FetchAsync(source, _models.Path, new Sync(seen), Token));
+
+        // .NET reads no further than the size declared and then finds the data does not end there.
+        Assert.IsType<InvalidDataException>(failure.InnerException);
+        Assert.True(new FileInfo(_models.Combine("image.bin")).Length == 3, "The entry before it was fine and stays.");
+        Assert.False(File.Exists(_models.Combine("text.bin")));
+        Assert.False(File.Exists(_models.Combine("text.bin.part")));
+        Assert.False(File.Exists(Part(TinyModel.Archive)));
+    }
+
+    [Fact]
+    public async Task Stopping_while_a_file_is_being_unpacked_leaves_no_half_file_and_keeps_the_archive()
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var unpacking = new Stopping(stop, after: 0.95);        // past the downloads, inside the unpack
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new ModelFetcher(_host).FetchAsync(_source, _models.Path, unpacking, stop.Token));
+
+        Assert.Empty(Directory.EnumerateFiles(_models.Path, "*.part", SearchOption.TopDirectoryOnly));
+        Assert.True(File.Exists(Part(TinyModel.Archive)));
+    }
+
     [Fact]
     public async Task A_server_that_will_not_carry_on_sends_it_all_again_and_that_is_taken()
     {
@@ -200,6 +285,18 @@ public sealed class ModelFetcherTests : IDisposable
         Assert.All(source.Files.Select(file => file.Url).Append(source.Archive.Url), url => Assert.Equal("https", url.Scheme));
         Assert.All(source.Files.Select(file => file.Sha256).Concat(source.Archive.Entries.Select(entry => entry.Sha256)),
             hash => Assert.Matches("^[0-9a-f]{64}$", hash));
+    }
+
+    /// <summary>Asks for a stop once progress has passed a point.</summary>
+    private sealed class Stopping(CancellationTokenSource stop, double after) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            if (value >= after)
+            {
+                stop.Cancel();
+            }
+        }
     }
 
     /// <summary>Reports where it is called, so the list is in order.</summary>

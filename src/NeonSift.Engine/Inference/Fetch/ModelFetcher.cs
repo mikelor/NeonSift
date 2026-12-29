@@ -29,7 +29,15 @@ internal sealed class ModelFetcher : IDisposable
     /// <param name="stallAfter">How long a server may send nothing before the download is given up.</param>
     public ModelFetcher(HttpMessageHandler? handler = null, TimeSpan? stallAfter = null)
     {
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(30) })
+        // Redirects are followed, a few and only to HTTPS (.NET never follows one from HTTPS
+        // to HTTP): Hugging Face answers with the address of the file on its own content
+        // network. Whatever host ends up sending, the bytes are held to the hash in the build.
+        _http = new HttpClient(handler ?? new SocketsHttpHandler
+        {
+            UseCookies = false,
+            ConnectTimeout = TimeSpan.FromSeconds(30),
+            MaxAutomaticRedirections = 5,
+        })
         {
             // A gigabyte takes as long as it takes; what is watched is whether bytes keep coming.
             Timeout = Timeout.InfiniteTimeSpan,
@@ -47,7 +55,9 @@ internal sealed class ModelFetcher : IDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            // A network share has no drive to ask. Running out is then reported when it happens.
+            // shortcut: a network share has no drive to ask, so there is no check before the
+            // download. Running out is then reported when it happens, and the archive stays
+            // in the work folder for the next try or for the person to delete.
             return null;
         }
     };
@@ -146,26 +156,40 @@ internal sealed class ModelFetcher : IDisposable
             var part = target + ".part";
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var from = entry.Open())
-            await using (var to = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1, useAsync: true))
+            // A half-unpacked file is worth nothing to the next try, which unpacks from the
+            // archive again; so whatever stops this (a full drive, "stop", a wrong file), it goes.
+            try
             {
-                int read;
-                while ((read = await from.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await using (var from = entry.Open())
+                await using (var to = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1, useAsync: true))
                 {
-                    sha.AppendData(buffer, 0, read);
-                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    tally.Add(read);
+                    // No watch for a stall here as there is on a download: this reads a file on
+                    // the local disk. And no count of bytes against the size expected: the
+                    // entry's declared size was checked above, and .NET stops reading an entry
+                    // at its declared size and throws when the data does not end there (a
+                    // test holds it to that with an archive whose directory lies).
+                    int read;
+                    while ((read = await from.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        sha.AppendData(buffer, 0, read);
+                        await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        tally.Add(read);
+                    }
                 }
-            }
 
-            if (Convert.ToHexStringLower(sha.GetHashAndReset()) != wanted.Sha256)
+                if (Convert.ToHexStringLower(sha.GetHashAndReset()) != wanted.Sha256)
+                {
+                    throw new InvalidDataException($"{wanted.Name} in the archive from {source.Url.Host} is not the file expected.");
+                }
+
+                File.Move(part, target, overwrite: true);
+            }
+            catch
             {
-                File.Delete(part);
-                throw new InvalidDataException($"{wanted.Name} in the archive from {source.Url.Host} is not the file expected.");
+                DeleteQuietly(part);
+                throw;
             }
-
-            File.Move(part, target, overwrite: true);
         }
     }
 
@@ -202,15 +226,21 @@ internal sealed class ModelFetcher : IDisposable
                 tally.Add(-have);
                 have = 0;
             }
-            else if (have > 0 && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != have))
+            else if (have > 0 && (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable ||
+                response.IsSuccessStatusCode && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != have)))
             {
+                // The server has answered about this very range, and what it says does not fit
+                // what is here. Only then is what arrived given up.
                 File.Delete(part);
                 throw new ModelFetchException(
                     $"{url.Host} would not carry on the download where it stopped (it answered {(int)response.StatusCode}), so it starts again at the next try.");
             }
             else if (!response.IsSuccessStatusCode)
             {
-                throw new ModelFetchException($"{url.Host} answered {(int)response.StatusCode} ({response.ReasonPhrase}) and sent no file.");
+                // Busy, down, or saying no for now: that says nothing about what has arrived, which is kept.
+                throw new ModelFetchException(have > 0
+                    ? $"{url.Host} answered {(int)response.StatusCode} ({response.ReasonPhrase}) and sent no more of the file. What has arrived is kept, and the next try carries on from there."
+                    : $"{url.Host} answered {(int)response.StatusCode} ({response.ReasonPhrase}) and sent no file.");
             }
 
             if (response.Content.Headers.ContentLength is { } length && length != bytes - have)
@@ -267,6 +297,19 @@ internal sealed class ModelFetcher : IDisposable
     /// <summary>How much of a download is already there; 0 when it is longer than the file can be.</summary>
     private static long Have(string part, long bytes) =>
         new FileInfo(part) is { Exists: true } file && file.Length <= bytes ? file.Length : 0;
+
+    /// <summary>Removes a leftover on the way out of a failure, which is what gets reported; this one is not.</summary>
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Still there, then. The next unpack overwrites it.
+        }
+    }
 
     private static void Place(string part, string target)
     {

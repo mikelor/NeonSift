@@ -141,6 +141,38 @@ public sealed class ModelSetupCardTests : BunitContext
     }
 
     [Fact]
+    public async Task An_answer_still_on_its_way_from_before_a_stop_does_not_undo_the_download_started_after_it()
+    {
+        var client = Use(ModelSetupState.Downloading);
+        var late = new TaskCompletionSource<ModelSetup>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.OnDecline = () => A(ModelSetupState.Declined);
+        client.OnDownload = () => A(ModelSetupState.Downloading, progress: 0.5);
+        var card = Card();
+        client.OnReadAsync = () =>
+        {
+            asked.TrySetResult();
+            return late.Task;
+        };
+        await asked.Task.WaitAsync(Xunit.TestContext.Current.CancellationToken);     // the first loop's question is out
+
+        card.Find("button").Click();                                            // Stop the download
+        card.WaitForAssertion(() => Assert.Equal("Download the search model", card.Find("button").TextContent));
+        client.OnReadAsync = null;
+        card.Find("button").Click();                                            // and start it again
+        card.WaitForAssertion(() => Assert.Equal("Stop the download", card.Find("button").TextContent));
+
+        late.SetResult(A(ModelSetupState.Declined));                            // the old answer arrives now
+        await Task.Delay(50, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal("Stop the download", card.Find("button").TextContent);
+
+        // And the download started second is still followed to its end.
+        client.State = A(ModelSetupState.RestartNeeded);
+        card.WaitForAssertion(() => Assert.Contains("Close NeonSift and open it again", card.Markup, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_failure_shows_what_went_wrong_and_offers_another_try()
     {
         var client = Use(ModelSetupState.Failed, "files.example answered 503 (Service Unavailable) and sent no file.");
@@ -226,6 +258,9 @@ public sealed class ModelSetupCardTests : BunitContext
         /// <summary>Set to make reading the state fail.</summary>
         public Func<ModelSetup>? OnRead { get; set; }
 
+        /// <summary>Set to answer a read later, or never.</summary>
+        public Func<Task<ModelSetup>>? OnReadAsync { get; set; }
+
         public Func<ModelSetup>? OnDownload { get; set; }
 
         public Func<ModelSetup>? OnDecline { get; set; }
@@ -242,7 +277,7 @@ public sealed class ModelSetupCardTests : BunitContext
         public override Task<ModelSetup> GetModelSetupAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _reads);
-            return Task.FromResult(OnRead?.Invoke() ?? State);
+            return OnReadAsync?.Invoke() ?? Task.FromResult(OnRead?.Invoke() ?? State);
         }
 
         public override Task<ModelSetup> DownloadModelAsync(CancellationToken cancellationToken = default)

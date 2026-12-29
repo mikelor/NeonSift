@@ -679,8 +679,9 @@ As built in sprint 6 (CPU only; the NPU backend is sprint 8):
   are relative and cannot leave the folder.
 * **The model.** SigLIP2 base patch16-224, Apache-2.0, the float ONNX export from Qualcomm AI
   Hub (`siglip2-float/`), with the model's own SentencePiece file (`siglip2-tokenizer/`,
-  Apache-2.0). Nothing downloads it yet: the files are put in the models folder by hand, and
-  no model file is in the repository or in a build.
+  Apache-2.0). No model file is in the repository or in a build: the engine downloads the
+  files when the person at the computer asks (see "How the search model is obtained"
+  below), or they are put in the models folder by hand.
 * **Preprocessing** (`ImagePreprocessor`) is the model's reference: squash to 224 × 224
   without cropping, with Pillow's bilinear filter (a triangle filter widened by the reduction
   factor), scaled to 0..1; the 0.5/0.5 normalization is inside the graph. A fixture test holds
@@ -974,7 +975,17 @@ request the engine ever makes to a server:
   peak: the archive and the unpacked files together). A server that sends nothing for 60
   seconds is given up on, with what arrived kept. Requests carry a `User-Agent` of
   `NeonSift` and nothing else: no cookie, no account, nothing about the catalog. The
-  servers see the machine's address, which the screen says.
+  servers see the machine's address, which the screen says. Redirects are followed, five
+  at most and never from HTTPS to HTTP: on 2026-12-28 the storage address answered
+  itself, and Hugging Face redirected once to its content network (`us.aws.cdn.hf.co`).
+  The screen and the guide say that too. Whichever host sends, the bytes are held to the
+  hash. A busy server (429, 5xx) on a resumed request costs nothing of what arrived; only
+  an answer about the range itself (416, or a range other than the one asked for) starts
+  the file again. A file being unpacked when something stops it is removed; the archive
+  is kept, so a stopped download can leave up to 1.4 GB in `.download`.
+  Only what is downloaded is hashed: a file already in the models folder at the right
+  size is left as it is, as `ModelStore` has always judged files by size (the review of
+  #63); the guide's words were narrowed to match.
 * **`ModelSetupService`** and `GET`, `POST`, `DELETE /api/v1/system/model`: the state
   (`unavailable`, `offered`, `declined`, `downloading`, `failed`, `restart-needed`,
   `installed`), start, and "not now"/stop. They are guarded exactly as the NPU's are:
@@ -1469,8 +1480,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    it works end to end since sprint 7. On one real folder of 360 travel photos, four plain
    descriptions each put the right pictures first; that is a look, not a measurement.** Proposed after spike #26: SigLIP2 base patch16-224
    (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
-   weights (about 1.4 GB) not shipped in the installer and, in v0.1, put in place by hand
-   (decision 11.9); the engine does not download them. Measured on
+   weights (about 1.4 GB) not shipped in the installer; since sprint 15 the engine downloads
+   them when the person at the computer asks (decision 11.9), and they can still be put
+   in place by hand. Measured on
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
    `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
    ids and works under Native AOT. Text-to-image search gave sensible results on a small test

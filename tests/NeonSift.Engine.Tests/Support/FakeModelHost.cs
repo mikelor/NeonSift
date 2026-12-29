@@ -34,6 +34,9 @@ internal sealed class FakeModelHost : HttpMessageHandler
     /// <summary>Answer everything with this status and no file.</summary>
     public HttpStatusCode? Refuse { get; set; }
 
+    /// <summary>Fail every request as a machine with no connection does.</summary>
+    public bool Offline { get; set; }
+
     /// <summary>Answer a range request with the whole file, as a server without range support does.</summary>
     public bool IgnoreRange { get; set; }
 
@@ -55,6 +58,11 @@ internal sealed class FakeModelHost : HttpMessageHandler
         lock (_gate)
         {
             _requests.Add(new Asked(request.RequestUri!, from, [.. request.Headers.Select(header => header.Key)], request.Headers.UserAgent.ToString()));
+        }
+
+        if (Offline)
+        {
+            throw new HttpRequestException("No such host is known.");
         }
 
         if (Refuse is { } status)
@@ -150,14 +158,14 @@ internal static class TinyModel
     public static readonly byte[] TokenizerFile = [9, 10, 11, 12, 13, 14, 15];
 
     /// <summary>The zip as the server has it, with one entry more than is wanted.</summary>
-    public static byte[] Zip(byte[]? image = null)
+    public static byte[] Zip(byte[]? image = null, byte[]? text = null)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             Add(zip, "pack/notes.json", "{}"u8.ToArray());
             Add(zip, "pack/image/image.bin", image ?? Image);
-            Add(zip, "pack/text/text.bin", Text);
+            Add(zip, "pack/text/text.bin", text ?? Text);
         }
 
         return buffer.ToArray();

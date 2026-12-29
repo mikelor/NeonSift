@@ -25,8 +25,8 @@
                     Qualcomm AI Hub lists it under the same licence and states no separate terms for its copy.
                 </p>
                 <p>
-                    If you download it, this computer fetches it from Qualcomm's storage at Amazon, and one small file from Hugging Face.
-                    Those servers see this computer's internet address, as any website does, and nothing about your photos.
+                    If you download it, this computer fetches it from Qualcomm's storage at Amazon, and one small file from Hugging Face,
+                    which hands it over from its own content network. Those servers see this computer's internet address, as any website does, and nothing about your photos.
                     Your photos and your searches stay here either way.
                 </p>
                 <p><button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="DownloadAsync">Download the search model</button></p>
@@ -97,6 +97,9 @@ else if (_error is not null)
     private ModelSetup? _setup;
     private ElementReference _heading;
     private bool _arrived;
+
+    // Counts the downloads this card has followed, so that each loop knows whether it is still the one.
+    private int _watch;
     private bool _restarting;
     private bool _busy;
     private string? _error;
@@ -148,7 +151,10 @@ else if (_error is not null)
         }
 
         _busy = true;
-        var following = _setup is { State: ModelSetupState.Downloading };
+
+        // Whatever was being followed is over: an answer still on its way to the loop that
+        // followed it is about the attempt before this click, and must not be taken for news.
+        _watch++;
         await DoAsync(async () => _setup = await change());
 
         // Asked for with every file already downloaded: it was in place before the answer came back.
@@ -158,10 +164,7 @@ else if (_error is not null)
         }
 
         _busy = false;
-        if (!following)
-        {
-            _ = FollowAsync();
-        }
+        _ = FollowAsync();
     }
 
     private async Task StartUsingAsync()
@@ -208,8 +211,9 @@ else if (_error is not null)
     // The engine keeps count of what has arrived and this asks for it.
     private async Task FollowAsync()
     {
+        var mine = ++_watch;
         var watched = _setup is { State: ModelSetupState.Downloading };
-        while (_setup is { State: ModelSetupState.Downloading } && !_gone.IsCancellationRequested)
+        while (mine == _watch && _setup is { State: ModelSetupState.Downloading } && !_gone.IsCancellationRequested)
         {
             try
             {
@@ -220,16 +224,32 @@ else if (_error is not null)
                 return;
             }
 
-            // Stopped from this card meanwhile: the answer to that is the news, not this one.
+            if (mine != _watch)
+            {
+                return;
+            }
+
+            // Stopped, or stopped and started again, from this card meanwhile: the answer to
+            // that click is the news, and another loop follows what it started.
             await DoAsync(async () =>
             {
                 var now = await Client.GetModelSetupAsync(_gone.Token);
-                if (_setup is { State: ModelSetupState.Downloading })
+                if (mine == _watch)
                 {
                     _setup = now;
                 }
-            });
+            }, mine);
+            if (mine != _watch)
+            {
+                return;
+            }
+
             await InvokeAsync(StateHasChanged);
+        }
+
+        if (mine != _watch)
+        {
+            return;
         }
 
         // Only what this card watched arriving: a card that finds the model already fetched
@@ -241,12 +261,16 @@ else if (_error is not null)
         }
     }
 
-    private async Task DoAsync(Func<Task> work)
+    /// <param name="watch">Given by a loop that follows a download: what it learns counts only while it is still the one following.</param>
+    private async Task DoAsync(Func<Task> work, int? watch = null)
     {
         try
         {
             await work();
-            _error = null;
+            if (watch is null || watch == _watch)
+            {
+                _error = null;
+            }
         }
         catch (OperationCanceledException) when (_gone.IsCancellationRequested)
         {
@@ -254,6 +278,11 @@ else if (_error is not null)
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
         {
+            if (watch is { } loop && loop != _watch)
+            {
+                return;     // an answer that failed, to a question nobody is asking any more
+            }
+
             _error = ex.Message;
             if (_setup is { State: ModelSetupState.Downloading })
             {

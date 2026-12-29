@@ -81,8 +81,8 @@ export from Qualcomm AI Hub (`qai-hub-models fetch siglip2 -r onnx -p float`) an
 
 The app offers to download it: a line on **Photos** the first time, and **Download the search
 model** on **Engine**, which first says whose model it is, under what licence, and where it
-comes from. The engine then fetches the files from Qualcomm AI Hub's storage and Hugging Face,
-checks each against a SHA-256 fixed in the build, and puts them in its models folder. Only the
+comes from. The engine then fetches the files from Qualcomm AI Hub's storage and from Hugging Face (which
+hands its file over from its own content network), checks each against a SHA-256 fixed in the build, and puts them in its models folder. Only the
 person at the engine's own computer can start that; nothing is fetched before they do.
 
 Or put the files there yourself, in a `models` folder at the root of the repository, which
