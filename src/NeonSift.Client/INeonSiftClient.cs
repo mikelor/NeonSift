@@ -10,6 +10,20 @@ public interface INeonSiftClient
 {
     Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Where the search model stands on the engine's machine.</summary>
+    Task<ModelSetup> GetModelSetupAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The person at the engine's computer asks for the search model, and the engine starts
+    /// downloading it. Answers at once; follow it with <see cref="GetModelSetupAsync"/>.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The caller is not the owner at the engine's own machine.</exception>
+    Task<ModelSetup> DownloadModelAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>"Not now": stops a download that is running and has the app stop bringing the model up by itself.</summary>
+    /// <exception cref="NeonSiftApiException">The caller is not the owner at the engine's own machine.</exception>
+    Task<ModelSetup> DeclineModelAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Where the Snapdragon NPU stands on the engine's machine.</summary>
     Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default);
 

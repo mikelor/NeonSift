@@ -17,8 +17,9 @@ Three things can cross a network, each only when you turn it on:
 * **Access from other devices** lets a phone or another computer *on your own network*
   look through the library. It is off until you turn it on, and each device has to be
   paired with a code shown on your screen.
-* **The search model** is a file you fetch once yourself (see [Search](#search-and-the-search-model)).
-  NeonSift does not download it for you.
+* **The search model** is downloaded once, when you ask for it (see [Search](#search-and-the-search-model)).
+  It comes from Qualcomm's and Hugging Face's servers, which see your computer's internet
+  address as any website does. No photo, search or catalog data is part of that.
 * **Setting up the Snapdragon NPU** has Windows download Qualcomm's software for it from
   Microsoft, and then keep it up to date as it does its own parts (see [The Snapdragon NPU](#the-snapdragon-npu)).
   No photo, search or catalog data is part of that.
@@ -94,10 +95,42 @@ narrow a search by the dates photos were taken, and by drive when you have more 
 
 From an open photo, **Find similar photos** searches by the picture itself.
 
-Search needs a model: a 1.4 GB set of files that NeonSift does not ship and does not
-download. This is the one part of setting up that is still a job for someone at ease with
-a command line; doing it from inside the app is on the list for after v0.1. Until it is there, everything else works and **Engine** says "the model is not
-installed" and which file is missing. To add it:
+Search needs a model: a 1.4 GB set of files that is not part of NeonSift. Until it is
+there, everything else works and **Engine** says "the model is not installed" and which
+file is missing.
+
+### Getting the model
+
+The first time you open NeonSift, a line above your photos says that search needs its
+model. **Get it** takes you to **Engine**; **Not now** puts the line away, and **Engine**
+still offers the model whenever you want it.
+
+Under **Search model**, **Engine** says what you would be getting before anything happens:
+
+* The model is SigLIP 2, made by Google and published under the Apache License 2.0.
+  Downloading it means using it under that licence, which lets anyone use it for anything.
+* NeonSift uses the copy that Qualcomm AI Hub converted to run on PCs. Qualcomm AI Hub
+  lists it under the same licence and states no separate terms for its copy.
+* Your computer fetches it from Qualcomm's storage at Amazon, and one small file from
+  Hugging Face. Those servers see your computer's internet address, as any website does.
+  Nothing about your photos is sent.
+
+**Download the search model** starts it. A bar shows how far it is, and you can keep using
+NeonSift meanwhile. NeonSift checks every file against a fingerprint it carries, so it
+uses exactly the model it was built for or nothing. When the files are in place NeonSift
+restarts its engine, which takes a few seconds, and starts making your photos searchable.
+(In a browser, where NeonSift cannot restart the engine, it asks you to close NeonSift and
+open it again.)
+
+**Stop the download** stops it and keeps what has arrived; asking again later carries on
+from there, and so does a download that broke off because the connection did. It needs
+about 3 GB free while it downloads and unpacks, and 1.5 GB afterwards.
+
+Only the person at the computer NeonSift runs on can do this. A paired phone cannot.
+
+### Adding the model by hand
+
+You can also put the files there yourself, which needs a command line:
 
 1. Get the two halves of the SigLIP2 base (patch 16, 224) model from Qualcomm AI Hub.
    This needs Python: `pip install qai-hub-models`, then
@@ -199,7 +232,8 @@ Explorer's address bar):
 |---|---|
 | `catalog.db` | The catalog: what was found, where, and what is known about each photo |
 | `thumbs` | The small copies used for browsing |
-| `models` | The search model, once you have put it there |
+| `models` | The search model, once it is downloaded or you have put it there |
+| `model-declined.txt` | That you said "not now" to the search model, so NeonSift does not bring it up again by itself |
 | `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
 | `npu-declined.txt` | That you said "not now" to the NPU, or stopped using it, so NeonSift does not bring it up again by itself |
 | `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's licence for it; deleting it is the same as **Stop using the NPU** |

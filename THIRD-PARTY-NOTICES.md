@@ -34,12 +34,14 @@ from Microsoft, keeps one copy for every app on the machine and updates it.
 
 ## Not shipped: the search model
 
-NeonSift neither contains nor downloads the search model. A person adds it by hand (see
-the [user guide](docs/USER_GUIDE.md#search-and-the-search-model)):
+NeonSift does not contain the search model. The engine downloads it when the person at
+the computer asks for it on the Engine screen, which names the model, its licence and
+where it comes from first; or a person adds it by hand (see the
+[user guide](docs/USER_GUIDE.md#search-and-the-search-model)):
 
 | Files | From | Licence |
 |---|---|---|
-| SigLIP2 base patch16-224, ONNX export | Google (the model); Qualcomm AI Hub (the export) | Apache 2.0 for the model; Qualcomm AI Hub's terms for the export |
+| SigLIP2 base patch16-224, ONNX export (`siglip2-onnx-float.zip`, release v0.70.0) | Google (the model); Qualcomm AI Hub (the export), from its public storage | Apache 2.0 for the model. [Qualcomm AI Hub's page for it](https://aihub.qualcomm.com/models/siglip2) lists the same licence and states no separate terms for the export |
 | `tokenizer.model` | `google/siglip2-base-patch16-224` on Hugging Face | Apache 2.0 |
 
 ## Used to build and test only
