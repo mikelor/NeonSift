@@ -1,7 +1,0 @@
-The Microsoft.Graphics.Win2D package names its licence only by an address:
-
-  http://www.microsoft.com/web/webpi/eula/eula_win2d_10012014.htm
-
-That address no longer serves the text (checked 2026-12-28), and the package holds no
-licence file, so NeonSift cannot show the text here. Microsoft publishes Win2D's source
-under the MIT licence at https://github.com/microsoft/Win2D.

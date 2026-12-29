@@ -9,14 +9,14 @@ namespace NeonSift.Contracts;
 /// <param name="Progress">0 to 1 while the model is being downloaded and unpacked.</param>
 /// <param name="DownloadBytes">How much a download brings over the network, in bytes; 0 when this engine downloads nothing.</param>
 /// <param name="Model">The model's name, for example <c>siglip2-base-patch16-224</c>; null when the engine knows of none.</param>
-/// <param name="Licence">The licence of the model's weights, as its manifest names it.</param>
+/// <param name="License">The license of the model's weights, as its manifest names it.</param>
 public sealed record ModelSetup(
     string State,
     string? Detail = null,
     double? Progress = null,
     long DownloadBytes = 0,
     string? Model = null,
-    string? Licence = null);
+    string? License = null);
 
 /// <summary>The values of <see cref="ModelSetup.State"/>.</summary>
 public static class ModelSetupState

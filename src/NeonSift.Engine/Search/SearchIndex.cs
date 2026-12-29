@@ -263,7 +263,7 @@ internal sealed partial class SearchIndex(
             }
         }
 
-        // By slot, so the scan reads memory in order and copies of one picture are neighbours; then by id, so the order is stable.
+        // By slot, so the scan reads memory in order and copies of one picture are neighbors; then by id, so the order is stable.
         var sorted = rows.ToArray();
         Array.Sort(sorted, static (a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.AssetId.CompareTo(b.AssetId));
 

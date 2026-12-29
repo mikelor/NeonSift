@@ -5,7 +5,7 @@ namespace NeonSift.UI.Tests;
 
 /// <summary>
 /// The look the style guide gives the app (sprint 14): the pulsing mark on the waiting
-/// screens, and a stylesheet in which the accent and the warning are different colours.
+/// screens, and a stylesheet in which the accent and the warning are different colors.
 /// </summary>
 public sealed class BrandTests : UiTestContext
 {
@@ -82,7 +82,7 @@ public sealed class BrandTests : UiTestContext
         // The pulsing mark: the brand file and the component.
         Assert.Equal(Shapes(Read("docs", "brand", "neonsift-mark-pulse.svg")), Shapes(Read("src", "NeonSift.UI", "Components", "PulsingMark.razor")));
 
-        // The small mark's hexagon and prism are the pulsing mark's and the one-colour mark's hexagon.
+        // The small mark's hexagon and prism are the pulsing mark's and the one-color mark's hexagon.
         var small = Shapes(Read("docs", "brand", "neonsift-mark-small.svg"));
         Assert.Equal(small, Shapes(Read("docs", "brand", "neonsift-mark-pulse.svg")).Distinct());
         Assert.Contains(small[0], Shapes(Read("docs", "brand", "neonsift-mark-mono.svg")));

@@ -19,9 +19,9 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<NpuSetup> GetNpuSetupAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new NpuSetup(NpuSetupState.Unavailable, "Not configured."));
 
-    public virtual Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default) => GetNpuSetupAsync(cancellationToken);
+    public virtual Task<NpuSetup> AcceptNpuLicenseAsync(CancellationToken cancellationToken = default) => GetNpuSetupAsync(cancellationToken);
 
-    public virtual Task<NpuSetup> WithdrawNpuLicenceAsync(CancellationToken cancellationToken = default) => GetNpuSetupAsync(cancellationToken);
+    public virtual Task<NpuSetup> WithdrawNpuLicenseAsync(CancellationToken cancellationToken = default) => GetNpuSetupAsync(cancellationToken);
 
     public virtual Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<VolumeInfo>>([]);

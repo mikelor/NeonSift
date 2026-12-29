@@ -49,14 +49,14 @@ public sealed class ModelSetupCardTests : BunitContext
         Assert.Contains("not part of NeonSift", card.Markup, StringComparison.Ordinal);
         Assert.Contains($"{1.4:0.0} GB", card.Markup, StringComparison.Ordinal);
         Assert.Contains("made by Google", card.Markup, StringComparison.Ordinal);
-        Assert.Contains("downloading it means using it under that licence", card.Markup, StringComparison.Ordinal);
+        Assert.Contains("downloading it means using it under that license", card.Markup, StringComparison.Ordinal);
         Assert.Contains("states no separate terms for its copy", card.Markup, StringComparison.Ordinal);
         Assert.Contains("Qualcomm's storage at Amazon", card.Markup, StringComparison.Ordinal);
         Assert.Contains("Hugging Face", card.Markup, StringComparison.Ordinal);
         Assert.Contains("see this computer's internet address", card.Markup, StringComparison.Ordinal);
         Assert.Contains("nothing about your photos", card.Markup, StringComparison.Ordinal);
         Assert.Equal(
-            [ModelSetupCard.GoogleModel, ModelSetupCard.ApacheLicence, ModelSetupCard.QualcommModel],
+            [ModelSetupCard.GoogleModel, ModelSetupCard.ApacheLicense, ModelSetupCard.QualcommModel],
             card.FindAll("a").Select(link => link.GetAttribute("href")));
         Assert.Equal("Download the search model", card.Find("button").TextContent);
         Assert.Equal(0, client.Downloads);      // reading the card downloads nothing

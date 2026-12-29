@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
-  <!-- NeonSift app icon: the six-bladed aperture, the prism at its centre, rays entering
+  <!-- NeonSift app icon: the six-bladed aperture, the prism at its center, rays entering
        from the left. Redrawn from the mark in neonsift-social.jpg. No filters and no reused elements: the glow is the same
        shapes drawn wider and fainter underneath, so every renderer draws it alike.
        The app's own copies are src/NeonSift.Maui/Resources/AppIcon/appicon.svg (the ground)

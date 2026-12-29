@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app's grey ground, for the system's own surfaces (the card in the list of
+    <!-- The app's gray ground, for the system's own surfaces (the card in the list of
          recent apps, for one). The bars at the top and bottom of the phone show what
          MainPage paints behind them, and MainPage.Android.cs makes that follow the screen:
-         Night under the splash, pairing and waiting screens, this grey under the photographs. -->
+         Night under the splash, pairing and waiting screens, this gray under the photographs. -->
     <color name="colorPrimary">#1a1a1b</color>
     <color name="colorPrimaryDark">#1a1a1b</color>
     <color name="colorAccent">#5fd8e8</color>

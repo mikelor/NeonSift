@@ -163,6 +163,6 @@ internal sealed partial class NpuSetupService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "NPU: asking Windows to install the QNN provider failed")]
     private partial void LogInstallFailed(Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "NPU: the note of the licence being accepted could not be written or removed")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "NPU: the note of the license being accepted could not be written or removed")]
     private partial void LogConsentNotWritten(Exception exception);
 }

@@ -252,7 +252,7 @@ public sealed class SearchResultsTests : UiTestContext
     }
 
     [Fact]
-    public void A_search_overtaken_by_the_next_is_cancelled_and_its_late_answer_is_not_shown()
+    public void A_search_overtaken_by_the_next_is_canceled_and_its_late_answer_is_not_shown()
     {
         var slow = new TaskCompletionSource<SearchResponse>();
         CancellationToken slowToken = default;

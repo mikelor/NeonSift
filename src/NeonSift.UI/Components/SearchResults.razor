@@ -171,7 +171,7 @@
             ? "No photos are ready to search yet. They become searchable a little after they appear in the grid; the strip at the bottom shows how far that has got."
             : Query.HasFilters
                 ? $"None of the {response.Searched:N0} searchable photos matches within the dates and volume chosen. Try a wider range."
-                : $"None of the {response.Searched:N0} searchable photos is close enough. Try describing what is in the picture: things, places, colours, weather.";
+                : $"None of the {response.Searched:N0} searchable photos is close enough. Try describing what is in the picture: things, places, colors, weather.";
 
     private static string RefusalHeading(ApiError refusal) => refusal.Code switch
     {

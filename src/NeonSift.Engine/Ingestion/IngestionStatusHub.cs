@@ -44,7 +44,7 @@ internal sealed class IngestionStatusHub
         }
     }
 
-    /// <summary>The current status at once, then every change until cancelled.</summary>
+    /// <summary>The current status at once, then every change until canceled.</summary>
     public async IAsyncEnumerable<IngestionStatus> SubscribeAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var channel = Channel.CreateBounded<IngestionStatus>(

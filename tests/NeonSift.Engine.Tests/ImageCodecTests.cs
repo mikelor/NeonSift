@@ -134,12 +134,12 @@ public sealed class ImageCodecTests : IDisposable
     }
 
     [Fact]
-    public void Cmyk_becomes_recognisable_rgb()
+    public void Cmyk_becomes_recognizable_rgb()
     {
         var decoded = s_codec.Decode(TestImages.Sample("cmyk.jpg"), "jpeg", 1600);
 
-        // Converted without a colour profile, so the colours shift; each quadrant must still
-        // be clearly the colour it was.
+        // Converted without a color profile, so the colors shift; each quadrant must still
+        // be clearly the color it was.
         Assert.Equal((64, 48), (decoded.Pixels.Width, decoded.Pixels.Height));
         var red = TestImages.At(decoded.Pixels, 0.25, 0.25);
         var green = TestImages.At(decoded.Pixels, 0.75, 0.25);
@@ -156,7 +156,7 @@ public sealed class ImageCodecTests : IDisposable
     [InlineData("palette.png", "png")]
     [InlineData("alpha.png", "png")]
     [InlineData("lzw.tif", "tiff")]
-    public void Unusual_pixel_formats_become_plain_colour(string sample, string mediaType)
+    public void Unusual_pixel_formats_become_plain_color(string sample, string mediaType)
     {
         var decoded = s_codec.Decode(TestImages.Sample(sample), mediaType, 1600);
 
@@ -165,7 +165,7 @@ public sealed class ImageCodecTests : IDisposable
     }
 
     [Fact]
-    public void Sixteen_bit_grey_becomes_eight_bit_colour()
+    public void Sixteen_bit_gray_becomes_eight_bit_color()
     {
         var decoded = s_codec.Decode(TestImages.Sample("gray16.png"), "png", 1600);
 

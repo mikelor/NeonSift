@@ -14,11 +14,11 @@
   </ItemGroup>
 
   <!-- What NeonSift is built from, for the About page. inventory.json is written by
-       scripts/licence-inventory.ps1 from the packages the build resolves; CI checks it. -->
+       scripts/license-inventory.ps1 from the packages the build resolves; CI checks it. -->
   <ItemGroup>
-    <Content Remove="Licences\inventory.json" />
-    <EmbeddedResource Include="Licences\inventory.json" LogicalName="NeonSift.UI.Licences.inventory.json" />
-    <EmbeddedResource Include="..\..\LICENSE" LogicalName="NeonSift.UI.Licences.LICENSE.txt" Link="Licences\LICENSE.txt" />
+    <Content Remove="Licenses\inventory.json" />
+    <EmbeddedResource Include="Licenses\inventory.json" LogicalName="NeonSift.UI.Licenses.inventory.json" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="NeonSift.UI.Licenses.LICENSE.txt" Link="Licenses\LICENSE.txt" />
   </ItemGroup>
 
   <ItemGroup>

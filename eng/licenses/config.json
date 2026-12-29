@@ -19,22 +19,22 @@
 
   "standardTexts": ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause"],
 
-  "fileLicenceNames": [
-    { "id": "Microsoft.WindowsAppSDK*", "licence": "Microsoft Software License Terms (Windows App SDK)" },
-    { "id": "Microsoft.Windows.AI.MachineLearning", "licence": "Microsoft Software License Terms (Windows ML Runtime)" },
-    { "id": "Microsoft.Web.WebView2", "licence": "Microsoft WebView2 licence (BSD-style)" },
-    { "id": "SQLite", "licence": "Public domain" }
+  "fileLicenseNames": [
+    { "id": "Microsoft.WindowsAppSDK*", "license": "Microsoft Software License Terms (Windows App SDK)" },
+    { "id": "Microsoft.Windows.AI.MachineLearning", "license": "Microsoft Software License Terms (Windows ML Runtime)" },
+    { "id": "Microsoft.Web.WebView2", "license": "Microsoft WebView2 license (BSD-style)" },
+    { "id": "SQLite", "license": "Public domain" }
   ],
 
   "overrides": [
-    { "id": "Microsoft.Graphics.Win2D", "licence": "Named by address only; source is MIT", "text": "Win2D.txt" }
+    { "id": "Microsoft.Graphics.Win2D", "license": "Named by address only; source is MIT", "text": "Win2D.txt" }
   ],
 
   "carried": [
     {
       "name": ".NET runtime and ASP.NET Core",
       "publisher": "Microsoft and the .NET Foundation",
-      "licence": "MIT",
+      "license": "MIT",
       "carriedBy": "The engine, the web host and both apps",
       "projectUrl": "https://github.com/dotnet/dotnet",
       "standardText": "MIT",
@@ -44,7 +44,7 @@
       "name": "ONNX Runtime",
       "version": "1.30.1",
       "publisher": "Microsoft",
-      "licence": "MIT",
+      "license": "MIT",
       "carriedBy": "Microsoft.Windows.AI.MachineLearning",
       "projectUrl": "https://github.com/microsoft/onnxruntime",
       "standardText": "MIT",
@@ -54,6 +54,6 @@
   ],
 
   "buildOnlyExtras": [
-    { "id": "WiX Toolset build tools (make the installer; not part of what it installs)", "version": "5.0.2", "licence": "MS-RL" }
+    { "id": "WiX Toolset build tools (make the installer; not part of what it installs)", "version": "5.0.2", "license": "MS-RL" }
   ]
 }

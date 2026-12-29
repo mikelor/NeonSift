@@ -1,7 +1,7 @@
 {
   "id": "siglip2-base-patch16-224",
   "version": "qaihub-float-1",
-  "licence": "Apache-2.0",
+  "license": "Apache-2.0",
   "source": "google/siglip2-base-patch16-224, float ONNX export from Qualcomm AI Hub (qai-hub-models fetch siglip2 -r onnx -p float)",
   "dimensions": 768,
   "defaultSimilarityThreshold": 0.05,

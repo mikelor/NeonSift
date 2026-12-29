@@ -26,7 +26,7 @@ internal static class RootPath
             return null;
         }
 
-        // \\?\ and \\.\ reach devices and skip normalisation; nothing a folder picker produces.
+        // \\?\ and \\.\ reach devices and skip normalization; nothing a folder picker produces.
         if (input.StartsWith(@"\\?\", StringComparison.Ordinal) || input.StartsWith(@"\\.\", StringComparison.Ordinal) ||
             input.StartsWith("//?/", StringComparison.Ordinal) || input.StartsWith("//./", StringComparison.Ordinal))
         {
@@ -43,7 +43,7 @@ internal static class RootPath
         string full;
         try
         {
-            // Resolves "." and ".." and normalises separators without touching the disk.
+            // Resolves "." and ".." and normalizes separators without touching the disk.
             full = Path.GetFullPath(input);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)

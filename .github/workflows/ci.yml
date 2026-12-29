@@ -47,12 +47,12 @@ jobs:
       - run: dotnet build -c Release
       # The About page and THIRD-PARTY-NOTICES.md are written from the packages the build
       # resolves. This fails when a package was added or changed and they were not written
-      # again, or when a package's licence cannot be identified. It reads only what the build
+      # again, or when a package's license cannot be identified. It reads only what the build
       # above restored, and runs where the Android app is built, because it lists that too.
-      - name: Licence inventory is up to date
+      - name: License inventory is up to date
         if: matrix.android == 'true'
         shell: pwsh
-        run: ./scripts/licence-inventory.ps1 -Check
+        run: ./scripts/license-inventory.ps1 -Check
       # Without the Android target: `dotnet test` on a solution asks every project that has one
       # for a device to run on, the app included, and stops when there is none.
       - run: dotnet test -c Release --no-build -p:NeonSiftAndroid=false

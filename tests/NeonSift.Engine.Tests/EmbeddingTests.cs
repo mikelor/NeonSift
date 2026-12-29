@@ -225,7 +225,7 @@ public sealed class EmbedStageTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    /// <summary>A real JPEG of one colour; each colour is different content and embeds differently.</summary>
+    /// <summary>A real JPEG of one color; each color is different content and embeds differently.</summary>
     private static string Photo(IngestionHarness harness, string relativePath, byte red, byte green, byte blue, int width = 320, int height = 240)
     {
         var bgr = new byte[width * height * 3];
@@ -328,14 +328,14 @@ public sealed class EmbedStageTests
         var stopped = await harness.RunAsync(Token);
         harness.Backend.BeforeImage = null;
 
-        Assert.True(stopped.Cancelled);
+        Assert.True(stopped.Canceled);
         var done = harness.Counts().Searchable;
         Assert.InRange(done, 3, 11);
 
         harness.Backend.Reset();
         var resumed = await harness.RunAsync(Token);
 
-        Assert.False(resumed.Cancelled);
+        Assert.False(resumed.Canceled);
         Assert.Equal(12L, harness.Counts().Searchable);
         Assert.Equal(12 - done, harness.Backend.Images);      // nothing embedded twice
         Assert.Equal(12, harness.EmbeddingRows());

@@ -39,7 +39,7 @@ public sealed class NpuSetupCardTests : BunitContext
     }
 
     [Fact]
-    public void The_offer_says_whose_software_it_is_what_pressing_agrees_to_and_where_the_licence_is()
+    public void The_offer_says_whose_software_it_is_what_pressing_agrees_to_and_where_the_license_is()
     {
         var client = Use(new NpuSetup(NpuSetupState.Offered));
 
@@ -48,9 +48,9 @@ public sealed class NpuSetupCardTests : BunitContext
         Assert.Contains("Qualcomm's", card.Markup, StringComparison.Ordinal);
         Assert.Contains("not open source", card.Markup, StringComparison.Ordinal);
         Assert.Contains("Windows downloads it from Microsoft", card.Markup, StringComparison.Ordinal);
-        Assert.Contains("you agree to use it under that licence", card.Markup, StringComparison.Ordinal);
+        Assert.Contains("you agree to use it under that license", card.Markup, StringComparison.Ordinal);
         Assert.Contains("LICENSE.pdf", card.Markup, StringComparison.Ordinal);       // where the text is, since it cannot be shown
-        Assert.Equal([NpuSetupCard.QualcommSdk, NpuSetupCard.LicenceNotices], card.FindAll("a").Select(link => link.GetAttribute("href")));
+        Assert.Equal([NpuSetupCard.QualcommSdk, NpuSetupCard.LicenseNotices], card.FindAll("a").Select(link => link.GetAttribute("href")));
         Assert.Equal("Set up the NPU", card.Find("button").TextContent);
         Assert.Equal(0, client.Accepts);
     }
@@ -310,13 +310,13 @@ public sealed class NpuSetupCardTests : BunitContext
             return Task.FromResult(OnRead?.Invoke() ?? State);
         }
 
-        public override Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default)
+        public override Task<NpuSetup> AcceptNpuLicenseAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _accepts);
             return Task.FromResult(State = OnAccept?.Invoke() ?? State);
         }
 
-        public override Task<NpuSetup> WithdrawNpuLicenceAsync(CancellationToken cancellationToken = default)
+        public override Task<NpuSetup> WithdrawNpuLicenseAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _withdrawals);
             return Task.FromResult(State = OnWithdraw?.Invoke() ?? State);
@@ -338,7 +338,7 @@ public sealed class NpuOfferTests : BunitContext
         Render<NpuOffer>(parameters => parameters.AddCascadingValue(new HostContext(IsOnEngineMachine: atTheMachine)));
 
     [Fact]
-    public void A_snapdragon_pc_that_has_not_answered_is_offered_the_npu_and_led_to_where_the_licence_is_said()
+    public void A_snapdragon_pc_that_has_not_answered_is_offered_the_npu_and_led_to_where_the_license_is_said()
     {
         var client = Use(NpuSetupState.Offered);
 

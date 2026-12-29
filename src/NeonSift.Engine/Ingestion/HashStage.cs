@@ -5,7 +5,7 @@ using NeonSift.Engine.Data;
 namespace NeonSift.Engine.Ingestion;
 
 /// <summary>
-/// Hashes new and changed files, and recognises a file that was moved or renamed: when the
+/// Hashes new and changed files, and recognizes a file that was moved or renamed: when the
 /// hash belongs to a catalog entry on the same volume whose own file is gone, that entry is
 /// pointed at the new location instead of the file being processed again.
 /// </summary>

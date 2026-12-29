@@ -11,7 +11,7 @@ namespace NeonSift.Engine.Ingestion;
 /// <summary>
 /// Runs the ingestion pipeline: walks the watched folders and pushes assets through the
 /// stages, each with its own bounded queue and workers so slow I/O in one does not block
-/// another. Progress lives in the catalog, so a run that is cancelled, crashes or loses its
+/// another. Progress lives in the catalog, so a run that is canceled, crashes or loses its
 /// drive is picked up by the next run from where it stopped.
 /// </summary>
 internal sealed partial class IngestionService(
@@ -91,7 +91,7 @@ internal sealed partial class IngestionService(
         var counters = new IngestionCounters();
         var started = Stopwatch.GetTimestamp();
         var offlineRoots = 0;
-        var cancelled = false;
+        var canceled = false;
 
         try
         {
@@ -103,7 +103,7 @@ internal sealed partial class IngestionService(
             }
             catch (OperationCanceledException) when (run.IsCancellationRequested)
             {
-                cancelled = true;
+                canceled = true;
             }
             finally
             {
@@ -113,7 +113,7 @@ internal sealed partial class IngestionService(
 
             var result = new IngestionRunResult(
                 counters.Discovered, counters.Unchanged, counters.Added, counters.Changed, counters.Restored, counters.Missing,
-                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Embedded, counters.Failed, offlineRoots, cancelled,
+                counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Embedded, counters.Failed, offlineRoots, canceled,
                 Stopwatch.GetElapsedTime(started));
 
             LastRun = result;

@@ -9,7 +9,7 @@ and what we still need.
 
 Status, 28 December 2026: a second set of images has since arrived and answers section 1
 (the hero) and the banner's tagline; the mark exists as a vector (`neonsift-icon.svg`).
-The small mark, the one-colour mark and a pulsing mark are drawn too
+The small mark, the one-color mark and a pulsing mark are drawn too
 (`neonsift-mark-small.svg`, `neonsift-mark-mono.svg`, `neonsift-mark-pulse.svg`), and the
 phone's splash screen is the mark on Night.
 Still wanted from this brief: the wordmark and lockup as vectors, the Android themed
@@ -29,19 +29,19 @@ line are proposals, like the style guide itself, until the owner confirms them.
   out.
 * **Remove "FP16 dot product".** It is not what the app does. "ARM64 NEON SIMD" may stay.
 * **Replace the photographs.** Every photo shown in artwork must be generated or synthetic,
-  with no real people or recognisable private places. Tell us how each one was made.
+  with no real people or recognizable private places. Tell us how each one was made.
 
 ## 2. The mark
 
-The mark is a six-bladed hexagonal aperture with a prism at its centre and rays entering
+The mark is a six-bladed hexagonal aperture with a prism at its center and rays entering
 from the left.
 
 * **Fixed direction:** rays enter from the left; the gradient runs cyan (left) to violet
   (right). Never mirrored or rotated.
-* **No changes to the drawing:** no thicker tubes, no drop shadow, no recoloured single
+* **No changes to the drawing:** no thicker tubes, no drop shadow, no recolored single
   blades, never placed on a photograph.
 * **Clear space:** a quarter of the mark's width on every side.
-* **Glow on dark grounds only.** On a light ground, use the one-colour version in Night.
+* **Glow on dark grounds only.** On a light ground, use the one-color version in Night.
 
 We need three versions, all as vectors:
 
@@ -49,7 +49,7 @@ We need three versions, all as vectors:
 |---|---|---|
 | Full mark | Aperture, prism and rays | 48 px and above |
 | Small mark | Aperture outline and prism only: no rays, no inner glyph, no grid | Below 48 px; must be legible at 16 px |
-| One-colour mark | The small mark in a single flat colour, no gradient or glow | Android themed icons, print |
+| One-color mark | The small mark in a single flat color, no gradient or glow | Android themed icons, print |
 
 The current icon's fine detail disappears at 16 to 32 px, so the small mark has to be
 redrawn, not scaled down.
@@ -63,7 +63,7 @@ redrawn, not scaled down.
 * **Tagline:** "Find any photo, on your own machine." Sentence case, under the wordmark.
   This replaces the banner's all-capitals technical line.
 
-## 4. Colour
+## 4. Color
 
 | Name | Hex | Use |
 |---|---|---|
@@ -73,7 +73,7 @@ redrawn, not scaled down.
 | Cyan | `#5FD8E8` | Start of the gradient |
 | Sky | `#7AA6DC` | Middle of the gradient |
 | Violet | `#B07CF0` | End of the gradient |
-| Glow white | `#F2FBFF` | Hot centre of a tube, the prism's point, text on Night |
+| Glow white | `#F2FBFF` | Hot center of a tube, the prism's point, text on Night |
 | Mist | `#9FB1C7` | Secondary text on Night |
 
 * **The gradient** is Cyan to Sky to Violet, left to right. It is for the mark, the
@@ -86,18 +86,18 @@ redrawn, not scaled down.
 
 The wordmark is drawn. Any other large text uses one geometric sans with round bowls and
 even strokes. Outfit and Lexend are both close to the banner and both under the SIL Open
-Font Licence; please recommend one and use it throughout.
+Font License; please recommend one and use it throughout.
 
 ## 6. Files to deliver
 
-* **Vector masters** (SVG, plus the working file) of the full mark, small mark, one-colour
+* **Vector masters** (SVG, plus the working file) of the full mark, small mark, one-color
   mark, wordmark and lockup.
 * **Windows icon:** the rounded-square tile as PNG at 16, 24, 32, 48, 64, 128 and 256 px,
   using the small mark at 32 px and below.
 * **Android adaptive icon:** separate background layer (the tile's ground) and foreground
-  layer (the mark), with the mark inside the middle 66 percent. Plus the one-colour layer
+  layer (the mark), with the mark inside the middle 66 percent. Plus the one-color layer
   for themed icons.
-* **Splash screen:** the mark centred on Night, as a vector.
+* **Splash screen:** the mark centerd on Night, as a vector.
 * **Social preview:** the lockup on Night at 1280 x 640.
 * **Corrected hero**, as a layered file and a flattened export.
 * **Corrected banner** with the new tagline.

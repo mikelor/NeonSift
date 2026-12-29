@@ -178,7 +178,7 @@ internal sealed partial class ModelSetupService(
         state, detail, progress,
         DownloadBytes: WhyNotOffered() is null ? source.DownloadBytes : 0,
         Model: store.Manifest?.Id,
-        Licence: store.Manifest?.Licence);
+        License: store.Manifest?.License);
 
     private sealed class Kept(ModelSetupService owner, CancellationTokenSource fetch) : IProgress<double>
     {

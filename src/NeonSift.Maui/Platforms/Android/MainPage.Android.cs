@@ -16,7 +16,7 @@ public partial class MainPage
 
         // What this page paints is what shows behind the phone's bars at the top and bottom.
         // It follows the screen in the web view: Night under the pairing and waiting
-        // screens, the app's grey under the photographs. The page lives as long as the app
+        // screens, the app's gray under the photographs. The page lives as long as the app
         // does, as the connection does, so nothing is unhooked.
         var connection = services.GetRequiredService<RemoteConnection>();
         connection.Changed += () => Dispatcher.Dispatch(() => PaintBars(connection));

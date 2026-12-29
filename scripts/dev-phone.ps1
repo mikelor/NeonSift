@@ -108,7 +108,7 @@ function Get-UnauthorizedSerials {
 
 function Write-UnauthorizedHelp([string[]]$serials) {
     foreach ($serial in $serials) {
-        Write-Warn2 "$serial is attached but has not authorised this computer."
+        Write-Warn2 "$serial is attached but has not authorized this computer."
     }
     Write-Info "  Unlock the phone and accept the 'Allow USB debugging?' prompt (tick 'Always"
     Write-Info "  allow from this computer'), then re-run. If no prompt appears, toggle"

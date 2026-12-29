@@ -96,7 +96,7 @@ internal sealed partial class DriveNotifier(INeonSiftClient client, TimeProvider
 
     public void Dispose()
     {
-        // Cancelled and left for the collector: the watch may still be on this token for a
+        // Canceled and left for the collector: the watch may still be on this token for a
         // moment, and disposing it under the watch would throw there.
         _stopping.Cancel();
         if (_registered)

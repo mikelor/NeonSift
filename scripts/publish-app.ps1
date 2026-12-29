@@ -10,7 +10,7 @@
     the folder to another machine of the same architecture is the whole installation in v0.1
     (design 11).
 
-    The embedding model is not part of the folder (it is too large and has its own licence).
+    The embedding model is not part of the folder (it is too large and has its own license).
     The engine looks for it in %LOCALAPPDATA%\NeonSift\models; without it NeonSift still
     catalogs and browses, and the Engine screen says the model is missing.
 
@@ -53,12 +53,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Publishing the engine failed.' }
 # Debug symbols are for developers; they stay under artifacts\publish, not in the folder people run.
 Get-ChildItem $Output -Recurse -Filter *.pdb | Remove-Item -Force
 
-# The licences travel with the app.
+# The licenses travel with the app.
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $Output 'LICENSE.txt')
 Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.md') $Output
 
 # Windows ML (the runtime the engine carries) is Microsoft's, under its own terms; its
-# licence and its notices go where its files go.
+# license and its notices go where its files go.
 $packages = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
 $version = (Select-Xml -Path (Join-Path $root 'Directory.Packages.props') -XPath "//PackageVersion[@Include='Microsoft.Windows.AI.MachineLearning']").Node.Version
 $windowsMl = Join-Path $packages "microsoft.windows.ai.machinelearning\$version"
@@ -69,7 +69,7 @@ foreach ($file in @{ 'license.txt' = 'WindowsML_LICENSE.txt'; 'ThirdPartyNotices
 }
 
 # NeonSift does not ship Qualcomm's NPU libraries (design decision 11.3): Windows installs
-# them, and only after the person has accepted Qualcomm's licence on the Engine screen.
+# them, and only after the person has accepted Qualcomm's license on the Engine screen.
 $qualcomm = Get-ChildItem $Output -Recurse -File | Where-Object { $_.Name -like 'Qnn*' -or $_.Name -like '*qnn*.dll' -or $_.Name -eq 'Qualcomm_LICENSE.pdf' }
 if ($qualcomm) { throw "Qualcomm's files must not be in the app folder: $($qualcomm.Name -join ', ')" }
 

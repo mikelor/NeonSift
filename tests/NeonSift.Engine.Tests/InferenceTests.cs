@@ -38,7 +38,7 @@ public sealed class ModelStoreTests : IDisposable
         Assert.True(store.HasManifest);
         Assert.Equal(Models, store.Directory);
         Assert.Equal(("siglip2-base-patch16-224", 768, 224, 64), (store.Manifest!.Id, store.Manifest.Dimensions, store.Manifest.Image.Size, store.Manifest.Text.Length));
-        Assert.Equal("Apache-2.0", store.Manifest.Licence);
+        Assert.Equal("Apache-2.0", store.Manifest.License);
         Assert.Contains("is not installed", store.ImageProblem("cpu"), StringComparison.Ordinal);
         Assert.Contains("image_encoder.onnx", store.ImageProblem("cpu"), StringComparison.Ordinal);
         Assert.Contains("text_encoder.onnx", store.TextProblem("cpu"), StringComparison.Ordinal);
@@ -519,7 +519,7 @@ public sealed class TextTokenizerTests
 
 /// <summary>
 /// The CPU backend's own logic, run through ONNX Runtime on two graphs of a few hundred bytes
-/// (<c>Samples/tiny-*.onnx</c>): the picture one answers the mean of each colour plane, the
+/// (<c>Samples/tiny-*.onnx</c>): the picture one answers the mean of each color plane, the
 /// text one its first three token ids. No model download is needed, so these run everywhere.
 /// </summary>
 public sealed class CpuBackendLogicTests : IDisposable

@@ -5,7 +5,7 @@ namespace NeonSift.Engine.Inference.Npu;
 
 /// <summary>
 /// Whether the person at this computer has agreed to use Qualcomm's software for the NPU
-/// under Qualcomm's licence, when, and what they were shown. One small file in the engine's
+/// under Qualcomm's license, when, and what they were shown. One small file in the engine's
 /// data folder. Without it the engine asks Windows ML for nothing, even if another program
 /// has already had the software installed.
 /// </summary>
@@ -13,12 +13,12 @@ internal sealed class NpuConsent(CatalogOptions catalog)
 {
     /// <summary>
     /// What the Engine screen showed when the person agreed: that the software is Qualcomm's,
-    /// under Qualcomm's licence, whose text is the LICENSE.pdf in Qualcomm's Neural Processing
+    /// under Qualcomm's license, whose text is the LICENSE.pdf in Qualcomm's Neural Processing
     /// SDK download, as Microsoft's Windows ML third-party notices say. NeonSift cannot see
-    /// Qualcomm change its licence; change this when what the screen says or points to
+    /// Qualcomm change its license; change this when what the screen says or points to
     /// changes, and everyone is asked again.
     /// </summary>
-    public const string TermsShown = "qualcomm-licence-as-named-by-windows-ml-notices-2026-12";
+    public const string TermsShown = "qualcomm-license-as-named-by-windows-ml-notices-2026-12";
 
     private readonly string _path = Path.Combine(catalog.DataDirectory, "npu-licence-accepted.txt");
 

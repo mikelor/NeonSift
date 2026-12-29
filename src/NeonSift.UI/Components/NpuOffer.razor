@@ -3,7 +3,7 @@
 @* The first time NeonSift is opened on a Snapdragon PC, and until the person answers: the
    NPU is brought up once, here, where they will see it. Nothing is asked of Windows from
    this strip. "Set it up" goes to the Engine screen, which says whose software it is and
-   under what licence before anything happens; "Not now" is remembered by the engine. *@
+   under what license before anything happens; "Not now" is remembered by the engine. *@
 @if (_show)
 {
     <aside class="ns-offer" aria-labelledby="ns-offer-heading">
@@ -55,7 +55,7 @@
         _busy = true;
         try
         {
-            await Client.WithdrawNpuLicenceAsync();
+            await Client.WithdrawNpuLicenseAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
         {

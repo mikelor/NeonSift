@@ -354,7 +354,7 @@ public sealed class ModelSetupServiceTests : IDisposable
     {
         var status = Service().Status();
 
-        Assert.Equal(new ModelSetup(ModelSetupState.Offered, DownloadBytes: TinyModel.Source().DownloadBytes, Model: FakeModel.Id, Licence: "none"), status);
+        Assert.Equal(new ModelSetup(ModelSetupState.Offered, DownloadBytes: TinyModel.Source().DownloadBytes, Model: FakeModel.Id, License: "none"), status);
         Assert.Empty(_host.Requests);
     }
 
@@ -548,7 +548,7 @@ public sealed class ModelSetupEndpointTests : IAsyncDisposable
 
         Assert.Equal(ModelSetupState.Offered, setup.State);
         Assert.Equal("siglip2-base-patch16-224", setup.Model);
-        Assert.Equal("Apache-2.0", setup.Licence);
+        Assert.Equal("Apache-2.0", setup.License);
         Assert.Empty(real.ModelHost.Requests);
     }
 
