@@ -34,17 +34,6 @@
       "notices": "da0caf678e4a"
     },
     {
-      "id": "Microsoft.AspNetCore.Components.Analyzers",
-      "version": "11.0.1",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://asp.net/",
-      "windows": true,
-      "android": true,
-      "text": "83bf3713044a",
-      "notices": "910cb3a11a0c"
-    },
-    {
       "id": "Microsoft.AspNetCore.Components.Forms",
       "version": "11.0.1",
       "publisher": "Microsoft",
@@ -131,17 +120,6 @@
       "android": false,
       "text": "83bf3713044a",
       "notices": null
-    },
-    {
-      "id": "Microsoft.DotNet.ILCompiler",
-      "version": "11.0.1",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://dot.net/",
-      "windows": true,
-      "android": false,
-      "text": "83bf3713044a",
-      "notices": "a24a85b40308"
     },
     {
       "id": "Microsoft.Extensions.AmbientMetadata.Application",
@@ -463,17 +441,6 @@
       "notices": "da0caf678e4a"
     },
     {
-      "id": "Microsoft.Maui.Controls.Build.Tasks",
-      "version": "11.0.0",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://github.com/dotnet/maui",
-      "windows": true,
-      "android": true,
-      "text": "ae48df11a335",
-      "notices": "2fdfb0605622"
-    },
-    {
       "id": "Microsoft.Maui.Controls.Core",
       "version": "11.0.0",
       "publisher": "Microsoft",
@@ -551,17 +518,6 @@
       "notices": "2fdfb0605622"
     },
     {
-      "id": "Microsoft.Maui.Resizetizer",
-      "version": "11.0.0",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://github.com/dotnet/maui",
-      "windows": true,
-      "android": true,
-      "text": "ae48df11a335",
-      "notices": "2fdfb0605622"
-    },
-    {
       "id": "Microsoft.ML.Tokenizers",
       "version": "3.0.0",
       "publisher": "Microsoft",
@@ -571,17 +527,6 @@
       "android": false,
       "text": "ae48df11a335",
       "notices": "36315a6e5717"
-    },
-    {
-      "id": "Microsoft.NET.ILLink.Tasks",
-      "version": "11.0.1",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://dot.net/",
-      "windows": true,
-      "android": true,
-      "text": "83bf3713044a",
-      "notices": "a24a85b40308"
     },
     {
       "id": "Microsoft.Web.WebView2",
@@ -604,17 +549,6 @@
       "android": false,
       "text": "b8afc8b1e285",
       "notices": "ba2d6b165b82"
-    },
-    {
-      "id": "Microsoft.Windows.SDK.BuildTools.WinApp",
-      "version": "0.7.1",
-      "publisher": "Microsoft",
-      "licence": "MIT",
-      "projectUrl": "https://github.com/microsoft/WinAppCli",
-      "windows": true,
-      "android": false,
-      "text": "83bf3713044a",
-      "notices": null
     },
     {
       "id": "Microsoft.WindowsAppSDK.AI",
@@ -2253,6 +2187,11 @@
       "licence": "MIT"
     },
     {
+      "id": "Microsoft.AspNetCore.Components.Analyzers",
+      "version": "11.0.1",
+      "licence": "MIT"
+    },
+    {
       "id": "Microsoft.AspNetCore.Components.Authorization",
       "version": "11.0.1",
       "licence": "MIT"
@@ -2313,6 +2252,11 @@
       "licence": "MIT"
     },
     {
+      "id": "Microsoft.DotNet.ILCompiler",
+      "version": "11.0.1",
+      "licence": "MIT"
+    },
+    {
       "id": "Microsoft.DotNet.PlatformAbstractions",
       "version": "3.1.6",
       "licence": "Licence file in the package"
@@ -2339,22 +2283,22 @@
     },
     {
       "id": "Microsoft.Extensions.Configuration.CommandLine",
-      "version": "11.0.1",
+      "version": "11.0.0",
       "licence": "MIT"
     },
     {
       "id": "Microsoft.Extensions.Configuration.CommandLine",
-      "version": "11.0.0",
-      "licence": "MIT"
-    },
-    {
-      "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
       "version": "11.0.1",
       "licence": "MIT"
     },
     {
       "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
       "version": "11.0.0",
+      "licence": "MIT"
+    },
+    {
+      "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+      "version": "11.0.1",
       "licence": "MIT"
     },
     {
@@ -2484,12 +2428,12 @@
     },
     {
       "id": "Microsoft.Extensions.Logging.EventSource",
-      "version": "11.0.0",
+      "version": "11.0.1",
       "licence": "MIT"
     },
     {
       "id": "Microsoft.Extensions.Logging.EventSource",
-      "version": "11.0.1",
+      "version": "11.0.0",
       "licence": "MIT"
     },
     {
@@ -2504,6 +2448,21 @@
     },
     {
       "id": "Microsoft.JSInterop.WebAssembly",
+      "version": "11.0.1",
+      "licence": "MIT"
+    },
+    {
+      "id": "Microsoft.Maui.Controls.Build.Tasks",
+      "version": "11.0.0",
+      "licence": "MIT"
+    },
+    {
+      "id": "Microsoft.Maui.Resizetizer",
+      "version": "11.0.0",
+      "licence": "MIT"
+    },
+    {
+      "id": "Microsoft.NET.ILLink.Tasks",
       "version": "11.0.1",
       "licence": "MIT"
     },
@@ -2566,6 +2525,11 @@
       "id": "Microsoft.Windows.SDK.BuildTools.MSIX",
       "version": "1.7.251221100",
       "licence": "Licence file in the package"
+    },
+    {
+      "id": "Microsoft.Windows.SDK.BuildTools.WinApp",
+      "version": "0.7.1",
+      "licence": "MIT"
     },
     {
       "id": "Microsoft.Windows.SDK.Win32Docs",
@@ -2644,12 +2608,12 @@
     },
     {
       "id": "System.Diagnostics.EventLog",
-      "version": "11.0.1",
+      "version": "11.0.0",
       "licence": "MIT"
     },
     {
       "id": "System.Diagnostics.EventLog",
-      "version": "11.0.0",
+      "version": "11.0.1",
       "licence": "MIT"
     },
     {

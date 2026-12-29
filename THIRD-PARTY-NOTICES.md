@@ -24,7 +24,6 @@ with every licence text, on its About page.
 |---|---|---|---|
 | `Microsoft.AspNetCore.App.Internal.Assets` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Authorization` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.Analyzers` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components.Forms` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components.Web` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components.WebView.Maui` | 11.0.0 | Microsoft | MIT |
@@ -33,7 +32,6 @@ with every licence text, on its About page.
 | `Microsoft.AspNetCore.Metadata` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Data.Sqlite.Core` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Data.Sqlite` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.DotNet.ILCompiler` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.AmbientMetadata.Application` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Compliance.Abstractions` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Compliance.Redaction` | 11.1.0 | Microsoft | MIT |
@@ -63,7 +61,6 @@ with every licence text, on its About page.
 | `Microsoft.Graphics.Win2D` | 1.4.0 | Microsoft | Named by address only; source is MIT |
 | `Microsoft.IO.RecyclableMemoryStream` | 3.0.1 | Microsoft | MIT |
 | `Microsoft.JSInterop` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Maui.Controls.Build.Tasks` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Controls.Core` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Controls.Xaml` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Controls` | 11.0.0 | Microsoft | MIT |
@@ -71,12 +68,9 @@ with every licence text, on its About page.
 | `Microsoft.Maui.Essentials` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Graphics.Win2D.WinUI.Desktop` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Graphics` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Resizetizer` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.ML.Tokenizers` | 3.0.0 | Microsoft | MIT |
-| `Microsoft.NET.ILLink.Tasks` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Web.WebView2` | 1.0.4258.31 | Microsoft | Microsoft WebView2 licence (BSD-style) |
 | `Microsoft.Windows.AI.MachineLearning` | 2.6.93 | Microsoft | Microsoft Software License Terms (Windows ML Runtime) |
-| `Microsoft.Windows.SDK.BuildTools.WinApp` | 0.7.1 | Microsoft | MIT |
 | `Microsoft.WindowsAppSDK.AI` | 2.5.5 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.Base` | 2.0.4 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.DWrite` | 2.1.0 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
@@ -262,6 +256,7 @@ None of these is part of what is installed.
 | `MessagePack` | 2.5.307 | MIT |
 | `MessagePack.Annotations` | 2.5.307 | MIT |
 | `Microsoft.ApplicationInsights` | 2.23.0 | MIT |
+| `Microsoft.AspNetCore.Components.Analyzers` | 11.0.1 | MIT |
 | `Microsoft.AspNetCore.Components.Authorization` | 11.0.1 | MIT |
 | `Microsoft.AspNetCore.Components.WebAssembly` | 11.0.1 | MIT |
 | `Microsoft.AspNetCore.Components.WebAssembly.Authentication` | 11.0.1 | MIT |
@@ -274,15 +269,16 @@ None of these is part of what is installed.
 | `Microsoft.Diagnostics.NETCore.Client` | 0.2.510501 | MIT |
 | `Microsoft.Diagnostics.Runtime` | 3.1.512801 | MIT |
 | `Microsoft.Diagnostics.Tracing.TraceEvent` | 3.1.21 | MIT |
+| `Microsoft.DotNet.ILCompiler` | 11.0.1 | MIT |
 | `Microsoft.DotNet.PlatformAbstractions` | 3.1.6 | Licence file in the package |
 | `Microsoft.Extensions.AI.Abstractions` | 10.5.2 | MIT |
 | `Microsoft.Extensions.Caching.Memory` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.Binder` | 11.0.0 | MIT |
-| `Microsoft.Extensions.Configuration.CommandLine` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.CommandLine` | 11.0.0 | MIT |
-| `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.1 | MIT |
+| `Microsoft.Extensions.Configuration.CommandLine` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.0 | MIT |
+| `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.Json` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 11.0.0 | MIT |
@@ -308,11 +304,14 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.Logging.Debug` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Logging.EventLog` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Logging.EventLog` | 11.0.1 | MIT |
-| `Microsoft.Extensions.Logging.EventSource` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Logging.EventSource` | 11.0.1 | MIT |
+| `Microsoft.Extensions.Logging.EventSource` | 11.0.0 | MIT |
 | `Microsoft.Extensions.ObjectPool` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.0 | MIT |
 | `Microsoft.JSInterop.WebAssembly` | 11.0.1 | MIT |
+| `Microsoft.Maui.Controls.Build.Tasks` | 11.0.0 | MIT |
+| `Microsoft.Maui.Resizetizer` | 11.0.0 | MIT |
+| `Microsoft.NET.ILLink.Tasks` | 11.0.1 | MIT |
 | `Microsoft.NET.StringTools` | 18.4.0 | MIT |
 | `Microsoft.Testing.Extensions.Telemetry` | 2.5.3 | MIT |
 | `Microsoft.Testing.Extensions.TrxReport.Abstractions` | 2.5.3 | MIT |
@@ -325,6 +324,7 @@ None of these is part of what is installed.
 | `Microsoft.Windows.CsWin32` | 0.3.382 | MIT |
 | `Microsoft.Windows.SDK.BuildTools` | 10.0.28000.2705 | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.BuildTools.MSIX` | 1.7.251221100 | Licence file in the package |
+| `Microsoft.Windows.SDK.BuildTools.WinApp` | 0.7.1 | MIT |
 | `Microsoft.Windows.SDK.Win32Docs` | 0.1.42-alpha | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.Win32Metadata` | 71.0.45-preview | Licence file in the package |
 | `Microsoft.Windows.WDK.Win32Metadata` | 0.13.25-experimental | Licence file in the package |
@@ -340,8 +340,8 @@ None of these is part of what is installed.
 | `Semver` | 3.0.0 | MIT |
 | `StreamJsonRpc` | 2.25.29 | MIT |
 | `System.CodeDom` | 9.0.5 | MIT |
-| `System.Diagnostics.EventLog` | 11.0.1 | MIT |
 | `System.Diagnostics.EventLog` | 11.0.0 | MIT |
+| `System.Diagnostics.EventLog` | 11.0.1 | MIT |
 | `System.Drawing.Common` | 6.0.0 | MIT |
 | `System.Management` | 9.0.5 | MIT |
 | `System.Security.AccessControl` | 6.0.1 | MIT |

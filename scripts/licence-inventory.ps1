@@ -1,3 +1,4 @@
+#requires -Version 7
 <#
 .SYNOPSIS
     Writes, or checks, the inventory of everything NeonSift is built from and its licences.

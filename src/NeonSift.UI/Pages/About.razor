@@ -149,6 +149,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException)
         {
+            // Ignored: the two lines are left out, and the Engine screen reports an engine that does not answer.
         }
     }
 

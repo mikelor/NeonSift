@@ -8,7 +8,13 @@
     "Microsoft.Windows.SDK.Win32Metadata",
     "Microsoft.Windows.WDK.Win32Metadata",
     "Microsoft.Windows.SDK.BuildTools",
-    "Microsoft.Windows.SDK.BuildTools.MSIX"
+    "Microsoft.Windows.SDK.BuildTools.MSIX",
+    "Microsoft.Windows.SDK.BuildTools.WinApp",
+    "Microsoft.Maui.Controls.Build.Tasks",
+    "Microsoft.Maui.Resizetizer",
+    "Microsoft.NET.ILLink.Tasks",
+    "Microsoft.AspNetCore.Components.Analyzers",
+    "Microsoft.DotNet.ILCompiler"
   ],
 
   "standardTexts": ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause"],
