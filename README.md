@@ -21,6 +21,8 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 ![The photo grid](docs/images/photos-grid.jpg)
 
+![A search by description: the closest 120 of 99,900 photos](docs/images/photo-search.jpg)
+
 *Generated pictures, not anyone's photos.*
 
 ## What stays on your machine
