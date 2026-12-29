@@ -132,7 +132,7 @@ public sealed class ThumbnailStageTests
         };
 
         var first = await harness.RunAsync(Token);
-        Assert.True(first.Cancelled);
+        Assert.True(first.Canceled);
         var done = (int)harness.Counts().Browsable;
         Assert.InRange(done, 1, Total - 1);
 
@@ -140,7 +140,7 @@ public sealed class ThumbnailStageTests
         harness.Codec.Reset();
         var second = await harness.RunAsync(Token);
 
-        Assert.False(second.Cancelled);
+        Assert.False(second.Canceled);
         Assert.Equal(Total - done, second.Thumbnailed);
         Assert.Equal(Total - done, harness.Codec.Decodes);
         Assert.Equal(Total, harness.Counts().Browsable);

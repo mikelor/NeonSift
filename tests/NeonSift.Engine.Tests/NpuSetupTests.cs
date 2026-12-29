@@ -10,7 +10,7 @@ using NeonSift.Engine.Tests.Support;
 
 namespace NeonSift.Engine.Tests;
 
-/// <summary>Accepting the licence, and having Windows install the NPU's software (sprint 15).</summary>
+/// <summary>Accepting the license, and having Windows install the NPU's software (sprint 15).</summary>
 public sealed class NpuSetupServiceTests : IDisposable
 {
     private static readonly DateTimeOffset s_now = new(2026, 12, 28, 9, 30, 0, TimeSpan.Zero);
@@ -289,7 +289,7 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         var owner = Owner();
         Assert.Equal(NpuSetupState.Offered, (await owner.GetNpuSetupAsync(Token)).State);
 
-        var accepted = await owner.AcceptNpuLicenceAsync(Token);
+        var accepted = await owner.AcceptNpuLicenseAsync(Token);
         while (accepted.State == NpuSetupState.Installing)
         {
             await Task.Delay(10, Token);
@@ -301,7 +301,7 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         Assert.True(File.Exists(Path.Combine(_factory.DataDirectory, "npu-licence-accepted.txt")));
         Assert.Equal(1, _factory.Npu.Installs);
 
-        Assert.Equal(NpuSetupState.Declined, (await owner.WithdrawNpuLicenceAsync(Token)).State);
+        Assert.Equal(NpuSetupState.Declined, (await owner.WithdrawNpuLicenseAsync(Token)).State);
         Assert.False(File.Exists(Path.Combine(_factory.DataDirectory, "npu-licence-accepted.txt")));
     }
 
@@ -354,7 +354,7 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         Assert.False(File.Exists(Path.Combine(open.DataDirectory, "npu-licence-accepted.txt")));
 
         // The same engine, asked by a program: the app, the web host, a script.
-        Assert.NotEqual(NpuSetupState.Offered, (await open.CreateNeonSiftClient().AcceptNpuLicenceAsync(Token)).State);
+        Assert.NotEqual(NpuSetupState.Offered, (await open.CreateNeonSiftClient().AcceptNpuLicenseAsync(Token)).State);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
         Assert.Equal("local_only", (await accept.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.ApiError, Token))!.Code);
         Assert.Equal(0, _factory.Npu.Installs);
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(() => new NeonSiftHttpClient(http).AcceptNpuLicenceAsync(Token));
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => new NeonSiftHttpClient(http).AcceptNpuLicenseAsync(Token));
         Assert.Contains("machine the engine runs on", failure.Message, StringComparison.Ordinal);
     }
 }

@@ -1,28 +1,28 @@
 # Third-party notices
 
-NeonSift is published under the licence in [LICENSE](LICENSE); its artwork (the mark, the
+NeonSift is published under the license in [LICENSE](LICENSE); its artwork (the mark, the
 icons and the images in `docs/brand/`) is under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) instead. It is built with, and
-carries, the software below. Each entry names the licence its publisher states for the
-version NeonSift uses. The full licence texts are in the app, on its About page, and in
+carries, the software below. Each entry names the license its publisher states for the
+version NeonSift uses. The full license texts are in the app, on its About page, and in
 each package. If you find something missing or wrong here, please open an issue.
 
 Two of them are not open source: the Windows App SDK and the Windows ML runtime come
-under Microsoft's licence terms. The Windows ML terms are also in the app folder as
+under Microsoft's license terms. The Windows ML terms are also in the app folder as
 `WindowsML_LICENSE.txt`, with `WindowsML_ThirdPartyNotices.txt` for what that runtime is
 itself built from.
 
 ## What NeonSift is built from
 
-<!-- inventory:start (written by scripts/licence-inventory.ps1; do not edit by hand) -->
+<!-- inventory:start (written by scripts/license-inventory.ps1; do not edit by hand) -->
 
-This part is written by `scripts/licence-inventory.ps1` from the packages the build
+This part is written by `scripts/license-inventory.ps1` from the packages the build
 actually resolves, and CI fails when it is out of date. The app shows the same list,
-with every licence text, on its About page.
+with every license text, on its About page.
 
 ### In the Windows app, its engine and the web host
 
-| Package | Version | Publisher | Licence |
+| Package | Version | Publisher | License |
 |---|---|---|---|
 | `Microsoft.AspNetCore.App.Internal.Assets` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Authorization` | 11.0.1 | Microsoft | MIT |
@@ -71,7 +71,7 @@ with every licence text, on its About page.
 | `Microsoft.Maui.Graphics.Win2D.WinUI.Desktop` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Maui.Graphics` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.ML.Tokenizers` | 3.0.0 | Microsoft | MIT |
-| `Microsoft.Web.WebView2` | 1.0.4258.31 | Microsoft | Microsoft WebView2 licence (BSD-style) |
+| `Microsoft.Web.WebView2` | 1.0.4258.31 | Microsoft | Microsoft WebView2 license (BSD-style) |
 | `Microsoft.Windows.AI.MachineLearning` | 2.6.93 | Microsoft | Microsoft Software License Terms (Windows ML Runtime) |
 | `Microsoft.WindowsAppSDK.AI` | 2.5.5 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.Base` | 2.0.4 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
@@ -108,7 +108,7 @@ with every licence text, on its About page.
 
 ### Carried inside those
 
-| Software | Version | Publisher | Licence | Carried by |
+| Software | Version | Publisher | License | Carried by |
 |---|---|---|---|---|
 | .NET runtime and ASP.NET Core |  | Microsoft and the .NET Foundation | MIT | The engine, the web host and both apps |
 | ONNX Runtime | 1.30.1 | Microsoft | MIT | Microsoft.Windows.AI.MachineLearning |
@@ -118,7 +118,7 @@ with every licence text, on its About page.
 The Android app is built from source and is not among the downloads. It also uses the
 packages above that are not specific to Windows.
 
-| Package | Version | Publisher | Licence |
+| Package | Version | Publisher | License |
 |---|---|---|---|
 | `GoogleGson` | 2.14.0.1 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.Android.Glide.Annotations` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
@@ -228,7 +228,7 @@ packages above that are not specific to Windows.
 
 None of these is part of what is installed.
 
-| Package | Version | Licence |
+| Package | Version | License |
 |---|---|---|
 | `AngleSharp` | 1.11.3 | MIT |
 | `AngleSharp.Css` | 1.6.1 | MIT |
@@ -240,8 +240,8 @@ None of these is part of what is installed.
 | `BenchmarkDotNet` | 0.15.8 | MIT |
 | `BenchmarkDotNet.Annotations` | 0.15.8 | MIT |
 | `bunit` | 2.16.3 | MIT |
-| `CommandLineParser` | 2.9.1 | Licence file in the package |
-| `Fractions` | 7.3.0 | Licence file in the package |
+| `CommandLineParser` | 2.9.1 | License file in the package |
+| `Fractions` | 7.3.0 | License file in the package |
 | `Gee.External.Capstone` | 2.3.0 | MIT |
 | `Google.Protobuf` | 3.36.1 | BSD-3-Clause |
 | `Grpc.AspNetCore` | 2.83.0 | Apache-2.0 |
@@ -272,7 +272,7 @@ None of these is part of what is installed.
 | `Microsoft.Diagnostics.Runtime` | 3.1.512801 | MIT |
 | `Microsoft.Diagnostics.Tracing.TraceEvent` | 3.1.21 | MIT |
 | `Microsoft.DotNet.ILCompiler` | 11.0.1 | MIT |
-| `Microsoft.DotNet.PlatformAbstractions` | 3.1.6 | Licence file in the package |
+| `Microsoft.DotNet.PlatformAbstractions` | 3.1.6 | License file in the package |
 | `Microsoft.Extensions.AI.Abstractions` | 10.5.2 | MIT |
 | `Microsoft.Extensions.Caching.Memory` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration` | 11.0.0 | MIT |
@@ -325,11 +325,11 @@ None of these is part of what is installed.
 | `Microsoft.Win32.SystemEvents` | 6.0.0 | MIT |
 | `Microsoft.Windows.CsWin32` | 0.3.382 | MIT |
 | `Microsoft.Windows.SDK.BuildTools` | 10.0.28000.2705 | https://aka.ms/WinSDKLicenseURL |
-| `Microsoft.Windows.SDK.BuildTools.MSIX` | 1.7.251221100 | Licence file in the package |
+| `Microsoft.Windows.SDK.BuildTools.MSIX` | 1.7.251221100 | License file in the package |
 | `Microsoft.Windows.SDK.BuildTools.WinApp` | 0.7.1 | MIT |
 | `Microsoft.Windows.SDK.Win32Docs` | 0.1.42-alpha | https://aka.ms/WinSDKLicenseURL |
-| `Microsoft.Windows.SDK.Win32Metadata` | 71.0.45-preview | Licence file in the package |
-| `Microsoft.Windows.WDK.Win32Metadata` | 0.13.25-experimental | Licence file in the package |
+| `Microsoft.Windows.SDK.Win32Metadata` | 71.0.45-preview | License file in the package |
+| `Microsoft.Windows.WDK.Win32Metadata` | 0.13.25-experimental | License file in the package |
 | `ModelContextProtocol` | 1.4.1 | Apache-2.0 |
 | `ModelContextProtocol.Core` | 1.4.1 | Apache-2.0 |
 | `Nerdbank.MessagePack` | 1.2.4 | MIT |
@@ -365,23 +365,23 @@ None of these is part of what is installed.
 ## Not shipped: the Snapdragon NPU's software
 
 NeonSift does not contain Qualcomm's software for the NPU. On a Snapdragon PC the
-**Engine** screen offers to set the NPU up and says where Qualcomm's licence is; only
+**Engine** screen offers to set the NPU up and says where Qualcomm's license is; only
 when the person at the computer chooses to does NeonSift ask Windows to install it, and
-that choice is their agreement to use it under Qualcomm's licence. Windows downloads it
+that choice is their agreement to use it under Qualcomm's license. Windows downloads it
 from Microsoft, keeps one copy for every app on the machine and updates it.
 
-| Software | From | Licence |
+| Software | From | License |
 |---|---|---|
-| QNN execution provider (`QNNExecutionProvider`) and the Qualcomm AI Runtime libraries with it | Qualcomm Technologies, Inc., delivered by Windows ML's provider catalog | Qualcomm's own licence. Proprietary. Microsoft's [Windows ML third-party notices](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices) say where its text is: the LICENSE.pdf inside Qualcomm's Neural Processing SDK download |
+| QNN execution provider (`QNNExecutionProvider`) and the Qualcomm AI Runtime libraries with it | Qualcomm Technologies, Inc., delivered by Windows ML's provider catalog | Qualcomm's own license. Proprietary. Microsoft's [Windows ML third-party notices](https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices) say where its text is: the LICENSE.pdf inside Qualcomm's Neural Processing SDK download |
 
 ## Not shipped: the search model
 
 NeonSift does not contain the search model. The engine downloads it when the person at
-the computer asks for it on the Engine screen, which names the model, its licence and
+the computer asks for it on the Engine screen, which names the model, its license and
 where it comes from first; or a person adds it by hand (see the
 [user guide](docs/USER_GUIDE.md#search-and-the-search-model)):
 
-| Files | From | Licence |
+| Files | From | License |
 |---|---|---|
-| SigLIP2 base patch16-224, ONNX export (`siglip2-onnx-float.zip`, release v0.70.0) | Google (the model); Qualcomm AI Hub (the export), from its public storage | Apache 2.0 for the model. [Qualcomm AI Hub's page for it](https://aihub.qualcomm.com/models/siglip2) lists the same licence and states no separate terms for the export |
+| SigLIP2 base patch16-224, ONNX export (`siglip2-onnx-float.zip`, release v0.70.0) | Google (the model); Qualcomm AI Hub (the export), from its public storage | Apache 2.0 for the model. [Qualcomm AI Hub's page for it](https://aihub.qualcomm.com/models/siglip2) lists the same license and states no separate terms for the export |
 | `tokenizer.model` | `google/siglip2-base-patch16-224` on Hugging Face | Apache 2.0 |

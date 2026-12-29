@@ -6,7 +6,7 @@ using NeonSift.Engine.Data;
 namespace NeonSift.Engine.Api;
 
 /// <summary>
-/// The devices that may come in. Tokens are recognised by their hash; the answer for a
+/// The devices that may come in. Tokens are recognized by their hash; the answer for a
 /// token is remembered so that a page of thumbnails is not a page of database reads, and
 /// forgotten the moment the device is revoked. A revoked device's open requests (the status
 /// stream above all) are ended, not left to run out.

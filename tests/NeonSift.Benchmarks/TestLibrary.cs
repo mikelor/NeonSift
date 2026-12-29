@@ -203,7 +203,7 @@ internal static class TestLibrary
     /// <summary>The same number for the same two numbers on every run and machine (<see cref="HashCode"/> is not).</summary>
     private static int Seed(int seed, int index) => unchecked((int)(((uint)seed * 2654435761u) ^ ((uint)index * 2246822519u) ^ ((uint)index >> 15)));
 
-    /// <summary>A sky that fades from one colour to another, a sun, and three ridges in front of each other.</summary>
+    /// <summary>A sky that fades from one color to another, a sun, and three ridges in front of each other.</summary>
     private static void Draw(Random random, byte[] pixels, int width, int height)
     {
         var top = Hue(random.NextDouble(), 0.55 + (random.NextDouble() * 0.35), 0.55 + (random.NextDouble() * 0.4));
@@ -241,23 +241,23 @@ internal static class TestLibrary
             var sky = Mix(top, low, Math.Min(1, fade * 1.6));
             for (var x = 0; x < width; x++)
             {
-                var colour = sky;
+                var color = sky;
                 double dx = x - sunX, dy = y - sunY;
                 if ((dx * dx) + (dy * dy) < sunRadius * sunRadius)
                 {
-                    colour = night ? ((byte)235, (byte)235, (byte)225) : ((byte)215, (byte)240, (byte)255);
+                    color = night ? ((byte)235, (byte)235, (byte)225) : ((byte)215, (byte)240, (byte)255);
                 }
 
                 for (var r = 0; r < Ridges; r++)
                 {
                     if (y >= crest[r][x])
                     {
-                        colour = Scale(ground, 1.0 - (r * 0.3));
+                        color = Scale(ground, 1.0 - (r * 0.3));
                     }
                 }
 
                 var i = ((y * width) + x) * 3;
-                (pixels[i], pixels[i + 1], pixels[i + 2]) = colour;
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = color;
             }
         }
     }
@@ -268,7 +268,7 @@ internal static class TestLibrary
     private static (byte B, byte G, byte R) Scale((byte B, byte G, byte R) c, double by) =>
         ((byte)(c.B * by), (byte)(c.G * by), (byte)(c.R * by));
 
-    /// <summary>A colour from hue, saturation and brightness, each 0 to 1.</summary>
+    /// <summary>A color from hue, saturation and brightness, each 0 to 1.</summary>
     private static (byte B, byte G, byte R) Hue(double hue, double saturation, double value)
     {
         var sector = hue * 6;

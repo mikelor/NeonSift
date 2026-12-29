@@ -41,7 +41,7 @@ public class EmbeddingBenchmarks
             throw new InvalidOperationException(_embedder.Problem);
         }
 
-        // A preview as the thumbnail stage caches it: 1600 x 1200, smooth colour with grain.
+        // A preview as the thumbnail stage caches it: 1600 x 1200, smooth color with grain.
         const int Width = 1600, Height = 1200;
         var pixels = new byte[Width * Height * 3];
         var random = new Random(1);

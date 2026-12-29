@@ -11,7 +11,7 @@ internal interface IFileHasher
 }
 
 /// <summary>
-/// Streaming XxHash128. Fast and not cryptographic, which is fine for recognising a user's
+/// Streaming XxHash128. Fast and not cryptographic, which is fine for recognizing a user's
 /// own files. The file is opened for reading with full sharing, so it never blocks another
 /// program from writing, renaming or deleting it.
 /// </summary>

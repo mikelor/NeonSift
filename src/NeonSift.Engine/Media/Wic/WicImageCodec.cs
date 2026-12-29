@@ -16,7 +16,7 @@ namespace NeonSift.Engine.Media.Wic;
 /// works under Native AOT. Every COM object taken here is released in a <c>finally</c>.
 /// <para>
 /// The WIC factory is free-threaded. The constructor keeps the process's multithreaded
-/// apartment alive, so any worker thread can call in without initialising COM itself.
+/// apartment alive, so any worker thread can call in without initializing COM itself.
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows8.0")]
@@ -246,7 +246,7 @@ internal sealed unsafe class WicImageCodec : IImageCodec, IDisposable
 
     /// <summary>
     /// WIC answers "component not found" both for a format with no codec installed and for
-    /// bytes no codec recognises. What tells them apart is whether this machine has a decoder
+    /// bytes no codec recognizes. What tells them apart is whether this machine has a decoder
     /// for the kind of file the name says it is.
     /// </summary>
     private ImageDecodeFailure Classify(int hresult, string mediaType) =>

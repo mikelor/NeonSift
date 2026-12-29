@@ -12,7 +12,7 @@ namespace NeonSift.Engine.Inference.Backends;
 /// quietly handed to the CPU, so a number measured here is an NPU number.
 /// <para>
 /// QNN is a plug-in provider, and Qualcomm's software, not NeonSift's: Windows installs it
-/// (<see cref="INpuProvider"/>), and only once the person has accepted Qualcomm's licence
+/// (<see cref="INpuProvider"/>), and only once the person has accepted Qualcomm's license
 /// (<see cref="NpuConsent"/>). It is registered with ONNX Runtime once per process, after
 /// which the NPU appears as a device; that list is also the availability check, since
 /// <c>GetAvailableProviders()</c> never names QNN.

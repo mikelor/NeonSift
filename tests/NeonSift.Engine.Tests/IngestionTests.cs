@@ -25,7 +25,7 @@ public sealed class IngestionTests
         var result = await harness.RunAsync(Token);
 
         Assert.Equal((3, 3, 3, 0), (result.Discovered, result.Added, result.Hashed, result.Failed));
-        Assert.False(result.Cancelled);
+        Assert.False(result.Canceled);
 
         var heic = harness.Asset(@"2024\b.HEIC");
         Assert.NotNull(heic);
@@ -288,7 +288,7 @@ public sealed class IngestionTests
 
         var interrupted = await harness.RunAsync(Token);
 
-        Assert.True(interrupted.Cancelled);
+        Assert.True(interrupted.Canceled);
         var counts = harness.Counts();
         var hashedBefore = (int)(counts.Assets - counts.Pending);
         Assert.InRange(hashedBefore, 1, Total - 1);
@@ -299,7 +299,7 @@ public sealed class IngestionTests
         var resumed = await harness.RunAsync(Token);
 
         // Only what was left: nothing already hashed is read again.
-        Assert.False(resumed.Cancelled);
+        Assert.False(resumed.Canceled);
         Assert.Equal((int)counts.Pending, harness.Hasher.Calls);
         Assert.Equal((int)counts.Pending, resumed.Hashed);
         Assert.Equal(0, harness.Counts().Pending);

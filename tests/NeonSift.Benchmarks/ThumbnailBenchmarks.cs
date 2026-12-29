@@ -9,7 +9,7 @@ namespace NeonSift.Benchmarks;
 /// What the thumbnail stage does to one photo, on one core: decode the original once,
 /// reduced to preview size, then encode the preview and the grid thumbnail. The stage runs
 /// this on several workers, so ingestion speed is roughly workers divided by
-/// <see cref="WholeStage"/>. The picture is synthetic (smooth colour with grain); real
+/// <see cref="WholeStage"/>. The picture is synthetic (smooth color with grain); real
 /// photos of the same pixel count decode in similar time.
 /// </summary>
 [MemoryDiagnoser]

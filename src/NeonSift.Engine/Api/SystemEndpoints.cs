@@ -29,8 +29,8 @@ internal static class SystemEndpoints
     {
         routes.MapGet("/system", GetSystemInfo);
         routes.MapGet("/system/npu", (NpuSetupService npu) => npu.Status()).WithName("GetNpuSetup");
-        routes.MapPost("/system/npu", AcceptNpu).WithName("AcceptNpuLicence");
-        routes.MapDelete("/system/npu", WithdrawNpu).WithName("WithdrawNpuLicence");
+        routes.MapPost("/system/npu", AcceptNpu).WithName("AcceptNpuLicense");
+        routes.MapDelete("/system/npu", WithdrawNpu).WithName("WithdrawNpuLicense");
         routes.MapGet("/system/model", (ModelSetupService model) => model.Status()).WithName("GetModelSetup");
         routes.MapPost("/system/model", DownloadModel).WithName("DownloadModel");
         routes.MapDelete("/system/model", DeclineModel).WithName("DeclineModel");
@@ -38,7 +38,7 @@ internal static class SystemEndpoints
     }
 
     /// <summary>
-    /// The person at the computer accepts Qualcomm's licence, and Windows is asked to install
+    /// The person at the computer accepts Qualcomm's license, and Windows is asked to install
     /// the NPU's software. Answers at once; the state is followed with the GET.
     /// </summary>
     private static Results<Ok<NpuSetup>, JsonHttpResult<ApiError>> AcceptNpu(HttpContext http, NpuSetupService npu) =>
@@ -58,7 +58,7 @@ internal static class SystemEndpoints
     private static Results<Ok<ModelSetup>, JsonHttpResult<ApiError>> DeclineModel(HttpContext http, ModelSetupService model) =>
         AtTheComputer(http) ? TypedResults.Ok(model.Decline()) : NotHere(ModelOnlyHere);
 
-    // A licence is accepted, and a download is asked for, by the person whose computer it is, not by a paired phone or
+    // A license is accepted, and a download is asked for, by the person whose computer it is, not by a paired phone or
     // browser. Null is the in-memory test server; a real connection always has an address.
     //
     // And not by a web page open in that person's browser: an engine started by hand has no

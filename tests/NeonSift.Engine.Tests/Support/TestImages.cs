@@ -43,14 +43,14 @@ internal static class TestImages
         return new PixelBuffer(width, height, pixels);
     }
 
-    /// <summary>The colour at a point given as fractions of the width and height.</summary>
+    /// <summary>The color at a point given as fractions of the width and height.</summary>
     public static (byte B, byte G, byte R) At(PixelBuffer image, double fx, double fy)
     {
         var i = (((int)(fy * image.Height) * image.Width) + (int)(fx * image.Width)) * 3;
         return (image.Bgr[i], image.Bgr[i + 1], image.Bgr[i + 2]);
     }
 
-    /// <summary>Asserts the four quadrant colours, allowing for JPEG loss.</summary>
+    /// <summary>Asserts the four quadrant colors, allowing for JPEG loss.</summary>
     public static void AssertUprightQuadrants(PixelBuffer image)
     {
         AssertClose(Red, At(image, 0.25, 0.25));

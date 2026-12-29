@@ -173,7 +173,7 @@ public sealed class QnnHtpBackendLogicTests : IDisposable
     }
 
     [Fact]
-    public void Until_the_licence_is_accepted_the_provider_is_asked_for_nothing()
+    public void Until_the_license_is_accepted_the_provider_is_asked_for_nothing()
     {
         var provider = new FakeNpuProvider();
         var backend = Backend(provider);
@@ -427,14 +427,14 @@ public sealed class CrossBackendRecallTests : IDisposable
         return new Embedder(store, [npu, new CpuBackend(configuration)], configuration, NullLogger<Embedder>.Instance);
     }
 
-    /// <summary>A sky, a sun or moon, two ranges of hills, sometimes stripes: different enough that neighbours mean something.</summary>
+    /// <summary>A sky, a sun or moon, two ranges of hills, sometimes stripes: different enough that neighbors mean something.</summary>
     private static PixelBuffer Scene(int seed)
     {
         const int Width = 320, Height = 240;
         var random = new Random(seed);
-        (int R, int G, int B) Colour() => (random.Next(256), random.Next(256), random.Next(256));
+        (int R, int G, int B) Color() => (random.Next(256), random.Next(256), random.Next(256));
 
-        var (skyTop, skyBottom, disc, far, near) = (Colour(), Colour(), Colour(), Colour(), Colour());
+        var (skyTop, skyBottom, disc, far, near) = (Color(), Color(), Color(), Color(), Color());
         var (discX, discY, discRadius) = (random.Next(40, Width - 40), random.Next(30, 110), random.Next(12, 40));
         var (farHeight, nearHeight, wave) = (random.Next(110, 160), random.Next(160, 210), random.Next(2, 9));
         var stripes = random.Next(4) == 0;
@@ -447,14 +447,14 @@ public sealed class CrossBackendRecallTests : IDisposable
                 var farEdge = farHeight + (18 * Math.Sin((x * wave / 90.0) + seed));
                 var nearEdge = nearHeight + (12 * Math.Sin((x * (wave + 3) / 70.0) + (seed * 2)));
                 var blend = y / (double)Height;
-                var colour =
+                var color =
                     y > nearEdge ? (stripes && (x / 16) % 2 == 0 ? disc : near)
                     : y > farEdge ? far
                     : (((x - discX) * (x - discX)) + ((y - discY) * (y - discY))) < discRadius * discRadius ? disc
                     : ((int)(skyTop.R + ((skyBottom.R - skyTop.R) * blend)), (int)(skyTop.G + ((skyBottom.G - skyTop.G) * blend)), (int)(skyTop.B + ((skyBottom.B - skyTop.B) * blend)));
 
                 var i = ((y * Width) + x) * 3;
-                (bgr[i], bgr[i + 1], bgr[i + 2]) = ((byte)colour.Item3, (byte)colour.Item2, (byte)colour.Item1);
+                (bgr[i], bgr[i + 1], bgr[i + 2]) = ((byte)color.Item3, (byte)color.Item2, (byte)color.Item1);
             }
         }
 

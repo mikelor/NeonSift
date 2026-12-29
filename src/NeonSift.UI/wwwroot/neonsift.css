@@ -1,5 +1,5 @@
-/* NeonSift. A light table for photographs: neutral greys so the pictures keep their own
-   colour, system type so nothing is fetched. The colours are the style guide's
+/* NeonSift. A light table for photographs: neutral grays so the pictures keep their own
+   color, system type so nothing is fetched. The colors are the style guide's
    (docs/brand/STYLE_GUIDE.md): cyan for focus and the active item, violet for "like this
    photo", coral for what is wrong or cannot be undone. Night is the brand ground, used
    only where the app is not yet showing photographs: starting, waiting and pairing. */
@@ -63,7 +63,7 @@ a { color: inherit; }
 .ns-cell img, .ns-cell .ns-blank { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--ns-surface); }
 .ns-cell:focus-visible { outline: none; }
 .ns-cell:focus-visible::after { content: ""; position: absolute; inset: 0 var(--ns-gap) var(--ns-gap) 0; border: 3px solid var(--ns-neon); box-shadow: inset 0 0 0 2px var(--ns-ground); pointer-events: none; }
-/* The dark line inside the ring is for photographs of sky and water, which are the ring's own colour. */
+/* The dark line inside the ring is for photographs of sky and water, which are the ring's own color. */
 .ns-blank { display: grid; place-items: center; padding: .5rem; color: var(--ns-muted); font-size: .8rem; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ns-month { position: absolute; left: 0; top: 0; padding: .15rem .55rem .2rem; background: var(--ns-ground); font-family: var(--ns-display); font-size: .82rem; font-weight: 600; border-bottom-right-radius: 6px; pointer-events: none; }
 .ns-mark { position: absolute; left: .4rem; bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); pointer-events: none; }
@@ -147,19 +147,19 @@ a { color: inherit; }
 .ns-about-apart { margin: 0; }
 .ns-about-apart dt { font-weight: 600; margin-top: .75rem; }
 .ns-about-apart dd { margin: .15rem 0 0; }
-.ns-licences { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ns-rule); }
-.ns-licences > li { border-bottom: 1px solid var(--ns-rule); }
-.ns-licence-row, .ns-licences-plain > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem 1rem; align-items: baseline; padding: .55rem 0; }
-.ns-licence-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ns-licence-row:hover .ns-licence-name, .ns-licence-row[aria-expanded="true"] .ns-licence-name { color: var(--ns-neon); }
-.ns-licence-name { font-weight: 600; overflow-wrap: anywhere; }
-.ns-licence-by { grid-column: 1; grid-row: 2; color: var(--ns-muted); font-size: .9em; }
-.ns-licence-kind { grid-column: 2; grid-row: 1; color: var(--ns-muted); text-align: right; max-width: 16rem; }
-.ns-licence-text .ns-button { text-align: left; padding-left: 0; }
-.ns-licence-text pre { margin: 0 0 1rem; padding: .9rem 1rem; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.45; border: 1px solid var(--ns-rule); border-radius: 6px; }
+.ns-licenses { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ns-rule); }
+.ns-licenses > li { border-bottom: 1px solid var(--ns-rule); }
+.ns-license-row, .ns-licenses-plain > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem 1rem; align-items: baseline; padding: .55rem 0; }
+.ns-license-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ns-license-row:hover .ns-license-name, .ns-license-row[aria-expanded="true"] .ns-license-name { color: var(--ns-neon); }
+.ns-license-name { font-weight: 600; overflow-wrap: anywhere; }
+.ns-license-by { grid-column: 1; grid-row: 2; color: var(--ns-muted); font-size: .9em; }
+.ns-license-kind { grid-column: 2; grid-row: 1; color: var(--ns-muted); text-align: right; max-width: 16rem; }
+.ns-license-text .ns-button { text-align: left; padding-left: 0; }
+.ns-license-text pre { margin: 0 0 1rem; padding: .9rem 1rem; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.45; border: 1px solid var(--ns-rule); border-radius: 6px; }
 @media (max-width: 560px) {
-    .ns-licence-row, .ns-licences-plain > li { grid-template-columns: minmax(0, 1fr); }
-    .ns-licence-kind { grid-column: 1; grid-row: 3; text-align: left; max-width: none; }
+    .ns-license-row, .ns-licenses-plain > li { grid-template-columns: minmax(0, 1fr); }
+    .ns-license-kind { grid-column: 1; grid-row: 3; text-align: left; max-width: none; }
 }
 
 /* Folder list */
@@ -198,7 +198,7 @@ a { color: inherit; }
 
 /* Brand ground: the screens shown before there are photographs to judge (the app waiting
    for its engine, the phone pairing or looking for the computer, a browser pairing) sit
-   on Night with the guide's text colours, not on the grey table. */
+   on Night with the guide's text colors, not on the gray table. */
 body:has(.ns-gate), body:has(.ns-pair) { background: var(--ns-night); }
 .ns-gate, .ns-pair { --ns-ground: var(--ns-night); --ns-surface: #101b2b; --ns-rule: #24344a; --ns-text: #f2fbff; --ns-muted: #9fb1c7; color: var(--ns-text); }
 

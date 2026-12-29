@@ -6,7 +6,7 @@ One static page, published to <https://mikelor.github.io/NeonSift/> by
 * No build step and no dependencies: `index.html`, `site.css` and the images in `assets`.
 * It loads nothing from any other site (no fonts, scripts or analytics) and sets no
   cookies. Keep it that way; it is what the page says about itself.
-* Colours, type and voice follow `docs/brand/STYLE_GUIDE.md`. The numbers come from
+* Colors, type and voice follow `docs/brand/STYLE_GUIDE.md`. The numbers come from
   section 5.2 of the design document, with the machine they were measured on.
 * Links are relative, because the page lives under `/NeonSift/`, not at the root.
 * `assets/icon.png` is the app icon (`docs/brand/neonsift-icon.svg`) as the app build

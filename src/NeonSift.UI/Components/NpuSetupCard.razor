@@ -22,10 +22,10 @@
                     and updates it. Your photos and your searches stay here either way.
                 </p>
                 <p>
-                    Qualcomm's software comes under Qualcomm's licence, and setting the NPU up means you agree to use it under that licence.
+                    Qualcomm's software comes under Qualcomm's license, and setting the NPU up means you agree to use it under that license.
                     Qualcomm does not publish the text on a page of its own: it is the LICENSE.pdf inside the download of
                     <a href="@QualcommSdk" target="_blank" rel="noopener">Qualcomm's Neural Processing SDK</a>, as
-                    <a href="@LicenceNotices" target="_blank" rel="noopener">Microsoft's notice for Windows</a> says.
+                    <a href="@LicenseNotices" target="_blank" rel="noopener">Microsoft's notice for Windows</a> says.
                 </p>
                 @if (_restarting)
                 {
@@ -79,8 +79,8 @@
             default:
                 <p>
                     @(_inUse == false ? "The NPU is set up but not in use; the details above say why." : "The NPU is set up.")
-                    You agreed to use Qualcomm's software under its licence@(setup.AcceptedAtUtc is { } when ? $" on {when.ToLocalTime():d}" : "").
-                    <a href="@LicenceNotices" target="_blank" rel="noopener">Where the licence is</a>.
+                    You agreed to use Qualcomm's software under its license@(setup.AcceptedAtUtc is { } when ? $" on {when.ToLocalTime():d}" : "").
+                    <a href="@LicenseNotices" target="_blank" rel="noopener">Where the license is</a>.
                 </p>
                 <p>
                     @if (_inUse == false)
@@ -108,10 +108,10 @@ else if (_error is not null)
 }
 
 @code {
-    /// <summary>Microsoft's list of the licences of what Windows ML downloads. Opens in the person's browser, and only when they choose it.</summary>
-    internal const string LicenceNotices = "https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices";
+    /// <summary>Microsoft's list of the licenses of what Windows ML downloads. Opens in the person's browser, and only when they choose it.</summary>
+    internal const string LicenseNotices = "https://learn.microsoft.com/windows/ai/new-windows-ml/third-party-notices";
 
-    /// <summary>Where Microsoft's notice says the licence text is. Opens in the person's browser, and only when they choose it.</summary>
+    /// <summary>Where Microsoft's notice says the license text is. Opens in the person's browser, and only when they choose it.</summary>
     internal const string QualcommSdk = "https://www.qualcomm.com/developer/software/neural-processing-sdk-for-ai";
 
     /// <summary>Supplied by the host. An app that started the engine can start it again, which saves the person doing it.</summary>
@@ -170,9 +170,9 @@ else if (_error is not null)
         _ = FollowAsync();
     }
 
-    private Task AcceptAsync() => ChangeAsync(() => Client.AcceptNpuLicenceAsync(_gone.Token));
+    private Task AcceptAsync() => ChangeAsync(() => Client.AcceptNpuLicenseAsync(_gone.Token));
 
-    private Task WithdrawAsync() => ChangeAsync(() => Client.WithdrawNpuLicenceAsync(_gone.Token));
+    private Task WithdrawAsync() => ChangeAsync(() => Client.WithdrawNpuLicenseAsync(_gone.Token));
 
     private async Task ChangeAsync(Func<Task<NpuSetup>> change)
     {

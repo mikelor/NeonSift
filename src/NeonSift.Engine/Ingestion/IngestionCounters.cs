@@ -100,7 +100,7 @@ internal sealed class IngestionCounters
 /// <param name="Embedded">Files made searchable, including duplicates that shared an existing embedding.</param>
 /// <param name="Failed">Files a stage could not process.</param>
 /// <param name="OfflineRoots">Watched folders skipped because their volume is not mounted.</param>
-/// <param name="Cancelled">True when the run was stopped before it finished.</param>
+/// <param name="Canceled">True when the run was stopped before it finished.</param>
 internal sealed record IngestionRunResult(
     int Discovered,
     int Unchanged,
@@ -115,5 +115,5 @@ internal sealed record IngestionRunResult(
     int Embedded,
     int Failed,
     int OfflineRoots,
-    bool Cancelled,
+    bool Canceled,
     TimeSpan Duration);

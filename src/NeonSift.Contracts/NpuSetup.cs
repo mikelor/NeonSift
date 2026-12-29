@@ -2,7 +2,7 @@ namespace NeonSift.Contracts;
 
 /// <summary>
 /// Where the Snapdragon NPU stands on the engine's machine. NeonSift carries none of the
-/// NPU's software: Windows installs Qualcomm's, under Qualcomm's licence, and only after the
+/// NPU's software: Windows installs Qualcomm's, under Qualcomm's license, and only after the
 /// person at the computer has said yes.
 /// </summary>
 /// <param name="State">One of <see cref="NpuSetupState"/>.</param>

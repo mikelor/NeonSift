@@ -11,7 +11,7 @@ namespace NeonSift.Engine.Inference;
 /// </summary>
 /// <param name="Id">For example <c>siglip2-base-patch16-224</c>.</param>
 /// <param name="Version">Changes whenever the files would produce different vectors.</param>
-/// <param name="Licence">The licence of the weights.</param>
+/// <param name="License">The license of the weights.</param>
 /// <param name="Source">Where the files come from.</param>
 /// <param name="Dimensions">Length of an embedding.</param>
 /// <param name="DefaultSimilarityThreshold">
@@ -25,7 +25,7 @@ namespace NeonSift.Engine.Inference;
 internal sealed record ModelManifest(
     string Id,
     string Version,
-    string Licence,
+    string License,
     string Source,
     int Dimensions,
     float DefaultSimilarityThreshold,

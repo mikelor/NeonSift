@@ -27,10 +27,10 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         await http.GetFromJsonAsync("api/v1/system/npu", NeonSiftJsonContext.Default.NpuSetup, cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty NPU status.");
 
-    public Task<NpuSetup> AcceptNpuLicenceAsync(CancellationToken cancellationToken = default) =>
+    public Task<NpuSetup> AcceptNpuLicenseAsync(CancellationToken cancellationToken = default) =>
         ChangeNpuAsync(HttpMethod.Post, cancellationToken);
 
-    public Task<NpuSetup> WithdrawNpuLicenceAsync(CancellationToken cancellationToken = default) =>
+    public Task<NpuSetup> WithdrawNpuLicenseAsync(CancellationToken cancellationToken = default) =>
         ChangeNpuAsync(HttpMethod.Delete, cancellationToken);
 
     private async Task<NpuSetup> ChangeNpuAsync(HttpMethod method, CancellationToken cancellationToken)

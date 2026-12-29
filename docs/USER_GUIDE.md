@@ -27,7 +27,7 @@ Three things can cross a network, each only when you turn it on:
   No photo, search or catalog data is part of that.
 
 NeonSift is built on two pieces of Microsoft's software that it carries with it, the
-Windows App SDK and the Windows ML runtime. They are under Microsoft's licence terms, and
+Windows App SDK and the Windows ML runtime. They are under Microsoft's license terms, and
 those terms let the software send Microsoft information about the computer and how the
 software is used. NeonSift does not ask them to send anything and gives them no photos.
 
@@ -65,7 +65,7 @@ it writes nothing into them.
 What happens to each photo, in order:
 
 1. **Found and fingerprinted.** The file is noted with a fingerprint of its contents, so
-   a copy or a moved file is recognised and not treated as new.
+   a copy or a moved file is recognized and not treated as new.
 2. **Made browsable.** Its date, camera and size are read and two small copies are made:
    one for the grid and one for looking at it large. The photo now appears under **Photos**.
 3. **Made searchable.** The search model looks at the photo once. After this it can be
@@ -110,9 +110,9 @@ still offers the model whenever you want it.
 Under **Search model**, **Engine** says what you would be getting before anything happens:
 
 * The model is SigLIP 2, made by Google and published under the Apache License 2.0.
-  Downloading it means using it under that licence, which lets anyone use it for anything.
+  Downloading it means using it under that license, which lets anyone use it for anything.
 * NeonSift uses the copy that Qualcomm AI Hub converted to run on PCs. Qualcomm AI Hub
-  lists it under the same licence and states no separate terms for its copy.
+  lists it under the same license and states no separate terms for its copy.
 * Your computer fetches it from Qualcomm's storage at Amazon, and one small file from
   Hugging Face, which hands it over from its own content network. Those servers see your
   computer's internet address, as any website does. Nothing about your photos is sent.
@@ -140,7 +140,7 @@ You can also put the files there yourself, which needs a command line:
 1. Get the two halves of the SigLIP2 base (patch 16, 224) model from Qualcomm AI Hub.
    This needs Python: `pip install qai-hub-models`, then
    `qai-hub-models fetch siglip2 -r onnx -p float`. It is published under the Apache 2.0
-   licence.
+   license.
 2. Get `tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face.
 3. Put the files in the `models` folder inside NeonSift's data folder
    (`%LOCALAPPDATA%\NeonSift\models`), laid out like this:
@@ -157,17 +157,17 @@ You can also put the files there yourself, which needs a command line:
 
 On a Snapdragon computer, photos can be made searchable on the NPU, which is quicker than
 the processor. The software that drives the NPU belongs to Qualcomm. It is not open
-source, it is not part of NeonSift, and it comes under Qualcomm's licence.
+source, it is not part of NeonSift, and it comes under Qualcomm's license.
 
 The first time you open NeonSift on a Snapdragon computer, a line above your photos says
 so and offers to set the NPU up. **Set it up** takes you to **Engine**; **Not now** puts
 the line away for good, and the offer stays on the **Engine** screen for whenever you want
 it. Nothing is downloaded from that line.
 
-On **Engine**, under **Snapdragon NPU**, it says what will happen. Qualcomm does not publish its licence on a page of its own: the text is the
+On **Engine**, under **Snapdragon NPU**, it says what will happen. Qualcomm does not publish its license on a page of its own: the text is the
 LICENSE.pdf inside the download of Qualcomm's Neural Processing SDK, and the screen links
 to that and to Microsoft's notice that says so. Setting the NPU up means you agree to use
-Qualcomm's software under that licence. If you choose **Set up the NPU**:
+Qualcomm's software under that license. If you choose **Set up the NPU**:
 
 1. NeonSift notes that you agreed, when, and what the screen told you, in its own folder.
 2. It asks Windows to install Qualcomm's software. Windows downloads it from Microsoft,
@@ -231,17 +231,17 @@ keeps trying and comes back by itself.
 ## About NeonSift
 
 **About**, at the end of the row of screens, says which version you have and links to the
-source code, this guide and the place to report a problem. It names NeonSift's own licence
-(MIT) and the licence of its artwork, which is separate: Creative Commons
-Attribution-NonCommercial 4.0, with a link to that licence's page. Those four links open in
+source code, this guide and the place to report a problem. It names NeonSift's own license
+(MIT) and the license of its artwork, which is separate: Creative Commons
+Attribution-NonCommercial 4.0, with a link to that license's page. Those four links open in
 your browser; nothing else on the screen uses the network.
 
 It also lists every piece of software NeonSift is built from, with who published it and
-under what licence. Choose one to read its licence there; **Find a package** narrows the
+under what license. Choose one to read its license there; **Find a package** narrows the
 list. The texts are inside NeonSift, so they can be read with no connection. The search
 model and the Snapdragon NPU's software are listed apart, because they are not part of
 NeonSift: on the computer NeonSift runs on, the screen says whether each is there, and the
-date you agreed to Qualcomm's licence if you did. The same screen is there on a paired
+date you agreed to Qualcomm's license if you did. The same screen is there on a paired
 phone and in a browser.
 
 ## Where things are kept
@@ -257,10 +257,10 @@ Explorer's address bar):
 | `model-declined.txt` | That you said "not now" to the search model, so NeonSift does not bring it up again by itself |
 | `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
 | `npu-declined.txt` | That you said "not now" to the NPU, or stopped using it, so NeonSift does not bring it up again by itself |
-| `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's licence for it; deleting it is the same as **Stop using the NPU** |
+| `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's license for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
-| `lan-certificate.pfx` | The certificate other devices recognise your computer by |
+| `lan-certificate.pfx` | The certificate other devices recognize your computer by |
 
 As a guide to size: 100,000 photos need about 7 GB here, most of it the small copies,
 plus the model.

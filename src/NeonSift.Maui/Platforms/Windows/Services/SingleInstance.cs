@@ -36,7 +36,7 @@ internal static class SingleInstance
     }
 
     /// <summary>
-    /// Brings the first copy's window to the front, restoring it if it is minimised. The
+    /// Brings the first copy's window to the front, restoring it if it is minimized. The
     /// first copy may still be on its way to having a window, so it is looked for a few times.
     /// </summary>
     public static void ShowTheOther()

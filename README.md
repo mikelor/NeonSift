@@ -34,8 +34,8 @@ ask for it at the computer itself: the search model, and on a Snapdragon PC the 
 software, which Windows fetches. Neither download carries anything about your photos.
 Other devices reach NeonSift only if you turn that on, only on your own network, and only
 after you pair them. The links the app shows (to the guide, the source code, and the
-licences of those two downloads) open in your browser when you choose them. **About**, in
-the app, lists everything NeonSift is built from and shows each licence from inside the
+licenses of those two downloads) open in your browser when you choose them. **About**, in
+the app, lists everything NeonSift is built from and shows each license from inside the
 app, with no request to anywhere.
 
 ## Prerequisites
@@ -82,7 +82,7 @@ export from Qualcomm AI Hub (`qai-hub-models fetch siglip2 -r onnx -p float`) an
 `tokenizer.model` from `google/siglip2-base-patch16-224` on Hugging Face.
 
 The app offers to download it: a line on **Photos** the first time, and **Download the search
-model** on **Engine**, which first says whose model it is, under what licence, and where it
+model** on **Engine**, which first says whose model it is, under what license, and where it
 comes from. The engine then fetches the files from Qualcomm AI Hub's storage and from Hugging Face (which
 hands its file over from its own content network), checks each against a SHA-256 fixed in the build, and puts them in its models folder. Only the
 person at the engine's own computer can start that; nothing is fetched before they do.
@@ -106,9 +106,9 @@ repository's `models` folder when neither of those is there.
 ### The Snapdragon NPU
 
 On a Snapdragon PC the ARM64 engine can run the model on the Hexagon NPU. The software that
-drives the NPU is Qualcomm's, under Qualcomm's licence, and NeonSift does not contain it.
+drives the NPU is Qualcomm's, under Qualcomm's license, and NeonSift does not contain it.
 The app offers to set it up the first time it is opened, and **Engine** says where
-Qualcomm's licence is: if you choose to, NeonSift asks Windows to install it (Windows ML's
+Qualcomm's license is: if you choose to, NeonSift asks Windows to install it (Windows ML's
 provider catalog; Windows 11 version 24H2 or later), and the app starts its engine again to
 use the NPU. Until then, and if you never do, the CPU
 does the work and nothing is asked of Windows. The same screen stops using it again.
@@ -246,22 +246,22 @@ ONNX Runtime. It contains nothing of Qualcomm's; the NPU's software is installed
 when a person asks for it (see [The Snapdragon NPU](#the-snapdragon-npu)). The x64 engine
 has no NPU support.
 
-After adding, removing or updating a package, write the licence inventory again:
+After adding, removing or updating a package, write the license inventory again:
 
 ```powershell
 dotnet restore src/NeonSift.Maui
 ```
 
 ```powershell
-./scripts/licence-inventory.ps1
+./scripts/license-inventory.ps1
 ```
 
-It reads which packages the build resolved, and each package's own licence, from the
+It reads which packages the build resolved, and each package's own license, from the
 restored packages on disk (the restore is without `-p:NeonSiftAndroid=false`, because the
-Android app's packages are listed too). It writes `src/NeonSift.UI/Licences/inventory.json`,
+Android app's packages are listed too). It writes `src/NeonSift.UI/Licenses/inventory.json`,
 which the **About** screen shows, and the tables in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); neither is edited by hand. It stops when
-it cannot tell a package's licence: say what it is in `eng/licences/config.json`, with the
+it cannot tell a package's license: say what it is in `eng/licenses/config.json`, with the
 reason. CI runs it with `-Check` and fails when the two files are not what it would write.
 
 ## Repository layout
@@ -278,25 +278,25 @@ reason. CI runs it with `-Check` and fails when the two files are not what it wo
 | `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
-| `scripts/` | Publishing the app, building the installer, writing the licence inventory |
-| `eng/licences` | What the licence inventory cannot read from a package: standard licence texts, and the few licences stated by hand |
+| `scripts/` | Publishing the app, building the installer, writing the license inventory |
+| `eng/licenses` | What the license inventory cannot read from a package: standard license texts, and the few licenses stated by hand |
 
 Build output goes to `artifacts/`. Package versions are managed centrally in `Directory.Packages.props`.
 
-## How the work is organised
+## How the work is organized
 
-Work runs in weekly sprints, Saturday to Friday. Each sprint is a GitHub issue labelled
+Work runs in weekly sprints, Saturday to Friday. Each sprint is a GitHub issue labeled
 [`sprint`](https://github.com/mikelor/NeonSift/issues?q=label%3Asprint), with the individual tasks as
 its sub-issues. Milestones M0–M5 and v0.1 group the sprints. The sprint table is in section 10.1 of the
 design document.
 
 ## License
 
-NeonSift is under the MIT licence: see [LICENSE](LICENSE). What it is built from, and under
-what licences, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and on the app's
+NeonSift is under the MIT license: see [LICENSE](LICENSE). What it is built from, and under
+what licenses, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and on the app's
 **About** screen.
 
 The artwork is licensed apart from the code: the images in `docs/brand/`, the mark, and the
 icons made from it are under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (credit NeonSift; no
-commercial use). The MIT licence does not cover them.
+commercial use). The MIT license does not cover them.

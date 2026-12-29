@@ -263,7 +263,7 @@ The engine exposes a private photo library, so the defaults are closed:
   refuses to start), sent as `Authorization: Bearer`. Everything under `/api` answers 401
   without it, compared in constant time and with no detail; `/health` stays open and says
   nothing about the library. The app makes a new token each time it starts the engine, so
-  a restarted engine does not honour the old one. The port is chosen by the system
+  a restarted engine does not honor the old one. The port is chosen by the system
   (`http://127.0.0.1:0`) and the engine prints it on its standard output for the app to
   read. The token is handed to the engine in its environment, which other processes of the
   same user can read: it keeps out other users, browsers and pages, not a program already
@@ -475,8 +475,8 @@ NeonSift/
 ├── Directory.Packages.props      # Central package management
 ├── global.json                   # Pin the .NET 11 SDK
 ├── docs/
-├── eng/licences/                 # What the licence inventory cannot read from a package
-├── scripts/                      # publish-app, build-installer, licence-inventory
+├── eng/licenses/                 # What the license inventory cannot read from a package
+├── scripts/                      # publish-app, build-installer, license-inventory
 ├── src/
 │   ├── NeonSift.AppHost/         # Aspire orchestration (dev only)
 │   ├── NeonSift.ServiceDefaults/ # OTel, health checks, resilience for Engine and Web
@@ -698,7 +698,7 @@ As built in sprint 8 (the NPU backend):
 
 * **`QnnHtpBackend`** (`Inference/Backends`, id `qnn-htp`) runs both encoders on the Hexagon
   NPU through ONNX Runtime's QNN execution provider. Since sprint 15 the provider is not
-  bundled: Windows installs it, after the person has accepted Qualcomm's licence (decision
+  bundled: Windows installs it, after the person has accepted Qualcomm's license (decision
   11.3 and "How the QNN provider is obtained" below). The NPU device is named
   outright with `AppendExecutionProvider(env, devices, options)`, and
   `session.disable_cpu_ep_fallback` is always on: the whole graph runs on the NPU or the
@@ -706,10 +706,10 @@ As built in sprint 8 (the NPU backend):
 * **`OrtSession`** is what the CPU and NPU backends share: one inference at a time, each
   encoder loaded when first needed, normalizing, releasing native memory. A backend only
   says how each encoder's session is made.
-* **Probe.** Not ARM64, Windows older than 24H2, the licence not accepted, Windows not
+* **Probe.** Not ARM64, Windows older than 24H2, the license not accepted, Windows not
   having the provider, or no NPU device listed by `GetEpDevices()` after registering it:
   each is a reason in words. Probing loads no model, writes nothing and downloads nothing;
-  until the licence is accepted it does not call Windows ML at all.
+  until the license is accepted it does not call Windows ML at all.
 * **Compiled models** (`ContextCache`) live in `npu-cache` inside the data directory:
   `{model}-{hash}/{image|text}/context.onnx` and the binary the provider writes beside it
   (181 MB and 541 MB for this model). The hash covers the model's id, version and encoder
@@ -891,7 +891,7 @@ Qualcomm's libraries. As built:
   when the person agreed and an identifier of what the screen showed them (`TermsShown`).
   A note for other terms than the ones shown now does not count, so changing what the
   screen says or points to asks everyone again. NeonSift cannot see Qualcomm change its
-  licence. Without it the backend's probe returns "not set up" before any
+  license. Without it the backend's probe returns "not set up" before any
   call into Windows ML, even on a machine where another program has already had the
   provider installed.
 * **`NpuSetupService`** and `GET`, `POST`, `DELETE /api/v1/system/npu`: the state
@@ -915,14 +915,14 @@ Qualcomm's libraries. As built:
   the engine, so there the card still says to close NeonSift and open it again.
 * **The offer on first run.** `NpuOffer` on the Photos page shows one line at the engine's
   own machine while the state is `offered`. "Set it up" goes to the card on the Engine
-  screen, where the licence is said before anything happens; nothing is asked of Windows
+  screen, where the license is said before anything happens; nothing is asked of Windows
   from the line itself. "Not now", and stopping the NPU later, are the same `DELETE`: it
   writes `npu-declined.txt`, the state becomes `declined`, and the app does not bring the
   NPU up again by itself. The Engine screen offers it in both states; accepting removes
   the note.
 * **Engine screen.** `NpuSetupCard` is the accept screen, shown only at the engine's own
   machine: whose software it is, that Windows downloads it from Microsoft, and that
-  setting it up means agreeing to use it under Qualcomm's licence. The licence text cannot
+  setting it up means agreeing to use it under Qualcomm's license. The license text cannot
   be shown or linked: Qualcomm publishes it only as the LICENSE.pdf inside its Neural
   Processing SDK download, which is what Microsoft's notice says, so the screen says that
   and links both. The button is "Set up the NPU" (owner's decision on the review of #135).
@@ -943,10 +943,10 @@ measured: a first install where Windows has to download the provider
 (this machine already had it), so its size, time and failure modes are known only from
 Microsoft's documentation; and Windows 11 before 24H2.
 
-What Qualcomm's licence is for an end user is not as clear as one would like: Microsoft's
-Windows ML notices say only to read the licence in Qualcomm's SDK download. The screen
+What Qualcomm's license is for an end user is not as clear as one would like: Microsoft's
+Windows ML notices say only to read the license in Qualcomm's SDK download. The screen
 says so in those words and links the notice and the SDK's page. Windows ML itself, like the Windows App SDK the app already
-carries, is under Microsoft's licence terms (an indemnity to Microsoft from whoever
+carries, is under Microsoft's license terms (an indemnity to Microsoft from whoever
 distributes it, and a clause allowing it to send Microsoft diagnostic information); the
 owner accepted those on 2026-12-28. Watching the engine's connections five times a second
 through an accept, a restart, embedding and a search showed only its own loopback
@@ -993,14 +993,14 @@ request the engine ever makes to a server:
   `installed`), start, and "not now"/stop. They are guarded exactly as the NPU's are:
   the owner on loopback, no `Origin`, and refused to paired devices by the token gate.
   "Not now" writes `model-declined.txt`; stopping keeps the partial download. There is no
-  consent file: the Apache licence asks nothing of someone who only uses the model, a
+  consent file: the Apache license asks nothing of someone who only uses the model, a
   model put there by hand must go on working, and the request itself is the yes.
 * The embedder looks for its model when the engine starts, so a model fetched during a
   run is `restart-needed`; the Windows app starts the engine again itself when a download
   the card was watching finishes, as it does for the NPU.
 * **Screens.** `ModelSetupCard` on the Engine screen, only at the engine's own machine:
   whose model it is (Google's SigLIP 2, Apache 2.0), that the copy is Qualcomm AI Hub's
-  export, for which AI Hub lists the same licence and states no separate terms, the size,
+  export, for which AI Hub lists the same license and states no separate terms, the size,
   and which servers are contacted and what they see. `ModelOffer` is the one line on the
   Photos page while the state is `offered`.
 * **Measured** on the Snapdragon X2 Elite PC (12 cores, 64 GB), Native AOT ARM64 engine,
@@ -1103,7 +1103,7 @@ and reading the rows again after a write takes 185 ms. Start-up does not wait fo
   The engine opens the file itself, shared for read, write and delete, and hands WIC the
   handle, so reading a photo never blocks another program from changing it. Everything is
   converted to 24-bit BGR and scaled with the Fant filter; EXIF orientation is then applied,
-  so every thumbnail is upright. Colour profiles are not applied yet.
+  so every thumbnail is upright. Color profiles are not applied yet.
 * **Codecs.** JPEG, PNG, TIFF and WebP are always there. HEIF/AVIF and camera RAW depend on
   Windows codec extensions; the engine asks WIC which decoders are installed at start-up and
   reports them in `GET /api/v1/system` (`decoders`). A file whose codec is missing is failed
@@ -1306,7 +1306,7 @@ public partial class NeonSiftJsonContext : JsonSerializerContext;
 
 Why not a C# 15 union: spike #24 (`spikes/UnionJson`) showed the source generator serializes
 unions with no discriminator, and cannot tell apart cases that are all JSON objects. The
-built-in structural classifier refuses this set outright because `Faulted` recognises every
+built-in structural classifier refuses this set outright because `Faulted` recognizes every
 property of `Paused`. A closed record with explicit discriminators round-trips under Native
 AOT as `{"kind":"paused","reason":"heat"}` and still gives the UI an exhaustive `switch`.
 
@@ -1343,7 +1343,7 @@ content, at most every two seconds, and keeps its scroll position.
   shown. Back closes an open photo (a history entry while it is open, which also
   makes a browser's back button do the same). The page keeps inside the system bars.
   What shows behind those bars follows the screen: Night under the pairing and waiting
-  screens, the app's grey under the photographs (`RemoteConnection.ShowsLibrary`).
+  screens, the app's gray under the photographs (`RemoteConnection.ShowsLibrary`).
 * **`NeonSift.Web`** — Blazor Server for LAN browsers. Reaches the engine over loopback and
   proxies thumbnails. Since sprint 10 it is also where a browser on another device pairs
   (section 6.3), and the **Devices** screen (in `NeonSift.UI`, shown only at the engine's
@@ -1391,7 +1391,7 @@ As built in sprint 7 (search):
 
 * **Search box** at the top of Photos. Results take the place of the contact sheet and
   *Show all photos* (or Escape) brings it back. A search is sent when typing pauses for about
-  a quarter of a second, or at once on Enter; a search overtaken by the next is cancelled
+  a quarter of a second, or at once on Enter; a search overtaken by the next is canceled
   and its late answer is not shown. `/` puts the cursor in the box from anywhere.
 * **Results** are the 120 closest photos, closest first, with how many were searched and how
   long it took. They open in the same viewer, which then steps through the results rather
@@ -1427,50 +1427,50 @@ As built in sprint 5 (browse):
   saver to be turned off or the machine to cool.
 * **Engine** names the backend in use ("Snapdragon NPU", "CPU") and, under it, any backend
   that was preferred but could not be used, with the reason.
-* The look is deliberately quiet so the photos carry the colour: neutral dark greys,
-  system fonts only, and the style guide's colours used sparingly (`docs/brand/STYLE_GUIDE.md`):
+* The look is deliberately quiet so the photos carry the color: neutral dark grays,
+  system fonts only, and the style guide's colors used sparingly (`docs/brand/STYLE_GUIDE.md`):
   cyan for focus and the active item, violet for "like this photo", coral for what is wrong
   or cannot be undone. The screens shown before there are photographs (starting, waiting,
   pairing) sit on the brand's Night with the pulsing mark. Nothing is fetched from the network.
 
-#### 9.1 About, and the licence inventory (sprint 15)
+#### 9.1 About, and the license inventory (sprint 15)
 
 NeonSift is built from close to two hundred packages, and a list of them kept by hand was
 wrong within a sprint. The list is now written from the build.
 
-* `scripts/licence-inventory.ps1` reads each project's `project.assets.json` (what the
+* `scripts/license-inventory.ps1` reads each project's `project.assets.json` (what the
   restore resolved, dependencies of dependencies included) and each package's own
-  `.nuspec` and licence files in the package folder. It uses no network and adds no package.
+  `.nuspec` and license files in the package folder. It uses no network and adds no package.
   A package is **shipped** when a project that is published resolves it (`Engine`,
   `EngineHost`, `Web`, `Maui`), and is marked for Windows, Android or both from the target
   that resolved it; everything else, and a short list of build tools, is **build and test
   only**. So the app must be restored with its Android target before the script is run.
-* A licence comes from the package: its SPDX expression, or its licence file. Where a
-  package gives an expression and no text, the standard text in `eng/licences` is used with
+* A license comes from the package: its SPDX expression, or its license file. Where a
+  package gives an expression and no text, the standard text in `eng/licenses` is used with
   the package's copyright line. The few things a package cannot say are stated in
-  `eng/licences/config.json` with the reason: names for licences given only as a file,
-  one package that names its licence by a dead address, and software carried inside a
+  `eng/licenses/config.json` with the reason: names for licenses given only as a file,
+  one package that names its license by a dead address, and software carried inside a
   package (the .NET runtime, and the ONNX Runtime inside the Windows ML package, which is
   tied to that package's version so that an update makes the script stop and ask).
-  A package whose licence cannot be identified stops the script; nothing is guessed.
-* It writes two things from the same data: `src/NeonSift.UI/Licences/inventory.json`
-  (packages, licence names, and each distinct text once) and the tables between two markers
+  A package whose license cannot be identified stops the script; nothing is guessed.
+* It writes two things from the same data: `src/NeonSift.UI/Licenses/inventory.json`
+  (packages, license names, and each distinct text once) and the tables between two markers
   in `THIRD-PARTY-NOTICES.md`. `-Check` writes nothing and fails when either differs; CI
   runs that in the x64 build job, the one that builds the Android app.
 * The inventory and the repository's `LICENSE` are resources inside `NeonSift.UI` (about
   1.3 MB, most of it the notices of the Windows App SDK and Windows ML). **About**
-  (`/about`) reads them through `LicenceInventory`: the mark, the name, the version, what
-  stays on the machine, three links, NeonSift's licence, the packages, and what is built
-  with but not shipped. A licence's text is put in the page only while its row is open,
+  (`/about`) reads them through `LicenseInventory`: the mark, the name, the version, what
+  stays on the machine, three links, NeonSift's license, the packages, and what is built
+  with but not shipped. A license's text is put in the page only while its row is open,
   one at a time. The page needs no engine: it is the same in the Windows app, a paired
-  browser and the phone, and shows a licence with no request.
+  browser and the phone, and shows a license with no request.
 * The search model and the NPU's software have a section of their own, "Not part of
   NeonSift". On the engine's machine the page asks the engine where each stands
-  (`GET /system/model`, `GET /system/npu`) and shows the date Qualcomm's licence was
+  (`GET /system/model`, `GET /system/npu`) and shows the date Qualcomm's license was
   accepted; a paired device is refused those two calls, so it does not make them. If the
   engine does not answer, the two lines are left out and the rest of the page is unchanged.
 * The artwork is licensed apart from the code, under CC BY-NC 4.0 (the style guide's
-  question 7). The page says so under NeonSift's licence, with a link to the licence's own
+  question 7). The page says so under NeonSift's license, with a link to the license's own
   page; its text is not carried in the app.
 
 ### 10. Milestones
@@ -1518,7 +1518,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 
 ### 11. Open decisions
 
-1. **Embedding model and licence.** **In use since sprint 6 on the CPU backend; search over
+1. **Embedding model and license.** **In use since sprint 6 on the CPU backend; search over
    it works end to end since sprint 7. On one real folder of 360 travel photos, four plain
    descriptions each put the right pictures first; that is a look, not a measurement.** Proposed after spike #26: SigLIP2 base patch16-224
    (Apache-2.0), float export from Qualcomm AI Hub, used on both NPU and CPU; 768-d vectors;
@@ -1528,7 +1528,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    the X2 Elite NPU: 3.8 ms per image, 1.9 ms per text query. The tokenizer is
    `Microsoft.ML.Tokenizers` loading the model's SentencePiece file; it matches the reference
    ids and works under Native AOT. Text-to-image search gave sensible results on a small test
-   set. Still to prove: a recall figure on a labelled set (#26). The model manifest keeps this swappable,
+   set. Still to prove: a recall figure on a labeled set (#26). The model manifest keeps this swappable,
    but changing models means re-embedding the library.
 2. ~~**Mobile scope.**~~ **Decided 2026-12-26:** mobile is a LAN companion for v0.1. On-device
    indexing on Snapdragon phones is vNext (F2.7); when it is picked up, the engine core must be
@@ -1536,7 +1536,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 3. ~~**QNN acquisition.**~~ **Decided 2026-12-27** to bundle `Qualcomm.ML.OnnxRuntime.QNN`;
    **reversed 2026-12-28 (sprint 15):** NeonSift does not ship Qualcomm's libraries. The
    provider comes from Windows ML's provider catalog, and only after the person at the
-   computer accepts Qualcomm's licence on the Engine screen. The cost is Windows 11 24H2 or
+   computer accepts Qualcomm's license on the Engine screen. The cost is Windows 11 24H2 or
    later for the NPU, a first use that needs the network once, a WinRT dependency in the
    AOT engine and Windows ML's older ONNX Runtime (1.30.1) for both backends; the gain is
    that the release carries nothing of Qualcomm's and the ARM64 folder is 229 MB smaller
@@ -1617,8 +1617,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * Formats never tried because the project has no sample of them: AVIF, HEIC from more
      than one camera, RAW other than Panasonic RW2 (#21). They go through the same Windows
      codecs as the ones tried; the user guide says a format may need a codec.
-   * Measurements: recall on a labelled set (#26); the Snapdragon X Elite; heat and battery
-     behaviour seen live; and the list at the end of the sprint 12 measurements in 5.2.
+   * Measurements: recall on a labeled set (#26); the Snapdragon X Elite; heat and battery
+     behavior seen live; and the list at the end of the sprint 12 measurements in 5.2.
    * Never tried: typing the address, port and code by hand on a real phone (component
      tests only); the drive notification with a real drive; the `app` resource started
      from the Aspire dashboard after sprint 11; Android 8 to 16.

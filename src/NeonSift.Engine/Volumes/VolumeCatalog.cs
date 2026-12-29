@@ -98,7 +98,7 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
         }
 
         // Record the sighting, but not on every poll: only when something about the volume
-        // changed (it moved to another letter, was relabelled) or the last record is stale.
+        // changed (it moved to another letter, was relabeled) or the last record is stale.
         var now = time.GetUtcNow();
         var updates = new List<VolumeRecord>();
         foreach (var volume in known)

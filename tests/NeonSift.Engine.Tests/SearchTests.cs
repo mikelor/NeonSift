@@ -135,7 +135,7 @@ public sealed class IndexSnapshotTests
     }
 
     [Fact]
-    public void A_photo_is_its_own_nearest_neighbour_and_can_be_left_out_while_its_copy_stays()
+    public void A_photo_is_its_own_nearest_neighbor_and_can_be_left_out_while_its_copy_stays()
     {
         var (snapshot, _, rows) = Build(2_000, copiesEvery: 10);
         var (original, copy) = (rows[0], rows[1]);
@@ -511,7 +511,7 @@ public sealed class SearchIndexTests : IDisposable
 /// <summary>Search end to end over the real pipeline, with the fake model standing in for SigLIP.</summary>
 public sealed class SearchServiceTests
 {
-    // The fake embeds a picture as averages over its colour planes: the first axes follow red, the last blue.
+    // The fake embeds a picture as averages over its color planes: the first axes follow red, the last blue.
     private static readonly float[] s_towardsRed = [1, 1, 0, 0, 0, 0, 0, 0];
     private static readonly float[] s_towardsBlue = [0, 0, 0, 0, 0, 0, 1, 1];
 

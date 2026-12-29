@@ -179,7 +179,7 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
 
         public override void Run(SqliteConnection connection, SqliteTransaction transaction, Action committed)
         {
-            // Cancelled while queued: skip the work. Once it has started it runs to the end,
+            // Canceled while queued: skip the work. Once it has started it runs to the end,
             // so a write is never half applied.
             if (cancellationToken.IsCancellationRequested)
             {

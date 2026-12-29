@@ -141,7 +141,7 @@ internal static class FakeModel
           // comments and trailing commas are allowed
           "id": "{{Id}}",
           "version": "{{version}}",
-          "licence": "none",
+          "license": "none",
           "source": "tests",
           "dimensions": {{dimensions}},
           "defaultSimilarityThreshold": 0.1,

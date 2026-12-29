@@ -119,16 +119,16 @@ internal static class ImagePreprocessor
             var values = new float[to * perOutput];
             for (var i = 0; i < to; i++)
             {
-                var centre = (i + 0.5) * scale;
-                var first = Math.Max(0, (int)(centre - support + 0.5));
-                var last = Math.Min(from, (int)(centre + support + 0.5));
+                var center = (i + 0.5) * scale;
+                var first = Math.Max(0, (int)(center - support + 0.5));
+                var last = Math.Min(from, (int)(center + support + 0.5));
                 var count = last - first;
 
                 double total = 0;
                 var offset = i * perOutput;
                 for (var k = 0; k < count; k++)
                 {
-                    var distance = Math.Abs((first + k - centre + 0.5) / filterScale);
+                    var distance = Math.Abs((first + k - center + 0.5) / filterScale);
                     var weight = distance < 1.0 ? 1.0 - distance : 0.0;
                     values[offset + k] = (float)weight;
                     total += weight;
