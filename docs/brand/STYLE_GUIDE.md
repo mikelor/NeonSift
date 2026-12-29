@@ -2,8 +2,13 @@
 
 Status: in use. The app, its icons, its waiting screens, the installer and the web page
 follow it. It was written from the brand images in `docs/brand/`; where this guide and the
-images disagree, the images are the source and the guide is wrong. Two questions at the
-end are still the owner's to answer (a typeface for artwork, and the artwork's licence).
+images disagree, the images are the source and the guide is wrong. One question at the
+end is still the owner's to answer (a typeface for artwork).
+
+The artwork is under the Creative Commons Attribution-NonCommercial 4.0 International
+licence (CC BY-NC 4.0): the images in `docs/brand/`, the mark, and the icons, splash screen
+and tab icons made from it. NeonSift's code is under the MIT licence; the two are separate
+(see question 7).
 
 ## What the brand says
 
@@ -162,7 +167,7 @@ branding sprint it had one red-orange (`#ff5a36`) for both the accent and the wa
 * Claims are measured or they are not made. A number in artwork or on the release page
   (photos per second, milliseconds for a search) comes from section 5.2 of the design
   document, with the hardware it was measured on.
-* The tagline is short and true. Proposed: **"Find any photo, on your own machine."**
+* The tagline is short and true: **"Find any photo, on your own machine."**
   The technical line from the banner ("fast photo indexing, Neon SIMD cosine search") suits
   the repository page, not the app.
 
@@ -199,7 +204,7 @@ questions below, have been revised only where the new images answer a question.
 One retouch was made by hand: the hero's label read "cosine indexing" and was repainted as
 "cosine search", set in Century Gothic (a commercial typeface that ships with Windows; the
 image holds the rendered letters, not the font). How the images themselves were made is
-still open question 7.
+in the answer to question 7.
 
 Made in the branding sprint ([#101](https://github.com/mikelor/NeonSift/issues/101)): the vector mark, the small mark, the one-colour
 mark, the pulsing mark, the Windows icon file, the Android adaptive icon and splash
@@ -226,5 +231,14 @@ layer in the Android icon, which the app build's icon step has no setting for.
    one-colour and pulsing marks were drawn from that. The wordmark is still to be drawn,
    and the three JPEGs are the only masters of those images.
 6. **A typeface for artwork:** Outfit, Lexend, or something already chosen?
-7. **Licence of the artwork:** how were the images made, and may they be shipped in an
-   open-source repository and in the app's packages?
+7. **Licence of the artwork: answered** (the owner, 28 December 2026). The banner, the
+   hero and the social image were generated with an AI tool; the vector marks were redrawn
+   from them in this repository, and the icons are made from those. All of it is under
+   CC BY-NC 4.0: anyone may copy and change it with credit to NeonSift, and not for
+   commercial use. It is shipped in the repository and in the app's packages on that
+   licence. What follows from it: the MIT licence covers the code and not the artwork, so
+   someone who sells a build of NeonSift needs artwork of their own. And in some countries
+   an image made wholly by a tool has no copyright for a licence to rest on; the licence
+   then asks for no more than the law would.
+8. **The tagline: answered** (the owner, 28 December 2026). "Find any photo, on your own
+   machine." is the tagline, no longer a proposal.

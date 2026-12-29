@@ -1469,7 +1469,9 @@ wrong within a sprint. The list is now written from the build.
   (`GET /system/model`, `GET /system/npu`) and shows the date Qualcomm's licence was
   accepted; a paired device is refused those two calls, so it does not make them. If the
   engine does not answer, the two lines are left out and the rest of the page is unchanged.
-* The licence of the artwork is not on the page yet: the style guide's question 7 is open.
+* The artwork is licensed apart from the code, under CC BY-NC 4.0 (the style guide's
+  question 7). The page says so under NeonSift's licence, with a link to the licence's own
+  page; its text is not carried in the app.
 
 ### 10. Milestones
 

@@ -229,8 +229,10 @@ keeps trying and comes back by itself.
 ## About NeonSift
 
 **About**, at the end of the row of screens, says which version you have and links to the
-source code, this guide and the place to report a problem. Those three open in your
-browser; nothing else on the screen uses the network.
+source code, this guide and the place to report a problem. It names NeonSift's own licence
+(MIT) and the licence of its artwork, which is separate: Creative Commons
+Attribution-NonCommercial 4.0, with a link to that licence's page. Those four links open in
+your browser; nothing else on the screen uses the network.
 
 It also lists every piece of software NeonSift is built from, with who published it and
 under what licence. Choose one to read its licence there; **Find a package** narrows the

@@ -295,3 +295,8 @@ design document.
 NeonSift is under the MIT licence: see [LICENSE](LICENSE). What it is built from, and under
 what licences, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and on the app's
 **About** screen.
+
+The artwork is licensed apart from the code: the images in `docs/brand/`, the mark, and the
+icons made from it are under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (credit NeonSift; no
+commercial use). The MIT licence does not cover them.
