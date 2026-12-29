@@ -2,8 +2,8 @@
 
 Status: in use. The app, its icons, its waiting screens, the installer and the web page
 follow it. It was written from the brand images in `docs/brand/`; where this guide and the
-images disagree, the images are the source and the guide is wrong. One question at the
-end is still the owner's to answer (a typeface for artwork).
+images disagree, the images are the source and the guide is wrong. The owner has answered
+every question at the end.
 
 The artwork is under the Creative Commons Attribution-NonCommercial 4.0 International
 licence (CC BY-NC 4.0): the images in `docs/brand/`, the mark, and the icons, splash screen
@@ -148,9 +148,10 @@ branding sprint it had one red-orange (`#ff5a36`) for both the accent and the wa
 * **Interface:** the system's own typeface, so nothing is fetched and the app looks native:
   Segoe UI Variable on Windows, Roboto on Android. Weights 400 and 600; the name in 700.
 * **Brand artwork:** the outlined tube lettering of the wordmark is drawn, not typed. For
-  any other large text in artwork use a geometric sans with round bowls and even stroke
-  (the banner's lettering is close to Outfit or Lexend; both are under the SIL Open Font
-  Licence). Choosing one is an open question below.
+  any other large text in artwork use **Lexend**: a geometric sans with round bowls and
+  even stroke, under the SIL Open Font Licence. Weight 700 for the name, 400 for a line
+  under it. It is for artwork only: the app and the web page fetch no font and keep the
+  system's own.
 * **Numbers** that change in place (counts, timings) use tabular figures.
 * Sentence case everywhere in the product: headings, buttons, labels. The banner's
   all-capitals tagline is artwork; the app does not shout.
@@ -209,7 +210,7 @@ in the answer to question 7.
 Made in the branding sprint ([#101](https://github.com/mikelor/NeonSift/issues/101)): the vector mark, the small mark, the one-colour
 mark, the pulsing mark, the Windows icon file, the Android adaptive icon and splash
 screen, the installer's icon and the social preview. Still to be made: the wordmark and
-the lockup as vectors (they wait on question 6, the typeface), and a themed one-colour
+the lockup as vectors (in Lexend, now that question 6 is answered), and a themed one-colour
 layer in the Android icon, which the app build's icon step has no setting for.
 
 ## Open questions
@@ -230,7 +231,10 @@ layer in the Android icon, which the app build's icon step has no setting for.
    mark was redrawn as a vector from the social image (`neonsift-icon.svg`), and the small,
    one-colour and pulsing marks were drawn from that. The wordmark is still to be drawn,
    and the three JPEGs are the only masters of those images.
-6. **A typeface for artwork:** Outfit, Lexend, or something already chosen?
+6. **A typeface for artwork: answered** (the owner, 28 December 2026). Lexend, chosen
+   over Outfit from samples of both: wider and more open, and its letters stay apart at
+   small sizes. The wordmark and the lockup as vectors are to be drawn in it
+   ([#104](https://github.com/mikelor/NeonSift/issues/104)).
 7. **Licence of the artwork: answered** (the owner, 28 December 2026). The banner, the
    hero and the social image were generated with an AI tool; the vector marks were redrawn
    from them in this repository, and the icons are made from those. All of it is under
