@@ -226,6 +226,20 @@ If the phone says **Your computer is not answering**, NeonSift is not running on
 computer, access from other devices is off, or the phone is on another network. The phone
 keeps trying and comes back by itself.
 
+## About NeonSift
+
+**About**, at the end of the row of screens, says which version you have and links to the
+source code, this guide and the place to report a problem. Those three open in your
+browser; nothing else on the screen uses the network.
+
+It also lists every piece of software NeonSift is built from, with who published it and
+under what licence. Choose one to read its licence there; **Find a package** narrows the
+list. The texts are inside NeonSift, so they can be read with no connection. The search
+model and the Snapdragon NPU's software are listed apart, because they are not part of
+NeonSift: on the computer NeonSift runs on, the screen says whether each is there, and the
+date you agreed to Qualcomm's licence if you did. The same screen is there on a paired
+phone and in a browser.
+
 ## Where things are kept
 
 Everything NeonSift makes is in one folder, `%LOCALAPPDATA%\NeonSift` (paste that into

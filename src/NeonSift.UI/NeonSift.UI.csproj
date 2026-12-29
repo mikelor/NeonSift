@@ -13,6 +13,14 @@
     <InternalsVisibleTo Include="NeonSift.UI.Tests" />
   </ItemGroup>
 
+  <!-- What NeonSift is built from, for the About page. inventory.json is written by
+       scripts/licence-inventory.ps1 from the packages the build resolves; CI checks it. -->
+  <ItemGroup>
+    <Content Remove="Licences\inventory.json" />
+    <EmbeddedResource Include="Licences\inventory.json" LogicalName="NeonSift.UI.Licences.inventory.json" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="NeonSift.UI.Licences.LICENSE.txt" Link="Licences\LICENSE.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" />

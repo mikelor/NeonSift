@@ -475,6 +475,8 @@ NeonSift/
 ├── Directory.Packages.props      # Central package management
 ├── global.json                   # Pin the .NET 11 SDK
 ├── docs/
+├── eng/licences/                 # What the licence inventory cannot read from a package
+├── scripts/                      # publish-app, build-installer, licence-inventory
 ├── src/
 │   ├── NeonSift.AppHost/         # Aspire orchestration (dev only)
 │   ├── NeonSift.ServiceDefaults/ # OTel, health checks, resilience for Engine and Web
@@ -1430,6 +1432,44 @@ As built in sprint 5 (browse):
   cyan for focus and the active item, violet for "like this photo", coral for what is wrong
   or cannot be undone. The screens shown before there are photographs (starting, waiting,
   pairing) sit on the brand's Night with the pulsing mark. Nothing is fetched from the network.
+
+#### 9.1 About, and the licence inventory (sprint 15)
+
+NeonSift is built from close to two hundred packages, and a list of them kept by hand was
+wrong within a sprint. The list is now written from the build.
+
+* `scripts/licence-inventory.ps1` reads each project's `project.assets.json` (what the
+  restore resolved, dependencies of dependencies included) and each package's own
+  `.nuspec` and licence files in the package folder. It uses no network and adds no package.
+  A package is **shipped** when a project that is published resolves it (`Engine`,
+  `EngineHost`, `Web`, `Maui`), and is marked for Windows, Android or both from the target
+  that resolved it; everything else, and a short list of build tools, is **build and test
+  only**. So the app must be restored with its Android target before the script is run.
+* A licence comes from the package: its SPDX expression, or its licence file. Where a
+  package gives an expression and no text, the standard text in `eng/licences` is used with
+  the package's copyright line. The few things a package cannot say are stated in
+  `eng/licences/config.json` with the reason: names for licences given only as a file,
+  one package that names its licence by a dead address, and software carried inside a
+  package (the .NET runtime, and the ONNX Runtime inside the Windows ML package, which is
+  tied to that package's version so that an update makes the script stop and ask).
+  A package whose licence cannot be identified stops the script; nothing is guessed.
+* It writes two things from the same data: `src/NeonSift.UI/Licences/inventory.json`
+  (packages, licence names, and each distinct text once) and the tables between two markers
+  in `THIRD-PARTY-NOTICES.md`. `-Check` writes nothing and fails when either differs; CI
+  runs that in the x64 build job, the one that builds the Android app.
+* The inventory and the repository's `LICENSE` are resources inside `NeonSift.UI` (about
+  1.3 MB, most of it the notices of the Windows App SDK and Windows ML). **About**
+  (`/about`) reads them through `LicenceInventory`: the mark, the name, the version, what
+  stays on the machine, three links, NeonSift's licence, the packages, and what is built
+  with but not shipped. A licence's text is put in the page only while its row is open,
+  one at a time. The page needs no engine: it is the same in the Windows app, a paired
+  browser and the phone, and shows a licence with no request.
+* The search model and the NPU's software have a section of their own, "Not part of
+  NeonSift". On the engine's machine the page asks the engine where each stands
+  (`GET /system/model`, `GET /system/npu`) and shows the date Qualcomm's licence was
+  accepted; a paired device is refused those two calls, so it does not make them. If the
+  engine does not answer, the two lines are left out and the rest of the page is unchanged.
+* The licence of the artwork is not on the page yet: the style guide's question 7 is open.
 
 ### 10. Milestones
 
