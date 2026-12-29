@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.Windows.AI.MachineLearning;
 
 namespace NeonSift.Engine.Inference.Npu;
@@ -101,7 +102,7 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
 
             if (!provider.TryRegister())
             {
-                return "ONNX Runtime would not register Qualcomm's NPU software.";
+                return $"ONNX Runtime {OrtEnv.Instance().GetVersionString()} would not register Qualcomm's NPU software.";
             }
 
             Volatile.Write(ref s_identity, identity);
@@ -112,8 +113,17 @@ internal sealed class WindowsMlNpuProvider : INpuProvider
     private const string NotInCatalog =
         "Windows offers no NPU software for this machine (no Snapdragon NPU, or its driver is missing).";
 
-    private static ExecutionProvider? Find() =>
-        ExecutionProviderCatalog.GetDefault().FindAllProviders().FirstOrDefault(provider => provider.Name == Name);
+    private static ExecutionProvider? Find()
+    {
+        // NeonSift's ONNX Runtime has to be in the process before Windows ML's library is.
+        // That library asks Windows for "onnxruntime.dll" by name, and where the engine's
+        // native files are not beside its executable (any run from the build output, where
+        // they are under runtimes\), Windows answers with its own old copy in System32. The
+        // provider then cannot be registered. .NET knows where ours is, and a library that
+        // is already loaded is the one a later request by name gets.
+        _ = OrtEnv.Instance();
+        return ExecutionProviderCatalog.GetDefault().FindAllProviders().FirstOrDefault(provider => provider.Name == Name);
+    }
 
     private static string Failure(string step, ExecutionProviderReadyResult result)
     {

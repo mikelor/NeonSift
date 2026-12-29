@@ -877,6 +877,13 @@ Qualcomm's libraries. As built:
   older than the catalog's minimum, so "nothing is fetched at start" holds before
   acceptance and is not promised after it. A provider whose library Windows does not name
   is not registered, since the compiled models are keyed by that file.
+  Before the catalog is touched, the engine's own ONNX Runtime is loaded through .NET:
+  Windows ML's library asks Windows for `onnxruntime.dll` by name, and in a run from the
+  build output (native files under `runtimes\`, not beside the executable) Windows would
+  otherwise answer with its own old copy in System32, which cannot register the provider.
+  Found by the owner's first real download on 2026-12-28; the published engine has its
+  native files beside it and was not affected. No automated test covers it: it needs an
+  NPU and a fresh process, which CI has not got.
 * **`NpuConsent`** is one file in the data directory, `npu-licence-accepted.txt`, holding
   when the person agreed and an identifier of what the screen showed them (`TermsShown`).
   A note for other terms than the ones shown now does not count, so changing what the
