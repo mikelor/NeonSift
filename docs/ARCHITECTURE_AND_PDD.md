@@ -1761,7 +1761,11 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   is open. The keys are heard on their way down to whatever has the keyboard, since the
   photos, the tree and the viewer each take the arrows for themselves.
 * **The menu** is in the title bar: *Photos* and *Settings*. The library is hidden, not let go
-  of, while Settings is shown, so it is as it was left on the way back.
+  of, while Settings is shown, so it is as it was left on the way back. Settings is hidden
+  the same way, which does not unload it, so its parts are told: a pairing code is taken
+  down as Settings goes behind the photos, and each part asks again on the way back.
+  Settings made anew for an engine that started again opens on the part that was open
+  (`SettingsParts`).
 * **Settings, Folders** lists the watched folders with their photos and whether their drive is
   connected, following the engine; takes one out of the catalog in two steps, the second
   saying that the files stay; scans for changes; and adds a folder with Windows' own folder
@@ -1786,7 +1790,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   engine. Nothing is downloaded and nothing is asked of Windows from the strip. The strips
   are asked about again on the way back from Settings, and *Not now* tells the engine only
   while the offer still stands: to the engine it is the same request as stopping a download,
-  so a strip left on the screen must not stop one started in Settings (`SetupOffers`). Seen on a
+  so a strip left on the screen must not stop one started in Settings (`SetupOffers`). An
+  answer that arrives late never brings a strip back (`OfferTurns`). Seen on a
   Snapdragon PC with the model installed: the NPU's strip and card, *Set it up* and *Not now*.
   **Not tried yet:** a download of the model, accepting the NPU's license, and the engine
   starting again after either.
@@ -1795,7 +1800,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   engine. With access on it shows where this computer answers a paired phone and the
   certificate's fingerprint, and pairs a device: a code that counts down, with the QR square
   for the NeonSift app drawn black on white whatever the theme, taken down when it runs out,
-  when it is used (the device that used it is named) or when the screen is left. Paired
+  when it is used (the device that used it is named) or when the screen is left or hidden
+  (`DevicesText.Step` decides each second). Paired
   devices are listed and removed in two steps. The Windows app starts no web host, so there
   is no address for a browser here. The words are `DevicesText` and `PairingText`. Seen on
   the test library: access on and off, with the engine started again each time and the

@@ -15,7 +15,8 @@ namespace NeonSift.WindowsApp;
 /// can reach it at all, pairing one with a code that works once, and removing one in two
 /// steps. Access is the app's own switch, written to its settings and read by the engine as
 /// it starts, never a call to the engine. The words are <see cref="DevicesText"/> and
-/// <see cref="PairingText"/>, which are tested. This screen asks anew each time it is shown.
+/// <see cref="PairingText"/>, which are tested. This screen asks anew each time it is shown, and is told when Settings is hidden
+/// behind the photos, which does not unload it.
 /// </summary>
 public sealed partial class DevicesPage : UserControl
 {
@@ -26,7 +27,7 @@ public sealed partial class DevicesPage : UserControl
     private IReadOnlyList<DeviceInfo> _devices = Array.Empty<DeviceInfo>();
     private PairingCode? _code;
     private bool _busy;         // switching, asking for a code or removing: one thing at a time
-    private bool _switching;
+    private bool _switching;    // the one of those that says so on its button, while the engine starts again
     private int _ticks;
 
     internal DevicesPage(Backend backend)
@@ -194,12 +195,31 @@ public sealed partial class DevicesPage : UserControl
                 await ListAsync();
             }
         }
+        catch (Exception ex)
+        {
+            // An event handler is the end of the line: what nothing expected is said here, not left to end the app.
+            _backend.Report("Access from other devices could not be switched", ex);
+            SwitchSaid.Text = $"That did not work. {Backend.SeeLog}";
+        }
         finally
         {
             _busy = _switching = false;
             Show();
         }
     }
+
+    /// <summary>
+    /// Settings went behind the photos. It is hidden, not unloaded, so this is told: a code
+    /// nobody is looking at is taken off the screen, and nothing is counted or asked meanwhile.
+    /// </summary>
+    internal void Hidden()
+    {
+        _listing.End();
+        Hide();
+    }
+
+    /// <summary>Settings is on the screen again: a device may have been paired or removed elsewhere meanwhile.</summary>
+    internal void Shown() => _ = ListAsync();
 
     private async void OnShowCode(object sender, RoutedEventArgs e)
     {
@@ -284,7 +304,8 @@ public sealed partial class DevicesPage : UserControl
     /// <summary>Once a second while a code shows: counts it down, and every other second looks for the device that used it.</summary>
     private async Task TickAsync()
     {
-        if (_code is not { } code || Left <= TimeSpan.Zero)
+        var step = DevicesText.Step(_code is not null, Left, ++_ticks);
+        if (step == CodeStep.TakeDown || _code is not { } code)
         {
             var had = HideCode.FocusState != FocusState.Unfocused;
             Hide();
@@ -297,7 +318,7 @@ public sealed partial class DevicesPage : UserControl
         }
 
         CodeLife.Text = DevicesText.CodeLife(Left);
-        if (++_ticks % 2 != 0)
+        if (step != CodeStep.CountAndLook)
         {
             return;
         }

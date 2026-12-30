@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly Backend _backend;
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
-    private int _offers;        // counts the askings, so that a late answer never brings back an offer
+    private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
 
     // How long WinUI gets to end the process by itself once everything of ours is closed.
     private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
@@ -85,7 +85,7 @@ public sealed partial class MainWindow : Window
             // the Engine part comes back to it.
             if (InSettings)
             {
-                var again = new SettingsPage(_backend, (Settings.Content as SettingsPage)?.Chosen ?? SettingsPart.Folders);
+                var again = new SettingsPage(_backend, SettingsParts.OpensOn((Settings.Content as SettingsPage)?.Chosen));
                 again.TakeKeyboard();
                 Settings.Content = again;
             }
@@ -141,7 +141,18 @@ public sealed partial class MainWindow : Window
 
         if (InSettings)
         {
-            Settings.Content ??= new SettingsPage(_backend);
+            if (Settings.Content is SettingsPage there)
+            {
+                there.Shown();
+            }
+            else
+            {
+                Settings.Content = new SettingsPage(_backend);
+            }
+        }
+        else
+        {
+            (Settings.Content as SettingsPage)?.Hidden();
         }
 
         Screens.Visibility = Offers.Visibility = Show(!InSettings);
@@ -163,10 +174,10 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OfferAsync(int generation)
     {
-        var asking = ++_offers;
+        var asking = _offers.Begin();
         var model = await AskAsync("the search model", async () => EngineText.ModelOffer(await _backend.Client.GetModelSetupAsync(_backend.Closing)));
         var npu = await AskAsync("the NPU", async () => EngineText.NpuOffer(await _backend.Client.GetNpuSetupAsync(_backend.Closing)));
-        if (_closing || generation != _session.Generation || asking != _offers || InSettings)
+        if (!_offers.MayShow(asking, generation, _session.Generation, InSettings, _closing))
         {
             return;     // another engine since, or asked again since, or the person went to Settings: asked anew then
         }

@@ -1,17 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using NeonSift.Presentation;
 using NeonSift.WindowsApp.Services;
 
 namespace NeonSift.WindowsApp;
-
-/// <summary>The parts of Settings.</summary>
-internal enum SettingsPart
-{
-    Folders,
-    Engine,
-    Devices,
-    About,
-}
 
 /// <summary>
 /// Settings. Each part is made when it is first chosen and kept while the settings are, so
@@ -53,6 +45,23 @@ public sealed partial class SettingsPage : UserControl
     /// in them: the button they pressed went with the settings before.
     /// </summary>
     internal void TakeKeyboard() => Loaded += (_, _) => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+
+    /// <summary>
+    /// Settings went behind the photos, or came back. It is hidden, not unloaded, so the part
+    /// that is open is told: Devices takes its code down, and each asks again on the way back.
+    /// </summary>
+    internal void Hidden() => _devices?.Hidden();
+
+    /// <inheritdoc cref="Hidden"/>
+    internal void Shown()
+    {
+        switch (Part.Content)
+        {
+            case FoldersPage folders: folders.Shown(); break;
+            case DevicesPage devices: devices.Shown(); break;
+            case EnginePage engine: engine.Shown(); break;
+        }
+    }
 
     /// <summary>Opens the Engine part at the search model or at the NPU, for the offers over the photos.</summary>
     internal void GoToSetup(bool npu)

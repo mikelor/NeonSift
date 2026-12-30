@@ -125,6 +125,9 @@ public sealed partial class FoldersPage : UserControl
         Scan.Content = scanning ? "Scanning…" : "Scan for changes";
     }
 
+    /// <summary>Settings is on the screen again after the photos. The list follows the engine meanwhile; this asks once more all the same.</summary>
+    internal void Shown() => _ = ListAsync();
+
     private void OnAgain(object sender, RoutedEventArgs e) => _ = ListAsync();
 
     private async void OnScan(object sender, RoutedEventArgs e) =>
@@ -137,6 +140,8 @@ public sealed partial class FoldersPage : UserControl
             return;
         }
 
+        // One picker at a time: the button is off from the click, not only once a folder is chosen.
+        Choose.IsEnabled = false;
         string? chosen;
         try
         {
@@ -152,6 +157,10 @@ public sealed partial class FoldersPage : UserControl
             _backend.Report("The folder picker could not be opened", ex);
             Said.Text = $"Windows could not show its folder picker. {Backend.SeeLog}";
             return;
+        }
+        finally
+        {
+            Choose.IsEnabled = true;
         }
 
         // What the person chose goes to the engine, which checks it as it checks any path.

@@ -12,7 +12,8 @@ namespace NeonSift.WindowsApp;
 /// model, downloaded only when asked for here; and the Snapdragon NPU, whose license is read
 /// and accepted here before anything is asked of Windows. What is said is
 /// <see cref="EngineText"/> and what is followed, and when the engine starts again, is
-/// <see cref="SetupWatch{T}"/>; both are tested. This screen asks anew each time it is shown.
+/// <see cref="SetupWatch{T}"/>; both are tested. A download or an installation is followed
+/// while Settings is hidden behind the photos too; the details are asked for again on the way back.
 /// </summary>
 public sealed partial class EnginePage : UserControl
 {
@@ -55,6 +56,9 @@ public sealed partial class EnginePage : UserControl
             card.TakeKeyboard();
         }
     }
+
+    /// <summary>Settings is on the screen again after the photos: the details may have changed meanwhile.</summary>
+    internal void Shown() => _ = ListAsync();
 
     private void Begin()
     {

@@ -46,7 +46,7 @@ public sealed partial class AboutPage : UserControl
     }
 
     /// <summary>
-    /// Two lines of color on a screen that is complete without them: an engine that does not
+    /// Two lines of state on a screen that is complete without them: an engine that does not
     /// answer is the Engine part's to report, not this one's.
     /// </summary>
     private async Task AskAsync()

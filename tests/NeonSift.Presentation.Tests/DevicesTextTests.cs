@@ -77,6 +77,24 @@ public sealed class DevicesTextTests : IDisposable
     }
 
     [Fact]
+    public void A_code_is_taken_off_the_screen_the_moment_it_stops_working()
+    {
+        Assert.Equal(CodeStep.TakeDown, DevicesText.Step(shown: true, TimeSpan.Zero, second: 1));
+        Assert.Equal(CodeStep.TakeDown, DevicesText.Step(shown: true, TimeSpan.FromSeconds(-3), second: 2));
+        Assert.Equal(CodeStep.TakeDown, DevicesText.Step(shown: false, TimeSpan.FromMinutes(4), second: 1));     // hidden meanwhile
+    }
+
+    [Fact]
+    public void While_a_code_is_good_it_is_counted_down_and_the_engine_is_asked_every_other_second_whether_it_was_used()
+    {
+        var left = TimeSpan.FromMinutes(4);
+        Assert.Equal(
+            [CodeStep.Count, CodeStep.CountAndLook, CodeStep.Count, CodeStep.CountAndLook],
+            Enumerable.Range(1, 4).Select(second => DevicesText.Step(shown: true, left, second)));
+        Assert.Equal(CodeStep.Count, DevicesText.Step(shown: true, TimeSpan.FromMilliseconds(1), second: 299));       // good to its last moment
+    }
+
+    [Fact]
     public void The_device_that_used_the_code_is_the_one_that_was_not_listed_before()
     {
         var when = DateTimeOffset.UnixEpoch;

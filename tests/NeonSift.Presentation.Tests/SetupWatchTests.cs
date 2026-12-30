@@ -299,6 +299,20 @@ public sealed class SharedRestartTests
     }
 
     [Fact]
+    public async Task A_screen_left_just_as_the_work_ends_does_not_start_the_engine_again()
+    {
+        // The wait is over (nothing is at work) and the screen is gone: the race the wait alone does not see.
+        var restarts = 0;
+        var shared = new SharedRestart(() => { restarts++; return null; }, TimeProvider.System, s_every);
+        shared.Protect(() => false);
+        using var left = new CancellationTokenSource();
+        await left.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => shared.WhenFreeAsync(left.Token));
+        Assert.Equal(0, restarts);
+    }
+
+    [Fact]
     public async Task Two_setups_followed_at_once_do_not_interrupt_each_other()
     {
         // The model and the NPU as the Engine screen follows them: each with its own watch, one engine.

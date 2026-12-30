@@ -56,6 +56,10 @@ public sealed class SharedRestart
             }
         }
 
+        // The screen may have been left, or the window closed, between the last look and now:
+        // nobody is there to want the engine started again.
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Two that waited may wake together where waits do not come back to one thread.
         lock (_gate)
         {

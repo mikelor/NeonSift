@@ -140,6 +140,13 @@ internal sealed partial class Backend
             LogTrouble("The setting for access from other devices could not be saved", ex);
             return $"The setting could not be saved. {SeeLog}";
         }
+        catch (Exception ex)
+        {
+            // Saved, and the engine could not be started again to read it: said, not left to end
+            // the app from the button's handler. The engine reads the setting at its next start.
+            LogTrouble("Access from other devices was saved, and the engine could not be started again to use it", ex);
+            return $"The setting is saved, but the engine could not be started again to use it. Close NeonSift and open it again. {SeeLog}";
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Access from other devices set to {On}; the engine is being started again")]
