@@ -1,0 +1,17 @@
+<!-- One group of identical files: a picture of what they all hold, and each file with where it is. -->
+<UserControl x:Class="NeonSift.WindowsApp.DuplicateGroupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False">
+    <Border Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource RuleBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+            <Border Width="88" Height="88" CornerRadius="4" VerticalAlignment="Top" Background="{ThemeResource RuleBrush}">
+                <Image x:Name="Picture" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock x:Name="Heading" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                <StackPanel x:Name="Copies" Spacing="10" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

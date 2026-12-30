@@ -70,6 +70,13 @@ public interface INeonSiftClient
     /// <summary>The cameras and file types there are photos of.</summary>
     Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// A page of the groups of files whose contents are identical, those that take the most
+    /// extra space first. The engine caps <paramref name="take"/> at 200 groups. Only for the
+    /// owner: a paired device is refused.
+    /// </summary>
+    Task<DuplicatePage> GetDuplicatesAsync(int skip = 0, int take = 50, CancellationToken cancellationToken = default);
+
     /// <summary>The names of the folders directly inside a folder that hold photos, or have some below them.</summary>
     /// <param name="folder">Relative to the volume; null or empty for its top level.</param>
     Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default);

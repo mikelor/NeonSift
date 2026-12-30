@@ -203,6 +203,10 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         await http.GetFromJsonAsync("api/v1/assets/filters", NeonSiftJsonContext.Default.FilterChoices, cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned no filter choices.");
 
+    public async Task<DuplicatePage> GetDuplicatesAsync(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/duplicates?skip={skip}&take={take}"), NeonSiftJsonContext.Default.DuplicatePage, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned no page of duplicates.");
+
     public async Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync(
             $"api/v1/assets/folders?volumeId={volumeId:D}&folder={Uri.EscapeDataString(folder ?? string.Empty)}",

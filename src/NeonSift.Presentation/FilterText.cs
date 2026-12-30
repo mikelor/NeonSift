@@ -35,7 +35,7 @@ public sealed record FilterSlot(FilterKind Kind, string Label, string? Detail, b
     /// first. The last filters go first, and one in use outstays every one that is not, so
     /// that what narrows the photos is in view for as long as there is room.
     /// </summary>
-    public int GivesWay => (InUse ? 10 : 0) + 5 - (int)Kind;
+    public int GivesWay => (InUse ? 10 : 0) + 6 - (int)Kind;     // from 2: what is in the toolbar and is not a filter has 1, and goes first
 }
 
 /// <summary>How filters are worded, in one place.</summary>

@@ -47,6 +47,9 @@ public sealed partial class SearchBar : UserControl
     /// <summary>The person asked to choose a folder, which is done in the tree.</summary>
     internal event Action? FolderAsked;
 
+    /// <summary>The person asked for the files whose contents are identical.</summary>
+    internal event Action? DuplicatesAsked;
+
     internal void Start(Backend backend)
     {
         _backend = backend;
@@ -354,6 +357,11 @@ public sealed partial class SearchBar : UserControl
     }
 
     private void OnFolder(object sender, RoutedEventArgs e) => FolderAsked?.Invoke();
+
+    private void OnDuplicates(object sender, RoutedEventArgs e) => DuplicatesAsked?.Invoke();
+
+    /// <summary>For when the screen of identical files is closed: the keyboard goes back to the button that opened it.</summary>
+    internal void FocusDuplicates() => DuplicatesButton.Focus(FocusState.Programmatic);
 
     private void Filter(PhotoFilter filter) => Changed?.Invoke(new SearchChange(_query with { Filter = filter }));
 

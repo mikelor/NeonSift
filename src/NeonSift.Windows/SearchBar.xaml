@@ -89,6 +89,11 @@
                 </AppBarButton.Flyout>
             </AppBarButton>
             <AppBarButton x:Name="TypeOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
+            <!-- Not a filter: the screen of identical files. The first to go under "More". -->
+            <AppBarSeparator DynamicOverflowOrder="1" />
+            <AppBarButton x:Name="DuplicatesButton" Label="Identical files" Icon="Copy" DynamicOverflowOrder="1" Click="OnDuplicates"
+                          ToolTipService.ToolTip="Files whose contents are the same, and where each one is" />
         </CommandBar>
     </StackPanel>
 </UserControl>

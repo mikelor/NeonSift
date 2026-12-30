@@ -77,6 +77,18 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             _ = FocusAsync(index);
         };
 
+        // The identical files cover the library as an open photo does, and what they cover is taken away likewise.
+        Bar.DuplicatesAsked += () =>
+        {
+            Behind(Visibility.Collapsed);
+            Duplicates.Open(_backend, _files);
+        };
+        Duplicates.Closed += () =>
+        {
+            Behind(Visibility.Visible);
+            Bar.FocusDuplicates();
+        };
+
         // Look-alikes of a photo, within whatever filters are already chosen.
         Viewer.SimilarAsked += FindSimilar;
         Bar.Start(backend);
@@ -466,11 +478,20 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     }
 
     // An open photo is closed, and that is all: the search stays the one the photo was found in.
-    private void Back() => Step(Viewer.IsOpen ? null : _history.Back());
+    private void Back()
+    {
+        if (Duplicates.IsOpen)
+        {
+            Duplicates.Close();     // and that is all, as for an open photo
+            return;
+        }
+
+        Step(Viewer.IsOpen ? null : _history.Back());
+    }
 
     private void Forward()
     {
-        if (!Viewer.IsOpen)
+        if (!Viewer.IsOpen && !Duplicates.IsOpen)
         {
             Step(_history.Forward());
         }
@@ -512,7 +533,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
     private void OnSearchKey(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!Viewer.IsOpen)
+        if (!Viewer.IsOpen && !Duplicates.IsOpen)
         {
             Bar.FocusBox();
         }
@@ -545,7 +566,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     // typed. By the character and not the key, which is another key on other keyboards.
     private void OnAnyCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (e.Character == '/' && !Viewer.IsOpen
+        if (e.Character == '/' && !Viewer.IsOpen && !Duplicates.IsOpen
             && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or CalendarDatePicker or CalendarView))
         {
             Bar.FocusBox();

@@ -25,7 +25,9 @@
          that search is not ready, and "Show all photos" brings every photo back;
       8. the search model is offered over the photos, "Get it" goes to its card under
          Settings, Engine, where nothing has been downloaded, and Folders, Devices and About
-         each show what they are for. Nothing is downloaded and no access is turned on.
+         each show what they are for. Nothing is downloaded and no access is turned on;
+      9. a photo kept twice is listed under "Identical files" with both of its places, each
+         with "Show in Explorer", and the screen says that NeonSift deletes nothing.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -104,7 +106,8 @@ function Close-App([System.Diagnostics.Process] $app) {
 
 # Puts photos in a data folder the way a person does, by having the engine watch their folder,
 # and returns when it has cataloged them. The engine is the published one, run without the app.
-function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
+# A name in $copies is copied, byte for byte, into a folder "Copies" beside it: an identical file.
+function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @()) {
     Add-Type -AssemblyName System.Drawing
     New-Item -ItemType Directory $photos | Out-Null
     $shade = 40
@@ -117,6 +120,9 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
         $picture.Dispose()
         $shade += 60
     }
+
+    if ($copies) { New-Item -ItemType Directory (Join-Path $photos 'Copies') | Out-Null }
+    foreach ($name in $copies) { Copy-Item (Join-Path $photos $name) (Join-Path $photos "Copies\$name") }
 
     $token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
     $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $Folder 'engine\NeonSift.Engine.exe'))
@@ -145,8 +151,18 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
     do {
         Start-Sleep -Milliseconds 300
         $cataloged = @(Invoke-RestMethod "$address/api/v1/roots" -Headers $headers)[0].photos
-        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count) photos in 60 s." }
-    } until ($cataloged -eq $names.Count)
+        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count) photos in 60 s." }
+    } until ($cataloged -eq $names.Count + $copies.Count)
+
+    # Cataloged is not yet hashed, and identical files are found by their hashes.
+    if ($copies) {
+        $watch.Restart()
+        do {
+            Start-Sleep -Milliseconds 300
+            $groups = (Invoke-RestMethod "$address/api/v1/duplicates" -Headers $headers).totalGroups
+            if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine found $groups of $($copies.Count) groups of identical files in 60 s." }
+        } until ($groups -eq $copies.Count)
+    }
 
     $engine.StandardInput.Close()
     if (-not $engine.WaitForExit(20000)) { throw 'The engine that cataloged the photos did not stop.' }
@@ -415,6 +431,28 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '8. The model is offered, its card is where "Get it" goes, and Folders, Devices and About show what they are for'
+
+    # Identical files: one photo kept twice. The screen lists both places, says that nothing is
+    # deleted, and goes back to the photos. "Show in Explorer" is found and not pressed: the
+    # check opens no other program's window.
+    $data = Join-Path $work 'data4'
+    Add-Photos $data (Join-Path $work 'Twice') $names -copies 'second.png'
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '4 photos', 'Identical files') + $names))
+    Invoke-Named $app 'Identical files'
+    Wait-Like $app '1 group of identical files. The 1 extra copy takes *'
+    [void] (Wait-Words $app 'Back to the photos' -seconds 20)
+    Wait-Like $app '2 identical files, * each'
+    Wait-Like $app 'NeonSift never deletes or moves a file.*'
+    $shown = @(Get-Names $app | Where-Object { $_ -like 'Show second.png in Explorer, *' })
+    if ($shown.Count -ne 2) { throw "The identical files' screen offers to show $($shown.Count) files of 2 in Explorer: $($shown -join ' | ')" }
+    if (-not ($shown -like '*\Twice\Copies on *')) { throw "The copy's folder is not said: $($shown -join ' | ')" }
+    if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the identical files can still be reached.' }
+    Invoke-Named $app 'Back to the photos'
+    [void] (Wait-Words $app (@('All photos', '4 photos') + $names) -seconds 20)
+    Close-App $app
+    Assert-NoErrors $data
+    '9. Identical files: both places a photo is kept are listed, each can be shown in Explorer, and nothing is said to be deleted'
 }
 finally {
     foreach ($process in $started) {

@@ -144,7 +144,7 @@ internal static class FilterPages
 
     private sealed class NotKeptException : Exception;
 
-    private static string Time<T>(Func<T> work)
+    internal static string Time<T>(Func<T> work)
     {
         var times = new double[Rounds];
         for (var i = 0; i < Rounds; i++)
@@ -158,7 +158,7 @@ internal static class FilterPages
         return string.Create(CultureInfo.InvariantCulture, $"{times[Rounds / 2]:F1} ({times[^1]:F1})");
     }
 
-    private static Task FillAsync(CatalogDatabase database, Guid[] volumes, int count) => database.WriteAsync(
+    internal static Task FillAsync(CatalogDatabase database, Guid[] volumes, int count) => database.WriteAsync(
         (connection, transaction) =>
         {
             foreach (var id in volumes)

@@ -12,6 +12,7 @@ namespace NeonSift.Engine.Api;
 internal static class AssetEndpoints
 {
     private const int MaxPageSize = 500;
+    private const int MaxDuplicateGroups = 200;
 
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -19,6 +20,7 @@ internal static class AssetEndpoints
         routes.MapGet("/assets/filters", GetFilterChoices).WithName("GetFilterChoices");
         routes.MapGet("/assets/folders", GetSubfolders).WithName("GetSubfolders");
         routes.MapGet("/assets/{assetId:long}", GetAssetAsync).WithName("GetAsset");
+        routes.MapGet("/duplicates", ListDuplicatesAsync).WithName("ListDuplicates");
         routes.MapGet("/thumbs/{key}", GetThumbnailAsync).WithName("GetThumbnail");
         return routes;
     }
@@ -89,6 +91,35 @@ internal static class AssetEndpoints
             found.label ?? string.Empty,
             Path.GetDirectoryName(asset.RelativePath) ?? string.Empty,
             asset.FileSizeBytes));
+    }
+
+    /// <summary>
+    /// The files whose contents are identical, in groups. The owner's only: it is not in the
+    /// list of what a paired device may call (<see cref="TokenGate"/>), since what it is for,
+    /// getting to each file, is done on the computer that holds them.
+    /// </summary>
+    private static async Task<Ok<DuplicatePage>> ListDuplicatesAsync(
+        CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken, int skip = 0, int take = 50)
+    {
+        skip = Math.Max(0, skip);
+        take = Math.Clamp(take, 1, MaxDuplicateGroups);
+
+        var mounts = await volumes.GetMountsAsync(cancellationToken);
+        var (groups, totals, labels) = database.Read(connection => (
+            AssetStore.ListDuplicates(connection, skip, take),
+            AssetStore.CountDuplicates(connection),
+            VolumeStore.ListVolumes(connection).ToDictionary(volume => volume.VolumeId, volume => volume.Label)));
+
+        // The folder is relative to the volume, as for one photo's details.
+        DuplicateCopy Copy((AssetListing File, string Modified) copy) => new(
+            ToInfo(copy.File, mounts.ContainsKey(copy.File.VolumeId)),
+            labels.GetValueOrDefault(copy.File.VolumeId) ?? string.Empty,
+            Path.GetDirectoryName(copy.File.RelativePath) ?? string.Empty,
+            DateTimeOffset.TryParse(copy.Modified, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var modified) ? modified : null);
+
+        return TypedResults.Ok(new DuplicatePage(
+            [.. groups.Select(group => new DuplicateGroup(group[0].File.FileSizeBytes, [.. group.Select(Copy)]))],
+            totals.Groups, skip, totals.ExtraFiles, totals.ExtraBytes));
     }
 
     /// <summary>

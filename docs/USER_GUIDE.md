@@ -135,6 +135,21 @@ away. **Show all photos**
 (**Clear** on a phone) removes the filters and the search together. The box and the filters
 stay at the top as you scroll.
 
+### Files you have more than once
+
+In the Windows app, **Identical files**, at the end of the filters' toolbar, lists the files
+whose contents are exactly the same: a photo you copied to a second folder, or the same card
+imported twice. The files are in groups, the ones that take the most extra space first. Each
+file shows its folder and drive and when it was last changed, and **Show in Explorer** opens
+its folder with the file selected.
+
+NeonSift never deletes or moves a file. What to keep is yours to decide, in Explorer.
+
+Only exact copies are listed. A resized or re-saved copy of a picture is a different file,
+and so is a RAW file beside its JPEG. A file on a drive that is not connected is still
+listed, and says so; connect the drive to see it in Explorer. While NeonSift is still reading
+your photos the list is not complete, and the screen says so.
+
 ## Search and the search model
 
 Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
