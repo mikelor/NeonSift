@@ -48,6 +48,18 @@ public sealed class SearchTextTests : IDisposable
         Assert.Equal(heading, SearchText.RefusalHeading(new ApiError(code, "why")));
 
     [Fact]
+    public void A_search_with_no_model_says_what_still_works_and_leads_to_the_engine_part()
+    {
+        var none = new ApiError("search_unavailable", "The search model is not installed.");
+        Assert.Equal("The search model is not installed. Filters and folders work without it. Settings, Engine shows what search needs.", SearchText.RefusalText(none));
+        Assert.Equal(new GridLead("See what the engine needs", SettingsPart.Engine), SearchText.RefusalLead(none));
+
+        var other = new ApiError("not_searchable", "It has not been looked at yet.");
+        Assert.Equal("It has not been looked at yet.", SearchText.RefusalText(other));
+        Assert.Null(SearchText.RefusalLead(other));
+    }
+
+    [Fact]
     public void Filters_that_let_nothing_through_say_so_and_mention_dates_only_when_chosen()
     {
         Assert.Equal("Nothing in your library gets through all of the filters above.", SearchText.NoneMatch(new PhotoFilter(Cameras: ["X"])));

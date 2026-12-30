@@ -25,65 +25,28 @@ with every license text, on its About page.
 | Package | Version | Publisher | License |
 |---|---|---|---|
 | `Microsoft.AspNetCore.App.Internal.Assets` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Authorization` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.Forms` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.Web` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.WebView.Maui` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.WebView` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Metadata` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Data.Sqlite.Core` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Data.Sqlite` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.AmbientMetadata.Application` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Compliance.Abstractions` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Compliance.Redaction` | 11.1.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration.Binder` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration.Json` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.DependencyInjection.AutoActivation` | 11.1.0 | Microsoft | MIT |
-| `Microsoft.Extensions.DependencyInjection` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Diagnostics.ExceptionSummarization` | 11.1.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Diagnostics` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Composite` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Embedded` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Physical` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Http.Diagnostics` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Http.Resilience` | 11.1.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Localization.Abstractions` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.Logging` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Resilience` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.ServiceDiscovery.Abstractions` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.ServiceDiscovery` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Telemetry.Abstractions` | 11.1.0 | Microsoft | MIT |
 | `Microsoft.Extensions.Telemetry` | 11.1.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Validation` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Graphics.Win2D` | 1.4.0 | Microsoft | Named by address only; source is MIT |
-| `Microsoft.IO.RecyclableMemoryStream` | 3.0.1 | Microsoft | MIT |
-| `Microsoft.JSInterop` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Maui.Controls.Core` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Controls.Xaml` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Controls` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Core` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Essentials` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Graphics.Win2D.WinUI.Desktop` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Graphics` | 11.0.0 | Microsoft | MIT |
 | `Microsoft.ML.Tokenizers` | 3.0.0 | Microsoft | MIT |
 | `Microsoft.Web.WebView2` | 1.0.4258.31 | Microsoft | Microsoft WebView2 license (BSD-style) |
 | `Microsoft.Windows.AI.MachineLearning` | 2.6.93 | Microsoft | Microsoft Software License Terms (Windows ML Runtime) |
-| `Microsoft.WindowsAppSDK.AI` | 2.5.5 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.Base` | 2.0.4 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.DWrite` | 2.1.0 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.Foundation` | 2.3.12 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.InteractiveExperiences` | 2.1.9 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.ML` | 2.1.94 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.Runtime` | 2.5.1 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.Search` | 2.5.5 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.Widgets` | 2.0.5 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Microsoft.WindowsAppSDK.WinUI` | 2.3.9 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK` | 2.5.1 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Net.Codecrete.QrCodeGenerator` | 3.2.1 | Manuel Bleichenbacher | MIT |
 | `OpenTelemetry.Api.ProviderBuilderExtensions` | 1.22.0 | OpenTelemetry Authors | Apache-2.0 |
 | `OpenTelemetry.Api` | 1.22.0 | OpenTelemetry Authors | Apache-2.0 |
@@ -121,6 +84,34 @@ packages above that are not specific to Windows.
 | Package | Version | Publisher | License |
 |---|---|---|---|
 | `GoogleGson` | 2.14.0.1 | Microsoft | MIT AND Apache-2.0 |
+| `Microsoft.AspNetCore.Authorization` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.Forms` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.Web` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.WebView.Maui` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.WebView` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Metadata` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration.Binder` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration.Json` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.DependencyInjection` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Diagnostics` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Composite` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Embedded` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Physical` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Localization.Abstractions` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Logging` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Validation` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.JSInterop` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Maui.Controls.Core` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Controls.Xaml` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Controls` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Core` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Essentials` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Graphics` | 11.0.0 | Microsoft | MIT |
 | `Xamarin.Android.Glide.Annotations` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
 | `Xamarin.Android.Glide.DiskLruCache` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
 | `Xamarin.Android.Glide.GifDecoder` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
@@ -277,10 +268,10 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.Caching.Memory` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.Binder` | 11.0.0 | MIT |
-| `Microsoft.Extensions.Configuration.CommandLine` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.CommandLine` | 11.0.1 | MIT |
-| `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.0 | MIT |
+| `Microsoft.Extensions.Configuration.CommandLine` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.1 | MIT |
+| `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.Json` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 11.0.0 | MIT |
@@ -324,10 +315,8 @@ None of these is part of what is installed.
 | `Microsoft.Win32.Registry` | 5.0.0 | MIT |
 | `Microsoft.Win32.SystemEvents` | 6.0.0 | MIT |
 | `Microsoft.Windows.CsWin32` | 0.3.382 | MIT |
-| `Microsoft.Windows.SDK.BuildTools` | 10.0.28000.2705 | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.BuildTools` | 10.0.26100.4654 | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.BuildTools.MSIX` | 1.7.251221100 | License file in the package |
-| `Microsoft.Windows.SDK.BuildTools.WinApp` | 0.7.1 | MIT |
 | `Microsoft.Windows.SDK.Win32Docs` | 0.1.42-alpha | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.Win32Metadata` | 71.0.45-preview | License file in the package |
 | `Microsoft.Windows.WDK.Win32Metadata` | 0.13.25-experimental | License file in the package |
@@ -343,8 +332,8 @@ None of these is part of what is installed.
 | `Semver` | 3.0.0 | MIT |
 | `StreamJsonRpc` | 2.25.29 | MIT |
 | `System.CodeDom` | 9.0.5 | MIT |
-| `System.Diagnostics.EventLog` | 11.0.0 | MIT |
 | `System.Diagnostics.EventLog` | 11.0.1 | MIT |
+| `System.Diagnostics.EventLog` | 11.0.0 | MIT |
 | `System.Drawing.Common` | 6.0.0 | MIT |
 | `System.Management` | 9.0.5 | MIT |
 | `System.Security.AccessControl` | 6.0.1 | MIT |

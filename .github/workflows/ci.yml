@@ -21,21 +21,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Android app is built on x64 only: one build of it is enough, and the hosted
-          # ARM64 image is not known to carry an Android SDK. NeonSiftAndroid=false leaves
-          # the Android target out of src/NeonSift.Maui (the project file reads it).
+          # The Android app (src/NeonSift.Maui, which is not in the solution) is built on x64
+          # only: one build of it is enough, and the hosted ARM64 image is not known to carry
+          # an Android SDK.
           - { arch: arm64, os: windows-11-arm, android: 'false' }
           - { arch: x64, os: windows-latest, android: 'true' }
-    env:
-      NeonSiftAndroid: ${{ matrix.android }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      # The app (src/NeonSift.Maui) is part of the solution and needs the MAUI workloads.
-      - run: dotnet workload install maui-windows
-      - name: Android workload, JDK and SDK
+      # The solution needs no workload: the Windows app takes WinUI from NuGet.
+      - run: dotnet build -c Release
+      - name: The Android app, with its workload, JDK and SDK
         if: matrix.android == 'true'
         shell: pwsh
         run: |
@@ -43,8 +41,8 @@ jobs:
           # The JDK the image already has; the Android SDK packages this SDK version asks for
           # are fetched by its own target, into the image's Android SDK.
           "JAVA_HOME=$env:JAVA_HOME_21_X64" >> $env:GITHUB_ENV
-          dotnet build src/NeonSift.Maui -f net11.0-android -t:InstallAndroidDependencies "-p:JavaSdkDirectory=$env:JAVA_HOME_21_X64" -p:AcceptAndroidSDKLicenses=True
-      - run: dotnet build -c Release
+          dotnet build src/NeonSift.Maui -t:InstallAndroidDependencies "-p:JavaSdkDirectory=$env:JAVA_HOME_21_X64" -p:AcceptAndroidSDKLicenses=True
+          dotnet build src/NeonSift.Maui -c Release "-p:JavaSdkDirectory=$env:JAVA_HOME_21_X64"
       # The About page and THIRD-PARTY-NOTICES.md are written from the packages the build
       # resolves. This fails when a package was added or changed and they were not written
       # again, or when a package's license cannot be identified. It reads only what the build
@@ -53,9 +51,7 @@ jobs:
         if: matrix.android == 'true'
         shell: pwsh
         run: ./scripts/license-inventory.ps1 -Check
-      # Without the Android target: `dotnet test` on a solution asks every project that has one
-      # for a device to run on, the app included, and stops when there is none.
-      - run: dotnet test -c Release --no-build -p:NeonSiftAndroid=false
+      - run: dotnet test -c Release --no-build
 
   aot-publish:
     name: Native AOT publish (${{ matrix.rid }})
@@ -66,9 +62,6 @@ jobs:
         include:
           - { rid: win-arm64, os: windows-11-arm }
           - { rid: win-x64, os: windows-latest }
-    env:
-      # This job publishes the Windows app only; the Android target is left out of the project.
-      NeonSiftAndroid: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -89,24 +82,15 @@ jobs:
           } finally {
             Stop-Process -Id $p.Id -Force
           }
-      # The folder that is NeonSift for Windows: the app with this native engine beside it.
-      - run: dotnet workload install maui-windows
-      - name: Publish the app folder
+      # The folder that is NeonSift for Windows: the app (design 11.14) with this native engine
+      # beside it. It is opened for real: a publish that leaves something out can succeed and
+      # open no window.
+      - name: Publish the app folder and check that the app opens
         shell: pwsh
         run: |
           ./scripts/publish-app.ps1 -Rid ${{ matrix.rid }}
-          $folder = "artifacts/app/${{ matrix.rid }}"
-          foreach ($file in 'NeonSift.exe', 'engine/NeonSift.Engine.exe', 'wwwroot/index.html') {
-            if (-not (Test-Path "$folder/$file")) { throw "$file is missing from the app folder." }
-          }
-      # The native Windows app that is being built to take that one's place (design 11.14). It
-      # is opened for real: a publish that leaves something out can succeed and open no window.
-      - name: Publish the native app and check that it opens
-        shell: pwsh
-        run: |
-          ./scripts/publish-app.ps1 -Native -Rid ${{ matrix.rid }}
-          ./scripts/check-app-opens.ps1 -Folder artifacts/app-native/${{ matrix.rid }}
-      # The installer made from the first folder, kept with the run for a week so a pull request
+          ./scripts/check-app-opens.ps1 -Folder artifacts/app/${{ matrix.rid }}
+      # The installer made from that folder, kept with the run for a week so a pull request
       # can be tried by hand. Nothing is published from here; a release is made by
       # release.yml, and only from a tag.
       - name: Build the installer

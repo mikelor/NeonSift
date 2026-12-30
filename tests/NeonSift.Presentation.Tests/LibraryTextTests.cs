@@ -31,10 +31,12 @@ public sealed class LibraryTextTests : IDisposable
         var none = LibraryText.Note(SearchQuery.None, 0, found: null);
         Assert.Equal("No photos yet", none.Heading);
         Assert.False(none.OffersClearing);
+        Assert.Equal(new GridLead("Add a folder", SettingsPart.Folders), none.Lead);       // where there is something to do about it
 
         var folder = LibraryText.Note(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_volume], Folder: "2024")), 0, found: null);
         Assert.Equal("No photos here", folder.Heading);
         Assert.False(folder.OffersClearing);                    // a folder is not a filter to clear
+        Assert.Null(folder.Lead);
 
         var filtered = LibraryText.Note(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_volume], Cameras: ["X"])), 0, found: null);
         Assert.Equal("No photos match", filtered.Heading);

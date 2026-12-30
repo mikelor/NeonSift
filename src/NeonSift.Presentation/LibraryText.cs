@@ -95,7 +95,7 @@ public static class LibraryText
         var none = searching ?? Photos(0);
         if (filter == PhotoFilter.None)
         {
-            return new GridNote(none, "No photos yet", "Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded. Add one under Settings, Folders.");
+            return new GridNote(none, "No photos yet", "Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded. Add one under Settings, Folders.", Lead: new("Add a folder", SettingsPart.Folders));
         }
 
         // A folder and nothing else: there is no filter to clear, the folder is just empty.
@@ -144,4 +144,8 @@ public static class LibraryText
 /// <param name="Heading">In place of the photos when there are none; null when there are.</param>
 /// <param name="Text">Under the heading: what to do about it.</param>
 /// <param name="OffersClearing">Whether a button to clear the filters is offered with it.</param>
-public sealed record GridNote(string Count, string? Heading = null, string? Text = null, bool OffersClearing = false);
+/// <param name="Lead">The button that goes to where something can be done about it.</param>
+public sealed record GridNote(string Count, string? Heading = null, string? Text = null, bool OffersClearing = false, GridLead? Lead = null);
+
+/// <summary>A button in a message over the photos that opens a part of Settings.</summary>
+public sealed record GridLead(string Label, SettingsPart Part);

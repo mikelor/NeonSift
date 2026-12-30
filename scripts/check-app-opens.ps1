@@ -28,7 +28,7 @@
     stops only processes it started.
 
 .PARAMETER Folder
-    The folder made by scripts/publish-app.ps1 -Native. Default: the machine's own architecture.
+    The folder made by scripts/publish-app.ps1. Default: the machine's own architecture.
 #>
 [CmdletBinding()]
 param([string] $Folder)
@@ -36,10 +36,10 @@ param([string] $Folder)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Folder) {
-    $Folder = Join-Path $root "artifacts\app-native\win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())"
+    $Folder = Join-Path $root "artifacts\app\win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())"
 }
 $exe = Join-Path $Folder 'NeonSift.exe'
-if (-not (Test-Path $exe)) { throw "$exe is not there. Run scripts/publish-app.ps1 -Native first." }
+if (-not (Test-Path $exe)) { throw "$exe is not there. Run scripts/publish-app.ps1 first." }
 if (Test-Path (Join-Path $Folder 'NeonSift.dll')) { throw 'The app was not compiled ahead of time: NeonSift.dll is beside it.' }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -167,6 +167,24 @@ function Find-Named([System.Diagnostics.Process] $app, [string] $like) {
     $found
 }
 
+# Waits for something by its name, whether or not the window is tall enough to show it: on a
+# small screen (CI's is 1024 by 768) what is lower on a long page is there and not in view.
+function Wait-Named([System.Diagnostics.Process] $app, [string[]] $wanted, [int] $seconds = 20) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        if ($app.HasExited) { throw "The app ended with code $($app.ExitCode)." }
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $have = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] { $have = @() }     # it changed while being read
+        if (-not ($wanted | Where-Object { $have -notcontains $_ })) { return }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
+    throw "The window has nothing named '$($wanted -join "' and '")' within $seconds s. It has: $($have -join ' | ')"
+}
+
 # Chooses an entry of a menu or a list, which is selected and not pressed.
 function Select-Named([System.Diagnostics.Process] $app, [string] $name) {
     $app.Refresh()
@@ -288,15 +306,15 @@ try {
     $app = Start-App $exe $data
     [void] (Wait-Words $app (@('All photos', 'Search needs its model.', 'Get it') + $names))
     Invoke-Named $app 'Get it'
-    [void] (Wait-Words $app 'Engine', 'Inference backend', 'Search model', 'Download the search model' -seconds 20)
+    Wait-Named $app 'Engine', 'Inference backend', 'Search model', 'Download the search model'
     Select-Named $app 'Folders'
-    [void] (Wait-Words $app 'Scan for changes', 'Choose a folder…', '3 photos, connected' -seconds 20)
+    Wait-Named $app 'Scan for changes', 'Choose a folder…', '3 photos, connected'
     Select-Named $app 'Devices'
-    [void] (Wait-Words $app 'Off. Nothing outside this computer can reach the library.', 'Turn on access from other devices', 'No devices are paired.' -seconds 20)
+    Wait-Named $app 'Off. Nothing outside this computer can reach the library.', 'Turn on access from other devices', 'No devices are paired.'
     Select-Named $app 'About'
-    [void] (Wait-Words $app 'NeonSift: Local Photo Library', "NeonSift's license", 'What NeonSift is built from', 'Find a package' -seconds 20)
+    Wait-Named $app 'NeonSift: Local Photo Library', "NeonSift's license", 'What NeonSift is built from', 'Find a package'
     (Find-Named $app 'Find a package').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('onnx runtime')
-    [void] (Wait-Words $app '1 found.' -seconds 20)     # the line itself may be below what the window shows
+    Wait-Named $app '1 found.'      # the line itself may be below what the window shows
     Select-Named $app 'Photos'
     [void] (Wait-Words $app (@('All photos', '3 photos', 'Search needs its model.') + $names) -seconds 20)
     Close-App $app

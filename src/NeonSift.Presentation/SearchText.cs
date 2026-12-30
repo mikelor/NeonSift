@@ -73,6 +73,22 @@ public static class SearchText
         };
     }
 
+    /// <summary>What the engine said, with what still works when it is the search model that is missing.</summary>
+    public static string RefusalText(ApiError refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return refusal.Code == "search_unavailable"
+            ? $"{refusal.Message} Filters and folders work without it. Settings, Engine shows what search needs."
+            : refusal.Message;
+    }
+
+    /// <summary>Where a refusal can be mended: the Engine part, when search has no model to work with.</summary>
+    public static GridLead? RefusalLead(ApiError refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return refusal.Code == "search_unavailable" ? new GridLead("See what the engine needs", SettingsPart.Engine) : null;
+    }
+
     /// <summary>What a list narrowed by filters says when nothing gets through them.</summary>
     public static string NoneMatch(PhotoFilter filter)
     {

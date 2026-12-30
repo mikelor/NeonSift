@@ -53,9 +53,15 @@ trust where you got the file.
 Start NeonSift from the Start menu. To remove it, use **Settings > Apps > Installed apps**.
 Removing the app leaves your catalog where it is; see [Removing everything](#removing-everything).
 
+If you have NeonSift 0.1, close it and open the new installer: it takes the old version's
+place. Your catalog, the small copies, the search model, the NPU setup, the paired devices
+and the Start menu entry stay as they are. NeonSift 0.2 is a new Windows app that draws its
+own screens; the first time it starts it removes one folder the old app's built-in browser
+left behind (`webview`, in the data folder), which held nothing of yours.
+
 ## Add your photo folders
 
-Open **Settings**, then **Folders**, and choose **Add a folder**. Pick a folder of photos: on the internal
+Open **Settings**, then **Folders**, and under **Add a folder** choose **Choose a folder…**. Pick a folder of photos: on the internal
 disk, an external drive or a network share. NeonSift starts looking through it at once,
 and you can add more while it works.
 
@@ -87,7 +93,17 @@ see it large with what is known about it: when it was taken, the camera and lens
 size, and which folder and drive it is on. The arrow keys step through photos and Escape
 closes the photo.
 
-In the Windows app, **Show in Explorer** opens the photo's folder with the file selected.
+In the Windows app:
+
+* The folders you added are listed down the left, under **All photos**. Choose one to see
+  only its photos, and open it to reach the folders inside.
+* An open photo can be made larger: the plus and minus keys, 0 for the whole photo again, or
+  a double-click.
+* **Show in Explorer** opens the photo's folder with the file selected, **Open** opens the
+  original in its own program, and **Copy** copies the file, to paste in Explorer or
+  another program. NeonSift itself never changes the file.
+* Ctrl or Shift with a click selects several photos, and the right mouse button has the
+  same commands for all of them.
 
 ### Show only some of them
 
@@ -99,7 +115,8 @@ You can tick several drives, cameras or file types. Two cameras show the photos 
 one; a camera and a file type show only the photos that match both. Choosing a second drive
 takes the folder away, because a folder is on one drive.
 
-Folders open one level at a time: choose one, and the folders inside it join the list. While
+On a phone or in a browser, folders open one level at a time: choose one, and the folders
+inside it join the list; in the Windows app the folders are the list down the left. While
 you choose by date, photos with no date recorded are left out.
 
 Each filter in use is shown under the box; select it to take it away. **Show all photos**
@@ -283,7 +300,7 @@ Explorer's address bar):
 | `npu-cache` | The model prepared for the Snapdragon NPU; made again if deleted |
 | `npu-declined.txt` | That you said "not now" to the NPU, or stopped using it, so NeonSift does not bring it up again by itself |
 | `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's license for it; deleting it is the same as **Stop using the NPU** |
-| `logs` | What the engine reported, for when something goes wrong |
+| `logs` | What the engine and the app reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
 | `lan-certificate.pfx` | The certificate other devices recognize your computer by |
 

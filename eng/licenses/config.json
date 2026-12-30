@@ -26,9 +26,7 @@
     { "id": "SQLite", "license": "Public domain" }
   ],
 
-  "overrides": [
-    { "id": "Microsoft.Graphics.Win2D", "license": "Named by address only; source is MIT", "text": "Win2D.txt" }
-  ],
+  "overrides": [],
 
   "carried": [
     {

@@ -8,12 +8,5 @@ public partial class App : Application
     }
 
     protected override Window CreateWindow(IActivationState? activationState) =>
-        new(new MainPage())
-        {
-            Title = "NeonSift",
-            Width = 1320,
-            Height = 880,
-            MinimumWidth = 640,
-            MinimumHeight = 480,
-        };
+        new(new MainPage()) { Title = "NeonSift" };
 }

@@ -15,7 +15,7 @@
     <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\..\src\NeonSift.Maui\Platforms\Windows\appicon.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\src\NeonSift.Windows\appicon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Without this, publishing leaves out the compiled XAML and the resource index, and no window opens. -->
     <EnableMsixTooling>true</EnableMsixTooling>

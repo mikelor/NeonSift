@@ -312,9 +312,10 @@ stays: browsers and phones need the engine all the same.)
                       └──────────────┬────────────────┘
           hosted by                  │ INeonSiftClient
    ┌──────────────────┬──────────────┴────┬─────────────────────┐
-   │ NeonSift.Maui    │ NeonSift.Maui     │ NeonSift.Web        │
-   │ Windows          │ Android / iOS     │ Blazor Server       │
-   │ (supervises      │ (pairs over LAN)  │ (LAN browsers)      │
+   │ NeonSift.Windows │ NeonSift.Maui     │ NeonSift.Web        │
+   │ WinUI 3; its own │ Android / iOS     │ Blazor Server       │
+   │ screens (11.14)  │ (pairs over LAN)  │ (LAN browsers)      │
+   │ (supervises      │                   │                     │
    │  the engine)     │                   │                     │
    └────────┬─────────┴─────────┬─────────┴──────────┬──────────┘
             │ loopback          │ LAN (opt-in)       │ loopback
@@ -368,7 +369,7 @@ API sketch (versioned under `/api/v1`):
 The engine exposes a private photo library, so the defaults are closed:
 
 * Binds to **loopback only** by default, on an ephemeral port, with a random per-launch bearer
-  token that the supervising MAUI app passes to its own HTTP client.
+  token that the supervising Windows app passes to its own HTTP client.
   As built in sprint 9: the token is `Engine:Token` (at least 32 characters, or the engine
   refuses to start), sent as `Authorization: Bearer`. Everything under `/api` answers 401
   without it, compared in constant time and with no detail; `/health` stays open and says
@@ -531,8 +532,8 @@ Aspire is the **inner dev loop**, not the shipping topology.
   and the launch token instead would make development exercise a path no installed phone
   uses. The integration is also still in preview, and in spike #25 the phone's telemetry
   did not reach the dashboard. The phone's dev loop is the AppHost with
-  `NeonSift__Lan=true` and `dotnet build -t:Run -f net11.0-android`; `app` under the
-  AppHost is built with `NeonSiftAndroid=false`, which leaves the Android target out.
+  `NeonSift__Lan=true` and `dotnet build src/NeonSift.Maui -t:Run`; `app` under the
+  AppHost is the Windows app, `NeonSift.Windows`.
 * The earlier plan for devices, kept for the record: MAUI targets are registered through `Aspire.Hosting.Maui` so the Windows app and Android
   emulator show up in the dashboard and receive the engine address. Spike #25
   (`spikes/AspireMaui`) confirmed this for Windows on .NET 11: service discovery, logs and
@@ -546,8 +547,10 @@ Aspire is the **inner dev loop**, not the shipping topology.
   engine and the web host with LAN access on (off otherwise), for trying pairing from a
   second device against the development catalog.
 * The MAUI project must not inherit a single `TargetFramework` from `Directory.Build.props`;
-  that breaks restore for a multi-targeted project (found in spike #25).
-* In production there is no AppHost: the Windows MAUI app launches and supervises
+  that breaks restore for a multi-targeted project (found in spike #25). Since the switch
+  (11.14) it has one target, Android, which it names itself, and it is not in the solution:
+  building and testing everything else needs no workload.
+* In production there is no AppHost: the Windows app launches and supervises
   `NeonSift.Engine.exe` (start, health-check, restart, shut down on exit).
 
 As built in sprint 9 (`NeonSift.EngineHost`, used by the app):
@@ -573,8 +576,11 @@ As built in sprint 9 (`NeonSift.EngineHost`, used by the app):
 * **Faults in the supervision itself** (anything that is not one of the failures above)
   count as a failed start: logged, retried, and shown with *Try again* if they keep
   happening. A listener that throws on a state change is logged and the rest still hear.
-* **WebView2's profile** is kept in `webview` under the data folder, not beside
-  `NeonSift.exe`, so the app's folder can be somewhere it cannot write.
+* **WebView2's profile** was kept in `webview` under the data folder in v0.1, not beside
+  `NeonSift.exe`, so the app's folder could be somewhere it cannot write. The native app has
+  no web view: the first time it starts it removes that folder (`OldWebViewProfile` in
+  `NeonSift.EngineHost`), and only when WebView2's own `EBWebView` folder is inside it. It
+  held the embedded browser's cache and settings and nothing of the person's.
 
 ### 7. Solution layout
 
@@ -599,11 +605,11 @@ NeonSift/
 │   │   ├── Inference/            # IEmbeddingBackend, model manifest, preprocessing,
 │   │   │   └── Backends/         #   tokenizer; Qnn/ and Cpu/ implementations
 │   │   └── Search/               # In-memory vector index
-│   ├── NeonSift.EngineHost/      # Starts and looks after the engine process (used by Maui)
+│   ├── NeonSift.EngineHost/      # Starts and looks after the engine process (used by Windows)
 │   ├── NeonSift.Presentation/    # Wording, paging, live updates: what every client's screens share
 │   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
-│   ├── NeonSift.Maui/            # The app: Windows (with its engine) and Android (paired)
-│   ├── NeonSift.Windows/         # The native Windows app (WinUI 3, Native AOT); being built, 11.14
+│   ├── NeonSift.Maui/            # The Android app (paired); not in the solution, built by itself
+│   ├── NeonSift.Windows/         # The Windows app (WinUI 3, Native AOT) with its engine, 11.14
 │   └── NeonSift.Web/             # Blazor Server host for LAN browsers
 └── tests/
     ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
@@ -1620,10 +1626,11 @@ one row would not fit a phone.
 * **`NeonSift.UI`** — all pages and components. Virtualized justified grid; search-as-you-type
   with debounce and cancellation of superseded requests; filter chips; inspector with EXIF
   and "find similar"; status bar driven by the SSE stream; a clear "offline volume" treatment.
-* **`NeonSift.Maui` on Windows** (until `NeonSift.Windows` takes its place in v0.2, 11.14) —
-  `BlazorWebView` host plus the engine supervisor. Native
-  touches: folder picker, drive-arrival notifications, "reveal in Explorer", tray presence
-  while indexing.
+* **`NeonSift.Windows`** (11.14) — the Windows app: its own screens in WinUI 3, compiled
+  ahead of time, plus the engine supervisor. Folder picker, folder tree, drive-arrival
+  notifications, "Show in Explorer", open, copy and drag out. In v0.1 the Windows app was
+  `NeonSift.Maui` with a `BlazorWebView`; that left with the switch, and what is written
+  below as built in sprint 9 is the record of it.
 * **`NeonSift.Maui` on Android** (iOS after v0.1) — the same UI as a companion. Pairs by scanning the QR
   shown on the desktop. In v0.1 it is a remote client only. As built in sprint 11: one
   project with two targets; what differs is under `Platforms/` (on Windows the engine
@@ -1922,7 +1929,7 @@ wrong within a sprint. The list is now written from the build.
   restore resolved, dependencies of dependencies included) and each package's own
   `.nuspec` and license files in the package folder. It uses no network and adds no package.
   A package is **shipped** when a project that is published resolves it (`Engine`,
-  `EngineHost`, `Web`, `Maui`, `Windows`), and is marked for Windows, Android or both from the target
+  `EngineHost`, `Web`, `Maui` for Android, `Windows`), and is marked for Windows, Android or both from the target
   that resolved it; everything else, and a short list of build tools, is **build and test
   only**. So the app must be restored with its Android target before the script is run.
 * A license comes from the package: its SPDX expression, or its license file. Where a
@@ -2092,8 +2099,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      connect, and the guide says where to change the answer.
    * **The Android app** is not on the v0.1 release: an APK people install has to be signed
      with a key that is kept safe and used for every later version, and that key does not
-     exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release -f
-     net11.0-android`); a Release build is what was tried on the phone in sprint 11, on
+     exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release`); a Release build is what was tried on the phone in sprint 11, on
      Android 17 only.
    * **The version** is set once, `NeonSiftVersion` in `Directory.Build.props`; the engine,
      both apps and the installer read it. `release.yml` runs on a `v*` tag, checks the tag
@@ -2208,6 +2214,26 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        many photos in one request. The tree wants the first, dragging and albums the second.
    * *Until the switch.* Today's app stays, and is what is built and installed, until the new
      one does all that it does. v0.2 does not ship before that.
+   * *The switch (#193).* `NeonSift.Windows` is what `scripts/publish-app.ps1` publishes and
+     the installer installs; the web view left the Windows app, and `NeonSift.Maui` builds for
+     Android only and is out of the solution. The version became 0.2.0, which is what lets
+     the installer take v0.1's place.
+     * The two apps were compared screen by screen from their source. What the new one
+       lacked was added: the search, filters and folder stay across an engine restart, the
+       empty library has an **Add a folder** button, a search with no model has **See what
+       the engine needs**, the Engine part links to the guide on adding the model, and **Find
+       similar photos** is offered only for a photo that can be compared.
+     * Known differences, left: Back and Forward do not cover Settings; no layout for a
+       narrow window; dates are picked and not typed; the green, amber and coral of states
+       and of the remove buttons; error text says where the log is and not the technical
+       reason.
+     * The published folder went from about 558 MB to 131 MB on ARM64, and the installer
+       from about 150 MB to 34 MB (X2 Elite).
+     * The data folder is used as it was: the same catalog, settings file, certificate and
+       pairings, read by the same engine. The old web view's profile is removed (6.4).
+     * *Not tried yet:* installing the new installer over an installed v0.1; Narrator, high
+       contrast, text size and keyboard only by a person; x64. The questions above under
+       "to be settled before the switch" are still the owner's.
    * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map
      control as well.
 

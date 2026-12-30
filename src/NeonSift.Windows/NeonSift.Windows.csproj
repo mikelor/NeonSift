@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- NeonSift for Windows as a native app: WinUI 3, compiled ahead of time, no web view and no
-       MAUI (design 11.14). Being built; until it does all that NeonSift.Maui does on Windows,
-       that one is what is installed. -->
+  <!-- NeonSift for Windows: a native app, WinUI 3, compiled ahead of time, no web view and no
+       MAUI (design 11.14). It is what the installer installs. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
@@ -25,7 +24,8 @@
     <EnableMsixTooling>true</EnableMsixTooling>
 
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\NeonSift.Maui\Platforms\Windows\appicon.ico</ApplicationIcon>
+    <!-- The small mark at 16 to 40 px and the full mark above; docs/brand/make-icons.py writes it. -->
+    <ApplicationIcon>appicon.ico</ApplicationIcon>
     <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -42,8 +42,11 @@
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
     <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
     <ProjectReference Include="..\NeonSift.Presentation\NeonSift.Presentation.csproj" />
-    <!-- Built with the app and not referenced by it, as in NeonSift.Maui: a debug build runs the
-         engine from where this builds it (AppPaths). Not when publishing. -->
+    <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
+         build of the app runs the engine from where this builds it (AppPaths); a published
+         app carries the native engine in its own "engine" folder (scripts/publish-app.ps1).
+         Not when publishing: that would build the engine again as a self-contained app over
+         its ordinary build output, and the published app does not use that engine anyway. -->
     <ProjectReference Include="..\NeonSift.Engine\NeonSift.Engine.csproj" ReferenceOutputAssembly="false" Private="false"
                       Condition="'$(_IsPublishing)' != 'true'"
                       SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;TargetFramework" />

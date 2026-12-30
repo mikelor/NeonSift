@@ -44,7 +44,18 @@ public sealed partial class SettingsPage : UserControl
     /// Puts the keyboard on the part that is open, for settings made anew while the person was
     /// in them: the button they pressed went with the settings before.
     /// </summary>
-    internal void TakeKeyboard() => Loaded += (_, _) => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+    internal void TakeKeyboard()
+    {
+        if (IsLoaded)
+        {
+            // Shown again a moment ago, perhaps: asked once it has been laid out.
+            DispatcherQueue.TryEnqueue(() => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic));
+        }
+        else
+        {
+            Loaded += (_, _) => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+        }
+    }
 
     /// <summary>
     /// Settings went behind the photos, or came back. It is hidden, not unloaded, so the part

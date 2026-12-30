@@ -1,20 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
-  <!-- The NeonSift app (design 6.4, 9). One project, two apps:
-       - Windows: one window showing NeonSift.UI in a BlazorWebView, and the engine started
-         and looked after beside it.
-       - Android: the same screens on a phone, as a paired device of an engine on another
-         machine. It carries no engine and nothing that starts one. -->
+  <!-- The NeonSift app for Android (design 6.4, 9): NeonSift.UI in a BlazorWebView, as a paired
+       device of an engine on another machine. It carries no engine and nothing that starts
+       one. Until v0.2 this project was also the Windows app; that is NeonSift.Windows now
+       (design 11.14).
+
+       Not in NeonSift.slnx: building it needs the Android workload and SDK, which building
+       and testing everything else does not. Build it by itself:
+       dotnet build src/NeonSift.Maui -->
   <PropertyGroup>
-    <!-- Directory.Build.props gives every project a single TargetFramework, and spike #25
-         found that one inherited from above breaks restore for a project with several:
-         cleared first. Pass -p:NeonSiftAndroid=false to build without the Android workload. -->
-    <TargetFramework></TargetFramework>
-    <TargetFrameworks>net11.0-windows10.0.19041.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(NeonSiftAndroid)' != 'false'">$(TargetFrameworks);net11.0-android</TargetFrameworks>
+    <TargetFramework>net11.0-android</TargetFramework>
 
     <RootNamespace>NeonSift.Maui</RootNamespace>
     <AssemblyName>NeonSift</AssemblyName>
+    <OutputType>Exe</OutputType>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <!-- MAUI's CSS handling off, so Blazor's static assets carry the UI's stylesheet. -->
@@ -24,54 +23,17 @@
     <ApplicationId>app.neonsift</ApplicationId>
     <ApplicationDisplayVersion>$(NeonSiftVersion)</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
-  </PropertyGroup>
 
-  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
-    <OutputType>WinExe</OutputType>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
-
-    <!-- Unpackaged: a folder that runs, no MSIX. How v0.1 is installed is decided in design 11. -->
-    <WindowsPackageType>None</WindowsPackageType>
-    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
-    <!-- The Windows App SDK is carried with the app (nothing to install first), and that
-         needs an architecture even for a plain build: the machine's own unless one is given. -->
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
-
-    <!-- MAUI makes every icon size from one drawing, and the full mark is a blur below
-         48 px. This file holds the small mark at 16 to 40 px and the full mark above;
-         docs/brand/make-icons.py writes it. -->
-    <ApplicationIcon>Platforms\Windows\appicon.ico</ApplicationIcon>
-
-    <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-
-    <!-- Razor files are not sorted by platform folder the way C# files are: each platform's
-         root component is kept out of the other's build here. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Platforms\Android\**\*.razor</DefaultItemExcludes>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-    <OutputType>Exe</OutputType>
     <!-- Android 8.0. Nothing older is tested, and the phone app is new: no one is left behind. -->
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Platforms\Windows\**\*.razor;NativeMethods.*</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- The brand mark on Night (docs/brand). Android masks its icons to a circle or a
-         squircle and shows only the middle of the foreground, so the mark is drawn smaller there. -->
+         squircle and shows only the middle of the foreground, so the mark is drawn smaller. -->
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0B1220"
-              Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'" />
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0B1220"
-              ForegroundScale="0.58"
-              Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
-  </ItemGroup>
-
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-    <!-- What the phone shows while the app loads: the mark on Night, no text. Windows has
-         no splash for an unpackaged app; its window is Night until the first screen is
-         drawn (MainPage.xaml, app.css). -->
+              ForegroundScale="0.58" />
+    <!-- What the phone shows while the app loads: the mark on Night, no text. -->
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B1220" BaseSize="160,160" />
   </ItemGroup>
 
@@ -85,44 +47,5 @@
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
     <ProjectReference Include="..\NeonSift.UI\NeonSift.UI.csproj" />
   </ItemGroup>
-
-  <!-- Windows only: what starts and looks after the engine. -->
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
-    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
-    <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
-    <!-- What this app and the native one that will replace it on Windows do the same way. The
-         files are the native app's (design 11.14); this one borrows them until the switch. -->
-    <Compile Include="..\NeonSift.Windows\Services\AppPaths.cs" Link="Platforms\Windows\Shared\AppPaths.cs" />
-    <Compile Include="..\NeonSift.Windows\Services\DriveNotifier.cs" Link="Platforms\Windows\Shared\DriveNotifier.cs" />
-    <Compile Include="..\NeonSift.Windows\Services\SingleInstance.cs" Link="Platforms\Windows\Shared\SingleInstance.cs" />
-    <Compile Include="..\NeonSift.Windows\Services\WindowIcon.cs" Link="Platforms\Windows\Shared\WindowIcon.cs" />
-    <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
-         build of the app runs the engine from where this builds it (AppPaths); a published
-         app carries the native engine in its own "engine" folder (scripts/publish-app.ps1).
-         Not when publishing: that would build the engine again as a self-contained app over
-         its ordinary build output, and the published app does not use that engine anyway. -->
-    <ProjectReference Include="..\NeonSift.Engine\NeonSift.Engine.csproj" ReferenceOutputAssembly="false" Private="false"
-                      Condition="'$(_IsPublishing)' != 'true'"
-                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;TargetFramework" />
-  </ItemGroup>
-
-  <!-- The Windows App SDK brings its whole Windows AI surface (its own ONNX Runtime, DirectML,
-       text, imaging and search projections): about 53 MB the app never loads, since all
-       inference is the engine's, in its own process and folder. Left out of the published
-       folder; the app was run without them (sprint 9). -->
-  <Target Name="DropWindowsAiFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
-    <ItemGroup>
-      <_WindowsAiFile Include="@(ResolvedFileToPublish)"
-                      Condition="'%(Filename)%(Extension)' == 'onnxruntime.dll'
-                              or '%(Filename)%(Extension)' == 'DirectML.dll'
-                              or '%(Filename)%(Extension)' == 'Microsoft.ML.OnnxRuntime.dll'
-                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.AI'))
-                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Asg.'))
-                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Search'))
-                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.SemanticSearch'))
-                              or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.Internal.SemanticSearch'))" />
-      <ResolvedFileToPublish Remove="@(_WindowsAiFile)" />
-    </ItemGroup>
-  </Target>
 
 </Project>

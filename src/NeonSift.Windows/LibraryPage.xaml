@@ -73,6 +73,7 @@
                 <TextBlock x:Name="MessageHeading" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock x:Name="MessageText" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <Button x:Name="Lead" Style="{ThemeResource AccentButtonStyle}" Click="OnLead" Visibility="Collapsed" />
                 <Button x:Name="Again" Content="Try again" Click="OnAgain" Visibility="Collapsed" />
                 <Button x:Name="ClearFilters" Content="Clear the filters" Click="OnClearFilters" Visibility="Collapsed" />
             </StackPanel>

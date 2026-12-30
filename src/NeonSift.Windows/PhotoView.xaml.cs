@@ -65,6 +65,7 @@ public sealed partial class PhotoView : UserControl
         var turn = _viewing.Begin(backend.Closing);
         var index = _index;
         _asset = null;
+        Similar.Visibility = Visibility.Collapsed;      // until the photo is known to be one that can be compared
         Large.Source = null;
         Zoom.ChangeView(0, 0, 1, disableAnimation: true);
         FileName.Text = "";
@@ -104,6 +105,7 @@ public sealed partial class PhotoView : UserControl
             }
 
             _asset = asset;
+            Similar.Visibility = PhotoText.CanBeCompared(asset) ? Visibility.Visible : Visibility.Collapsed;
             FileName.Text = asset.FileName;
             ShowFacts(asset, null);
             Act(asset is { IsMissing: false, IsVolumeOnline: true });
