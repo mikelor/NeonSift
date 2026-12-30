@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using NeonSift.Client;
 using NeonSift.Contracts;
 
@@ -7,26 +8,34 @@ namespace NeonSift.Presentation;
 /// One live view of the engine for a whole screen session: the ingestion status stream and
 /// which volumes are online. The status bar, the grid and the folder list all listen here,
 /// so there is one connection to the engine however many of them are on screen.
+/// <para>
+/// The events are raised on background threads, and two can be raised at the same time. A
+/// listener moves to its own window's thread before it touches anything on screen
+/// (<c>InvokeAsync</c> in Blazor, the <c>DispatcherQueue</c> in WinUI). One that throws is
+/// logged; the watch goes on and the other listeners still hear.
+/// </para>
 /// </summary>
-public sealed class LibraryWatcher : IAsyncDisposable
+public sealed partial class LibraryWatcher : IAsyncDisposable
 {
     private static readonly TimeSpan s_contentInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan s_retryDelay = TimeSpan.FromSeconds(2);
 
     private readonly INeonSiftClient client;
     private readonly TimeProvider time;
+    private readonly ILogger logger;
     private readonly TimeSpan _volumePoll;
 
-    public LibraryWatcher(INeonSiftClient client, TimeProvider time)
-        : this(client, time, TimeSpan.FromSeconds(5))
+    public LibraryWatcher(INeonSiftClient client, TimeProvider time, ILogger<LibraryWatcher> logger)
+        : this(client, time, logger, TimeSpan.FromSeconds(5))
     {
     }
 
     /// <summary>For tests, which cannot wait five seconds between looks at the volumes.</summary>
-    internal LibraryWatcher(INeonSiftClient client, TimeProvider time, TimeSpan volumePoll)
+    internal LibraryWatcher(INeonSiftClient client, TimeProvider time, ILogger logger, TimeSpan volumePoll)
     {
         this.client = client;
         this.time = time;
+        this.logger = logger;
         _volumePoll = volumePoll;
     }
 
@@ -64,6 +73,25 @@ public sealed class LibraryWatcher : IAsyncDisposable
         }
     }
 
+    // A listener's mistake must not end the watch: nothing on screen would say that it had.
+    private void Tell(Action? listeners)
+    {
+        foreach (var listener in Delegate.EnumerateInvocationList(listeners))
+        {
+            try
+            {
+                listener();
+            }
+            catch (Exception ex)
+            {
+                LogListenerFailed(ex);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A screen failed to take in a change of the library.")]
+    private partial void LogListenerFailed(Exception ex);
+
     private async Task WatchStatusAsync()
     {
         // The client reconnects by itself, so this loop normally runs once. It is a loop so
@@ -82,7 +110,7 @@ public sealed class LibraryWatcher : IAsyncDisposable
                         NoteContent(status);
                     }
 
-                    StatusChanged?.Invoke();
+                    Tell(StatusChanged);
                 }
 
                 return;     // the stream ended on its own: nothing more will come
@@ -90,7 +118,7 @@ public sealed class LibraryWatcher : IAsyncDisposable
             catch (Exception ex) when (IsEngineTrouble(ex))
             {
                 IsConnected = false;
-                StatusChanged?.Invoke();
+                Tell(StatusChanged);
             }
             catch (OperationCanceledException)
             {
@@ -147,7 +175,7 @@ public sealed class LibraryWatcher : IAsyncDisposable
         {
             _seen = now;
             _lastContentChange = moment;
-            ContentChanged?.Invoke();
+            Tell(ContentChanged);
         }
     }
 
@@ -168,7 +196,7 @@ public sealed class LibraryWatcher : IAsyncDisposable
                     _volumeState = state;
                     if (!first)
                     {
-                        ContentChanged?.Invoke();
+                        Tell(ContentChanged);
                     }
                 }
             }

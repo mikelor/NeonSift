@@ -588,6 +588,7 @@ public sealed class PhotoGridTests : UiTestContext
     }
 }
 
+/// <summary>A desktop shell that does what the test says.</summary>
 internal sealed class FakeShell : IHostShell
 {
     public string? Folder { get; set; } = @"D:\Photos";

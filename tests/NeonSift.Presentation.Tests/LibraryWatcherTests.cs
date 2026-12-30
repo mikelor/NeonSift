@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Client;
 using NeonSift.Contracts;
 
@@ -19,7 +21,7 @@ public sealed class LibraryWatcherTests
     public async Task A_volume_coming_or_going_tells_the_grid_and_a_failed_look_does_not_end_the_watch()
     {
         var client = new LibraryClient();
-        await using var watcher = new LibraryWatcher(client, TimeProvider.System, TimeSpan.FromMilliseconds(20));
+        await using var watcher = new LibraryWatcher(client, TimeProvider.System, NullLogger.Instance, TimeSpan.FromMilliseconds(20));
         var content = 0;
         watcher.ContentChanged += () => Interlocked.Increment(ref content);
         watcher.Start();
@@ -68,7 +70,7 @@ public sealed class LibraryWatcherTests
     {
         var client = new LibraryClient();
         var clock = new Clock();
-        await using var watcher = new LibraryWatcher(client, clock);
+        await using var watcher = new LibraryWatcher(client, clock, NullLogger<LibraryWatcher>.Instance);
         var content = 0;
         var seen = new SemaphoreSlim(0);
         watcher.ContentChanged += () => Interlocked.Increment(ref content);
@@ -109,6 +111,60 @@ public sealed class LibraryWatcherTests
         await SendAsync(new Idle(100, 100, 0));
         Assert.True(watcher.IsConnected);
     }
-}
 
-/// <summary>A desktop shell that does what the test says.</summary>
+    [Fact]
+    public async Task A_listener_that_throws_is_logged_and_neither_ends_the_watch_nor_keeps_the_others_from_hearing()
+    {
+        var client = new LibraryClient();
+        var log = new ErrorLog();
+        await using var watcher = new LibraryWatcher(client, TimeProvider.System, log, TimeSpan.FromMilliseconds(20));
+        var (statuses, contents) = (0, 0);
+        watcher.StatusChanged += () => throw new InvalidOperationException("touched from the wrong thread");
+        watcher.StatusChanged += () => Interlocked.Increment(ref statuses);
+        watcher.ContentChanged += () => throw new InvalidOperationException("touched from the wrong thread");
+        watcher.ContentChanged += () => Interlocked.Increment(ref contents);
+        watcher.Start();
+
+        client.Statuses.Writer.TryWrite(new Idle(5, 5, 0));
+        client.Statuses.Writer.TryWrite(new Idle(6, 6, 0));
+        await UntilAsync(() => Volatile.Read(ref statuses) == 2);
+        Assert.Equal(2, Volatile.Read(ref contents));
+        Assert.Equal(new Idle(6, 6, 0), watcher.Status);
+
+        // The other watch, of the volumes, goes on too.
+        var looks = client.VolumeLooks;
+        await UntilAsync(() => client.VolumeLooks >= looks + 2);
+        foreach (var online in (bool[])[true, false])
+        {
+            lock (client.Volumes)
+            {
+                client.Volumes.Clear();
+                client.Volumes.Add(LibraryClient.Volume(online, DateTimeOffset.UtcNow));
+            }
+
+            var before = Volatile.Read(ref contents);
+            await UntilAsync(() => Volatile.Read(ref contents) == before + 1);
+        }
+
+        Assert.Equal(6, log.Errors);
+    }
+
+    private sealed class ErrorLog : ILogger
+    {
+        private int _errors;
+
+        public int Errors => Volatile.Read(ref _errors);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error && exception is InvalidOperationException)
+            {
+                Interlocked.Increment(ref _errors);
+            }
+        }
+    }
+}

@@ -219,8 +219,8 @@ come first.
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
 | F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. |
-| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. A paired device sees albums and cannot change them. |
-| F2.13 | **Tags** | Add words of your own to one photo or to a selection, and find or filter by them. |
+| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. |
+| F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
@@ -301,7 +301,7 @@ stays: browsers and phones need the engine all the same.)
   Native AOT.
 * **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
   `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
-  In v0.2 the Windows app becomes `NeonSift.Windows`, with WinUI screens of its own in place
+  In v0.2 the Windows app will become `NeonSift.Windows` (not built yet), with WinUI screens of its own in place
   of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
   the screens (`NeonSift.Presentation`) is shared by both.
 
@@ -2019,8 +2019,36 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      Windows' own controls.
    * *What it costs.* A second set of screens to keep. In a slow scroll today's app is as good
      or a little better, and its frames are steadier. Select all took over 4 s with the
-     control's own way of doing it.
-   * *Not tried:* a real screen reader, x64, high contrast.
+     control's own way of doing it. The filters (F2.9), the search header (F2.10) and Settings
+     (F2.16), already built for `NeonSift.UI`, are the first to be built a second time, and the
+     map (F2.4) will be built twice too.
+   * *What the numbers do not show.* The scroll was set by code, not by a wheel, a touch pad or
+     the scroll bar. Today's grid was not tuned first (more rows ahead of the view, a limit on
+     the pictures kept). Part of the memory gap is how many pictures each keeps: the trial
+     keeps 300, and the web view keeps more on a machine with 64 GB. Compiling ahead of time
+     and WinUI were tried together, so what each brings is not known, nor what trimming would
+     do for today's app. After launch the trial used more graphics memory (193 to 201 MB,
+     against 128 to 129).
+   * *Not tried:* a real screen reader, keyboard only, text size and display scaling, high
+     contrast, x64, installing it.
+   * *Open, to be settled before the switch:*
+     * who tests it with Narrator and with the keyboard only;
+     * the same measurements with scrolling by hand, and on an x64 laptop;
+     * whether the switch needs a speed target of its own, beside doing all that today's app does;
+     * how the Windows App SDK is carried and kept patched, and who follows its releases. The
+       trial carries it in the app's folder;
+     * the upgrade. The installer is an MSI that replaces the version before it, and the plan
+       is to keep it, not to move to MSIX. That v0.1 upgrades with nothing lost is still to be tried.
+   * *Learned from the trial, for the app itself:*
+     * `NeonSift.EngineHost` and `NeonSift.Client` served a second front end unchanged;
+     * a page or a picture that fails to load is tried again for as long as something on screen
+       waits for it, and no longer once the window closes;
+     * publishing needs `EnableMsixTooling` even without a package, or no window opens and the
+       build says nothing;
+     * the app references the WinUI package and not the whole Windows App SDK, which leaves out
+       its AI libraries;
+     * the engine does not say yet which folders have folders in them, nor give the paths of
+       many photos in one request. The tree wants the first, dragging and albums the second.
    * *Until the switch.* Today's app stays, and is what is built and installed, until the new
      one does all that it does. v0.2 does not ship before that.
    * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map

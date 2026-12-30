@@ -37,7 +37,7 @@ Report as Important (fix before merging):
 
 **Architecture**
 
-- Code in `src/NeonSift.Engine` that breaks Native AOT: reflection-based serialization, `System.Text.Json` without the source-generated context, `Assembly.Load`, `dynamic`, built-in COM interop (use CsWin32 with `allowMarshaling: false`), or a package that is not AOT-compatible. A new trim or AOT warning that is suppressed instead of fixed counts.
+- Code in `src/NeonSift.Engine`, `src/NeonSift.Presentation` or the native Windows app that breaks Native AOT: reflection-based serialization, `System.Text.Json` without the source-generated context, `Assembly.Load`, `dynamic`, built-in COM interop (use CsWin32 with `allowMarshaling: false`), or a package that is not AOT-compatible. A new trim or AOT warning that is suppressed instead of fixed counts.
 - UI code that reaches the engine in any way other than `INeonSiftClient` in `src/NeonSift.Client`.
 - Types that cross the engine API defined outside `src/NeonSift.Contracts`, or JSON contract changes that break existing clients with no note.
 - A C# union type in an API contract. Unions do not round-trip through source-generated JSON; use a `closed record` hierarchy with `[JsonPolymorphic]` (see `spikes/UnionJson`).
@@ -57,7 +57,7 @@ Report as Important (fix before merging):
 
 Report a miss in this section as Important, except where it says Nit.
 
-- New or changed logic in `src/NeonSift.Engine` has a test in `tests/NeonSift.Engine.Tests`. New or changed Razor components have a test in `tests/NeonSift.UI.Tests`, and logic in `src/NeonSift.Presentation` one in `tests/NeonSift.Presentation.Tests`.
+- New or changed logic in `src/NeonSift.Engine` has a test in `tests/NeonSift.Engine.Tests`. New or changed Razor components have a test in `tests/NeonSift.UI.Tests`, and logic in `src/NeonSift.Presentation` one in `tests/NeonSift.Presentation.Tests`. For the native Windows app, what a screen decides is kept out of its XAML and tested the same way; the window itself is checked by the CI run that opens the real app, and the description says what was tried by hand.
 - A change that affects speed (indexing, search, inference) says how it was measured, or adds a case to `tests/NeonSift.Benchmarks`. A performance number added to the design document or `README.md` says what hardware it was measured on.
 - Package versions live only in `Directory.Packages.props`. A new package is named in the description with its reason and license. `src/NeonSift.Presentation/Licenses/inventory.json` and the tables in `THIRD-PARTY-NOTICES.md` are written by `scripts/license-inventory.ps1` and are not edited by hand; a license stated in `eng/licenses/config.json` says where it was read.
 - A new or changed model names its source and license, and the license allows redistribution. When the engine downloads it, `ModelSource.BuiltIn`, the embedded manifest, the Engine screen's words and `THIRD-PARTY-NOTICES.md` change together.
