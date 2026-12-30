@@ -12,6 +12,7 @@ that answers one question and records the answer in its README. They are not par
 | [SigLip2](SigLip2) | #26 | Which embedding model, and does it run on the NPU? | SigLIP2 (Apache-2.0); 3–4 ms per image; float export runs on the NPU |
 | [WicAot](WicAot) | #21 | Can Native AOT decode and scale images through WIC? | Yes, through CsWin32 |
 | [WinMlAot](WinMlAot) | #23 | Bundle QNN, or obtain it through Windows ML? | Both work; Windows ML is far smaller |
+| [WinUi](WinUi) | | WinUI 3 instead of a web view for the Windows app? | Works with Native AOT; better grid and far less memory, at the price of a second UI |
 
 Run any of them under the JIT with `dotnet run -c Release`, or as Native AOT with
 `dotnet publish -c Release` and then the executable under `bin/Release/**/publish`.
