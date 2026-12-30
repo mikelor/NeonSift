@@ -27,6 +27,7 @@ internal sealed partial class Backend
     private readonly ILogger _logger;
     private readonly EngineSupervisor? _supervisor;
     private readonly DriveNotifier _drives;
+    private readonly HostSettings? _settings;
 
     private Backend()
     {
@@ -45,7 +46,7 @@ internal sealed partial class Backend
         else
         {
             // The app's own: on a port and with a token nobody else knows.
-            var settings = new HostSettings(AppPaths.DataDirectory);
+            var settings = _settings = new HostSettings(AppPaths.DataDirectory);
             _supervisor = new EngineSupervisor(
                 new EngineProcessLauncher(AppPaths.EnginePath, AppPaths.DataDirectory, _engineLog, AppPaths.DevelopmentSettings, settingsNow: settings.ForEngine),
                 new EngineHealth(new HttpClient()).IsHealthyAsync,
@@ -105,6 +106,44 @@ internal sealed partial class Backend
         _supervisor.Restart();
         return null;
     }
+
+    /// <summary>
+    /// Whether access from other devices is on, as the app last set it; null where this app
+    /// did not start the engine and so does not decide it.
+    /// </summary>
+    public bool? LanAccess => _supervisor is not null ? _settings?.LanAccess : null;
+
+    /// <summary>
+    /// Turns access from other devices on or off. The app's own switch, written to its settings
+    /// and read by the engine as it starts: never a call to the engine. Says why not when it cannot.
+    /// </summary>
+    public string? SetLanAccess(bool on)
+    {
+        if (_supervisor is null || _settings is null)
+        {
+            return "NeonSift was started by another program here, and that program decides this.";
+        }
+
+        try
+        {
+            if (_settings.LanAccess != on)
+            {
+                _settings.SetLanAccess(on);
+                LogLanAccess(on);
+                _supervisor.Restart();
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogTrouble("The setting for access from other devices could not be saved", ex);
+            return $"The setting could not be saved. {SeeLog}";
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Access from other devices set to {On}; the engine is being started again")]
+    private partial void LogLanAccess(bool on);
 
     /// <summary>What a screen says after something went wrong that it cannot put in plain words: the log has it.</summary>
     public static string SeeLog => $"What went wrong is in the log: {Path.Combine(AppPaths.DataDirectory, "logs", "app.log")}";
