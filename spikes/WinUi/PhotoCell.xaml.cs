@@ -111,7 +111,7 @@ public sealed partial class PhotoCell : UserControl
             return;
         }
 
-        var loading = _loading = new CancellationTokenSource();
+        var loading = _loading = CancellationTokenSource.CreateLinkedTokenSource(Trial.Closing);
         try
         {
             for (var failures = 1; ; failures++)
@@ -137,7 +137,7 @@ public sealed partial class PhotoCell : UserControl
         }
         catch (OperationCanceledException)
         {
-            // Scrolled past.
+            // Scrolled past, or the window is closing.
         }
         catch (Exception ex)
         {

@@ -100,8 +100,19 @@ public sealed partial class MainWindow : Window
         args.Cancel = true;
         _closing = true;
         AppWindow.Hide();
-        await _engine.DisposeAsync();
-        Close();
+        Trial.StopLoading();
+        try
+        {
+            await _engine.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Trial.Note($"closing: {ex}");       // the window still goes, or the app would stay behind unseen
+        }
+        finally
+        {
+            Close();
+        }
     }
 
     // ---- the tree ----

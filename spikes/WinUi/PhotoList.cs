@@ -81,7 +81,7 @@ public sealed partial class PhotoList(PhotoFilter filter, int total, DispatcherQ
             {
                 // One photo more than the page, to know whether its first one begins a month.
                 var lead = page > 0 ? 1 : 0;
-                var got = await Trial.Client.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter);
+                var got = await Trial.Client.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter, Trial.Closing);
                 Fill(got, lead == 1 && got.Items.Count > 0 ? MonthOf(got.Items[0]) : null, lead);
                 return;
             }
@@ -89,8 +89,17 @@ public sealed partial class PhotoList(PhotoFilter filter, int total, DispatcherQ
             {
                 Trial.Note($"page {page}, failure {failures}: {ex.Message}");
             }
+            catch (OperationCanceledException) when (Trial.Closing.IsCancellationRequested)
+            {
+                return;
+            }
 
-            await Task.Delay(Trial.PauseAfter(failures));
+            await Task.Delay(Trial.PauseAfter(failures), Trial.Closing).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            if (Trial.Closing.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (!IsAwaited(page))
             {
                 _pages.Remove(page);        // nobody is looking; asked for again when somebody is

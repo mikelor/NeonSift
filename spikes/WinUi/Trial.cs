@@ -24,6 +24,13 @@ internal static class Trial
     /// <summary>With <c>--fail-every n</c>, every nth page or picture fails, to see that the grid recovers.</summary>
     private static readonly int s_failEvery = int.TryParse(Argument("--fail-every"), out var every) ? every : 0;
 
+    private static readonly CancellationTokenSource s_closing = new();
+
+    /// <summary>Canceled when the window closes: nothing is loaded, or tried again, after that.</summary>
+    public static CancellationToken Closing => s_closing.Token;
+
+    public static void StopLoading() => s_closing.Cancel();
+
     public static HttpClient Http { get; private set; } = new();
 
     public static NeonSiftHttpClient Client { get; private set; } = new(Http);
