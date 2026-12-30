@@ -301,7 +301,7 @@ stays: browsers and phones need the engine all the same.)
   Native AOT.
 * **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
   `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
-  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell, section 9), with WinUI screens of its own in place
+  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell and the photos, section 9), with WinUI screens of its own in place
   of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
   the screens (`NeonSift.Presentation`) is shared by both.
 
@@ -1674,7 +1674,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell and browsing):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1689,17 +1689,46 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell)
 * **Closing** cancels what is loading, then closes the live view, the drive notices and the
   engine, and last the logs. Each is given 15 s, and one that fails or hangs is logged and passed
   over. Writing that to the log has the same limit, since the disk may be what is stuck. So the
-  app always ends (`ClosingSteps`).
+  app always ends (`ClosingSteps`). WinUI itself does not always end the process: with a screen
+  reader attached and a photo opened, `Application.Exit` returned and the app stayed, unseen.
+  Why was not found. So 3 s after everything above is closed, the app ends its own process.
 * **The app keeps a log of its own**, `logs\app.log` beside the engine's, with what it could not
   do and what stopped it.
 * **Colors** are the style guide's, dark always, and Windows' own in high contrast.
 * **`scripts/check-app-opens.ps1`** opens the published app and reads its window as a screen
   reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
-  running, a missing engine is said. CI runs it on ARM64 and x64.
+  running, a missing engine is said, and with photos cataloged it lists them and their folder,
+  opens one and still ends when closed. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
-* **Not tried yet:** high contrast, a real screen reader, a drive notice.
+* **The folders** are a tree, a level at a time: *All photos*, then each watched folder with
+  its drive's name, marked *not connected* while the drive is away. A level is asked for when
+  it is opened.
+* **The photos** are a grid that makes only the cells in view (`ItemsView`). Photos come from
+  the engine 100 at a time as they are scrolled to (`PhotoPages` in `NeonSift.Presentation`),
+  and at most 300 pictures are kept. A page or picture that fails is tried again, after 1, 2,
+  4, 8 and then every 15 s, for as long as it is in view and the window is open (`Retries`). A
+  cell says *offline*, *missing* or *waiting* in words, not by color alone. The first photo of
+  a month carries the month's name. Scan progress is the status strip's, and photos that arrive
+  while looking are added as the engine reports them.
+* **A late answer never replaces a newer one.** Every screen asks through `Latest`: beginning
+  a new turn cancels the one before, and an answer is used only while its turn is the latest.
+* **One click, or Enter, opens a photo**, as in today's app (#169). Selecting is the tick on a
+  photo, Ctrl+click, Shift+click for a range, Space, Shift+arrows and Ctrl+A. The selection is
+  kept as ranges of positions (`PhotoSelection`), so selecting all 100,000 is one range and
+  asks the engine nothing. A selected photo has a tick and a border, and a screen reader hears
+  *selected*. The count and what can be done with the selection (*Copy*, *Show in Explorer*,
+  *Select none*) stay above the grid. Copying or dragging out takes the first 200.
+* **One photo large** covers the window: zoom, its details, next and previous, *Show in
+  Explorer*, *Open*, *Copy*. The folders and the grid are taken away while it is open, so
+  neither Tab nor a screen reader reaches photos behind it, and closing it puts the keyboard
+  back on the photo that was open.
+* **Not tried yet:** everything above by mouse, by keyboard and by eye: it was built while the
+  computer's screen was locked, and checked only by reading the window as a screen reader does.
+  Also high contrast, a real screen reader, a drive notice, dragging out, the grid's frame
+  times and the measurements at 100,000 photos against 11.14. Dragging a box around photos is
+  not built.
 
 As built in sprint 9 (the Windows app):
 

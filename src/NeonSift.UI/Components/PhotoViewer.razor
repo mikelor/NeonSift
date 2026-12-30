@@ -44,48 +44,16 @@
                 <button type="button" class="ns-button ns-find-similar" @onclick="() => OnFindSimilar.InvokeAsync(_asset)">Find similar photos</button>
             }
 
-            @if (_asset.IsMissing)
+            @if (PhotoText.Notice(_asset, _detail) is { } notice)
             {
-                <p class="ns-notice ns-notice-missing">The file is missing. @VolumeName is connected, but the file is no longer in this folder. If it was moved to a watched folder, the next scan finds it again.</p>
-            }
-            else if (!_asset.IsVolumeOnline)
-            {
-                <p class="ns-notice">This photo is on @VolumeName, which is not connected. Connect it to scan or open the original.</p>
+                <p class="ns-notice @(_asset.IsMissing ? "ns-notice-missing" : null)">@notice</p>
             }
 
             <dl class="ns-facts">
-                <dt>Taken</dt>
-                <dd>@PhotoText.CapturedAt(_asset)</dd>
-                @if (_asset is { Width: { } width, Height: { } height })
+                @foreach (var (name, value) in PhotoText.Facts(_asset, _detail))
                 {
-                    <dt>Size</dt>
-                    <dd>@width.ToString("N0") × @height.ToString("N0") (@((width * (double)height / 1e6).ToString("N1")) MP)</dd>
-                }
-                @if (Camera is { } camera)
-                {
-                    <dt>Camera</dt>
-                    <dd>@camera</dd>
-                }
-                @if (_asset.LensModel is { } lens)
-                {
-                    <dt>Lens</dt>
-                    <dd>@lens</dd>
-                }
-                @if (_asset is { Latitude: { } latitude, Longitude: { } longitude })
-                {
-                    <dt>Location</dt>
-                    <dd>@latitude.ToString("F5"), @longitude.ToString("F5")</dd>
-                }
-                <dt>Format</dt>
-                <dd>@PhotoText.Format(_asset.MediaType)</dd>
-                @if (_detail is not null)
-                {
-                    <dt>File size</dt>
-                    <dd>@PhotoText.FileSize(_detail.FileSizeBytes)</dd>
-                    <dt>Volume</dt>
-                    <dd>@(_detail.VolumeLabel.Length == 0 ? "Unnamed volume" : _detail.VolumeLabel)</dd>
-                    <dt>Folder</dt>
-                    <dd>@(_detail.Folder.Length == 0 ? "Top level" : _detail.Folder)</dd>
+                    <dt>@name</dt>
+                    <dd>@value</dd>
                 }
             </dl>
 
@@ -182,16 +150,7 @@
         }
     }
 
-    private string VolumeName => _detail is { VolumeLabel.Length: > 0 } detail ? $"the volume “{detail.VolumeLabel}”" : "its volume";
-
-    private string? Camera => (_asset?.CameraMake, _asset?.CameraModel) switch
-    {
-        (null, null) => null,
-        ({ } make, null) => make,
-        (null, { } model) => model,
-        // Most cameras repeat the maker's name in the model.
-        ({ } make, { } model) => model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? model : $"{make} {model}",
-    };
+    private string VolumeName => PhotoText.VolumeName(_detail);
 
     protected override async Task OnParametersSetAsync()
     {

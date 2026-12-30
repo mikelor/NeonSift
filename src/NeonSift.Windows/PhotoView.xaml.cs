@@ -1,0 +1,307 @@
+using System.Globalization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using NeonSift.Contracts;
+using NeonSift.Presentation;
+using NeonSift.WindowsApp.Services;
+using Windows.System;
+
+namespace NeonSift.WindowsApp;
+
+/// <summary>
+/// One photo, large. It is looked up by its place in the list once, when it is opened or
+/// stepped to; after that the viewer holds that photo, so a scan adding photos does not change
+/// the picture under the person. Only the next step is by place again.
+/// </summary>
+public sealed partial class PhotoView : UserControl
+{
+    private readonly Latest _viewing = new();
+    private Backend? _backend;
+    private PhotoFiles? _files;
+    private PhotoList? _list;
+    private AssetInfo? _asset;
+    private int _index;
+
+    public PhotoView() => InitializeComponent();
+
+    /// <summary>Closed, with the place of the photo that was last shown.</summary>
+    internal event Action<int>? Closed;
+
+    internal bool IsOpen => Visibility == Visibility.Visible;
+
+    internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
+    {
+        (_backend, _files, _list, _index) = (backend, files, list, index);
+        Visibility = Visibility.Visible;
+        Zoom.Focus(FocusState.Programmatic);
+        _ = LoadAsync();
+    }
+
+    internal void Close()
+    {
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        _viewing.End();
+        Visibility = Visibility.Collapsed;
+        Large.Source = null;
+        _asset = null;
+        Closed?.Invoke(_index);
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_backend is not { } backend || _list is not { } list)
+        {
+            return;
+        }
+
+        var turn = _viewing.Begin(backend.Closing);
+        var index = _index;
+        _asset = null;
+        Large.Source = null;
+        Zoom.ChangeView(0, 0, 1, disableAnimation: true);
+        FileName.Text = "";
+        Said.Text = "";
+        Facts.Children.Clear();
+        VisualStateManager.GoToState(this, "NoNotice", useTransitions: false);
+        ShowPosition();
+        Act(false);
+        Say("Opening…", null);
+
+        var slot = list.Pages.At(index);
+        static void Waiting()
+        {
+            // Listening is what keeps its page being tried again.
+        }
+
+        slot.Changed += Waiting;
+        try
+        {
+            while (slot.Asset is null && turn.IsLatest && !turn.Token.IsCancellationRequested && index < list.Count)
+            {
+                await list.Pages.NeedAsync(index);
+            }
+
+            if (!turn.IsLatest)
+            {
+                return;
+            }
+
+            if (slot.Asset is not { } asset || index >= list.Count)
+            {
+                Say("This photo is no longer in the catalog.", null);
+                return;
+            }
+
+            _asset = asset;
+            FileName.Text = asset.FileName;
+            ShowFacts(asset, null);
+            Act(asset is { IsMissing: false, IsVolumeOnline: true });
+
+            // The small picture at once, when the grid has it, until the large one is here.
+            Large.Source = asset.ThumbnailKey is { } small ? backend.Pictures.Ready(small) : null;
+            if (asset.PreviewKey is null)
+            {
+                Say("No preview for this photo", PhotoText.Mark(asset)?.Explanation);
+            }
+            else if (Large.Source is not null)
+            {
+                Say(null, null);
+            }
+
+            var detail = PersistAsync(token => backend.Client.GetAssetAsync(asset.AssetId, token), turn, "A photo's details could not be fetched");
+            if (asset.PreviewKey is { } key)
+            {
+                var picture = await PersistAsync(token => backend.Pictures.LoadAsync(key, keep: false, token), turn, "A preview could not be fetched");
+                if (turn.IsLatest)
+                {
+                    Large.Source = picture;
+                    Say(null, null);
+                }
+            }
+
+            if (await detail is { } about && turn.IsLatest)
+            {
+                ShowFacts(asset, about);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Another photo was opened, the viewer was closed, or the window is closing.
+        }
+        catch (Exception ex)
+        {
+            backend.Report("A photo could not be shown", ex);
+            if (turn.IsLatest)
+            {
+                Say("This photo could not be shown", ex.Message, again: true);
+            }
+        }
+        finally
+        {
+            slot.Changed -= Waiting;
+        }
+    }
+
+    /// <summary>Asks until there is an answer, for as long as this photo is the one shown.</summary>
+    private async Task<T> PersistAsync<T>(Func<CancellationToken, Task<T>> ask, Latest.Turn turn, string what)
+    {
+        for (var failures = 1; ; failures++)
+        {
+            try
+            {
+                return await ask(turn.Token);
+            }
+            catch (Exception ex) when (Retries.IsPassing(ex, turn.Token))
+            {
+                _backend?.Note($"{what} (try {failures})", ex);
+                if (turn.IsLatest && Large.Source is null)
+                {
+                    Say("The engine is not answering", $"{ex.Message} It is being tried again.", again: true);
+                }
+            }
+
+            await Task.Delay(Retries.PauseAfter(failures), turn.Token);
+        }
+    }
+
+    private void Say(string? heading, string? text, bool again = false)
+    {
+        Note.Visibility = heading is null ? Visibility.Collapsed : Visibility.Visible;
+        NoteHeading.Text = heading ?? "";
+        NoteText.Text = text ?? "";
+        NoteText.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        Again.Visibility = again ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowPosition()
+    {
+        var count = _list?.Count ?? 0;
+        Position.Text = string.Create(CultureInfo.CurrentCulture, $"{_index + 1:N0} of {count:N0}");
+        Previous.Visibility = _index > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Next.Visibility = _index < count - 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowFacts(AssetInfo asset, AssetDetail? detail)
+    {
+        var notice = PhotoText.Notice(asset, detail);
+        Notice.Text = notice ?? "";
+        VisualStateManager.GoToState(this, notice is null ? "NoNotice" : asset.IsMissing ? "Gone" : "Away", useTransitions: false);
+
+        Facts.Children.Clear();
+        Facts.RowDefinitions.Clear();
+        foreach (var (name, value) in PhotoText.Facts(asset, detail))
+        {
+            var row = Facts.RowDefinitions.Count;
+            Facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Fainter, not another color: what it inherits follows high contrast by itself.
+            var label = new TextBlock { Text = name, Opacity = 0.65 };
+            var fact = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fact, $"{name}: {value}");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(label, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            Grid.SetRow(label, row);
+            Grid.SetRow(fact, row);
+            Grid.SetColumn(fact, 1);
+            Facts.Children.Add(label);
+            Facts.Children.Add(fact);
+        }
+    }
+
+    /// <summary>What needs the file itself is offered when the file can be reached.</summary>
+    private void Act(bool can) => Reveal.IsEnabled = OpenFile.IsEnabled = CopyFile.IsEnabled = can;
+
+    private void Step(int by)
+    {
+        var next = _index + by;
+        if (IsOpen && _list is { } list && next >= 0 && next < list.Count)
+        {
+            _index = next;
+            _ = LoadAsync();
+        }
+    }
+
+    private void ZoomTo(float factor) =>
+        Zoom.ChangeView(null, null, Math.Clamp(factor, Zoom.MinZoomFactor, Zoom.MaxZoomFactor));
+
+    private void OnKey(object sender, KeyRoutedEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case VirtualKey.Escape:
+                Close();
+                break;
+            case VirtualKey.Left:
+                Step(-1);
+                break;
+            case VirtualKey.Right:
+                Step(1);
+                break;
+            case VirtualKey.Add or (VirtualKey)187:        // the plus beside Backspace
+                ZoomTo(Zoom.ZoomFactor * 1.5f);
+                break;
+            case VirtualKey.Subtract or (VirtualKey)189:
+                ZoomTo(Zoom.ZoomFactor / 1.5f);
+                break;
+            case VirtualKey.Number0 or VirtualKey.NumberPad0:
+                ZoomTo(1);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    // The photo fills the room there is until it is zoomed.
+    private void OnStageSized(object sender, SizeChangedEventArgs e) => (Large.MaxWidth, Large.MaxHeight) = (e.NewSize.Width, e.NewSize.Height);
+
+    private void OnZoomToggle(object sender, DoubleTappedRoutedEventArgs e) => ZoomTo(Zoom.ZoomFactor > 1.01f ? 1 : 2.5f);
+
+    private void OnPrevious(object sender, RoutedEventArgs e) => Step(-1);
+
+    private void OnNext(object sender, RoutedEventArgs e) => Step(1);
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    private void OnAgain(object sender, RoutedEventArgs e) => _ = LoadAsync();
+
+    private async void OnReveal(object sender, RoutedEventArgs e) => await DoAsync((files, asset, token) => files.RevealAsync(asset, token));
+
+    private async void OnOpenFile(object sender, RoutedEventArgs e) => await DoAsync((files, asset, token) => files.OpenAsync(asset, token));
+
+    private async void OnCopy(object sender, RoutedEventArgs e) =>
+        await DoAsync(async (files, asset, token) => await files.CopyAsync((AssetInfo[])[asset], 1, token));
+
+    /// <summary>Does something with the photo's file and says what came of it, when there is something to say.</summary>
+    private async Task DoAsync(Func<PhotoFiles, AssetInfo, CancellationToken, Task<string?>> what)
+    {
+        if (_files is not { } files || _asset is not { } asset || _backend is not { } backend)
+        {
+            return;
+        }
+
+        Said.Text = "";
+        try
+        {
+            var said = await what(files, asset, backend.Closing);
+            if (_asset == asset)
+            {
+                Said.Text = said ?? "";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex)
+        {
+            backend.Report("Something could not be done with a photo's file", ex);
+            Said.Text = ex.Message;
+        }
+    }
+}

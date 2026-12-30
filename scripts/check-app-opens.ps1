@@ -13,7 +13,11 @@
       3. an engine that is ended is started again, and the window says so while it is;
       4. closing the window ends the app and its engine within 20 seconds, with no error in
          the app's log;
-      5. with the engine missing, the window says why and offers "Try again".
+      5. with the engine missing, the window says why and offers "Try again";
+      6. with photos in the catalog, the window lists them and their folder, a photo opens
+         large with its details, and the app still ends when its window is closed. That last
+         part failed once: with a screen reader attached and a photo opened, the app stayed
+         running, unseen, after its window was gone.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -90,6 +94,65 @@ function Close-App([System.Diagnostics.Process] $app) {
     if ($app.ExitCode -ne 0) { throw "The app ended with code $($app.ExitCode)." }
 }
 
+# Puts photos in a data folder the way a person does, by having the engine watch their folder,
+# and returns when it has cataloged them. The engine is the published one, run without the app.
+function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
+    Add-Type -AssemblyName System.Drawing
+    New-Item -ItemType Directory $photos | Out-Null
+    $shade = 40
+    foreach ($name in $names) {
+        $picture = [System.Drawing.Bitmap]::new(64, 48)
+        $paint = [System.Drawing.Graphics]::FromImage($picture)
+        $paint.Clear([System.Drawing.Color]::FromArgb($shade, 255 - $shade, 128))
+        $paint.Dispose()
+        $picture.Save((Join-Path $photos $name), [System.Drawing.Imaging.ImageFormat]::Png)
+        $picture.Dispose()
+        $shade += 60
+    }
+
+    $token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+    $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $Folder 'engine\NeonSift.Engine.exe'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.Environment['ASPNETCORE_URLS'] = 'http://127.0.0.1:0'
+    $start.Environment['Engine__Token'] = $token
+    $start.Environment['Engine__DataDirectory'] = $data
+    $start.Environment['Engine__StopWhenInputCloses'] = 'true'
+    $engine = [System.Diagnostics.Process]::Start($start)
+    $started.Add($engine)
+
+    $address = $null
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not $address) {
+        $line = $engine.StandardOutput.ReadLineAsync()
+        if (-not $line.Wait([TimeSpan]::FromSeconds(60) - $watch.Elapsed) -or $null -eq $line.Result) { throw 'The engine did not say where it listens.' }
+        if ($line.Result.StartsWith('NEONSIFT-LISTENING ')) { $address = $line.Result.Substring(19).Trim().TrimEnd('/') }
+    }
+
+    $headers = @{ Authorization = "Bearer $token" }
+    [void] (Invoke-RestMethod "$address/api/v1/roots" -Method Post -Headers $headers -ContentType 'application/json' -Body (@{ path = $photos } | ConvertTo-Json))
+    $watch.Restart()
+    do {
+        Start-Sleep -Milliseconds 300
+        $cataloged = @(Invoke-RestMethod "$address/api/v1/roots" -Headers $headers)[0].photos
+        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count) photos in 60 s." }
+    } until ($cataloged -eq $names.Count)
+
+    $engine.StandardInput.Close()
+    if (-not $engine.WaitForExit(20000)) { throw 'The engine that cataloged the photos did not stop.' }
+}
+
+function Invoke-Named([System.Diagnostics.Process] $app, [string] $name) {
+    $app.Refresh()
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $named = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $found = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+    if (-not $found) { throw "The window has nothing named '$name'." }
+    $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 function Assert-NoErrors([string] $data) {
     $log = Join-Path $data 'logs\app.log'
     $errors = if (Test-Path $log) { Select-String -Path $log -Pattern 'Z (Error|Critical) ' }
@@ -154,6 +217,27 @@ try {
     [void] (Wait-Words $app 'NeonSift could not start', 'Try again')
     Close-App $app
     '5. Without its engine it says so and offers to try again'
+
+    $data = Join-Path $work 'data3'
+    $names = 'first.png', 'second.png', 'third.png'
+    Add-Photos $data (Join-Path $work 'Seen') $names
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    $watch.Restart()
+    while (-not ((Get-Words $app) -like 'Seen (*')) {       # with its drive's name, which differs by machine
+        if ($watch.Elapsed.TotalSeconds -gt 20) { throw "The folders do not list 'Seen'. The window says: $((Get-Words $app) -join ' | ')" }
+        Start-Sleep -Milliseconds 150
+    }
+    Invoke-Named $app 'second.png'
+    [void] (Wait-Words $app 'second.png', 'Format: PNG', 'Show in Explorer', 'Close the photo' 20)
+    if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the opened one can still be reached.' }
+    Invoke-Named $app 'Close the photo'
+    [void] (Wait-Words $app $names 20)
+    Invoke-Named $app 'third.png'
+    [void] (Wait-Words $app 'third.png', 'Close the photo' 20)
+    Close-App $app
+    Assert-NoErrors $data
+    '6. With photos: lists them and their folder, opens one, and still ends when closed'
 }
 finally {
     foreach ($process in $started) {

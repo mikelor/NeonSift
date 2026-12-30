@@ -21,6 +21,9 @@ public sealed partial class MainWindow : Window
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
 
+    // How long WinUI gets to end the process by itself once everything of ours is closed.
+    private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
+
     internal MainWindow(Backend backend)
     {
         _backend = backend;
@@ -41,6 +44,9 @@ public sealed partial class MainWindow : Window
         // Raised on any thread. What the engine is doing is read when the window gets to it, so
         // news that waited in line never replaces newer news.
         _backend.Engine.Changed += _ => DispatcherQueue.TryEnqueue(Follow);
+#if DEBUG
+        DebugHooks.Start(this, () => Screens.Content as LibraryPage);
+#endif
         Follow();
     }
 
@@ -127,6 +133,16 @@ public sealed partial class MainWindow : Window
         finally
         {
             // Whatever happened above, the window is gone from the screen: the process must follow.
+            // WinUI does not always end it: with a screen reader (or anything else that reads the
+            // window for accessibility) attached and a photo opened, Exit returns and the process
+            // stays, unseen, and would be the copy the next start hands over to. By now the engine
+            // is stopped and the log is closed, so nothing is lost by ending it outright.
+            new Thread(() =>
+            {
+                Thread.Sleep(LongestExit);
+                PInvoke.TerminateProcess(PInvoke.GetCurrentProcess(), 0);
+            })
+            { IsBackground = true, Name = "Ends the app if closing stalls" }.Start();
             Application.Current.Exit();
         }
     }

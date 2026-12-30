@@ -66,6 +66,64 @@ public static class PhotoText
             ? $"RAW ({mediaType[4..].ToUpperInvariant()})"
             : mediaType.ToUpperInvariant();
 
+    /// <summary>The camera as one name. Most cameras repeat the maker's name in the model.</summary>
+    public static string? Camera(AssetInfo asset) => (asset.CameraMake, asset.CameraModel) switch
+    {
+        (null, null) => null,
+        ({ } make, null) => make,
+        (null, { } model) => model,
+        ({ } make, { } model) => model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? model : $"{make} {model}",
+    };
+
+    /// <summary>"the volume “Trips”", for a sentence; "its volume" when it has no label or is not known yet.</summary>
+    public static string VolumeName(AssetDetail? detail) => detail is { VolumeLabel.Length: > 0 } ? $"the volume “{detail.VolumeLabel}”" : "its volume";
+
+    /// <summary>What the viewer says above the facts when the original cannot be reached, or null.</summary>
+    public static string? Notice(AssetInfo asset, AssetDetail? detail) => asset switch
+    {
+        { IsMissing: true } => $"The file is missing. {Capital(VolumeName(detail))} is connected, but the file is no longer in this folder. If it was moved to a watched folder, the next scan finds it again.",
+        { IsVolumeOnline: false } => $"This photo is on {VolumeName(detail)}, which is not connected. Connect it to scan or open the original.",
+        _ => null,
+    };
+
+    private static string Capital(string text) => char.ToUpper(text[0], CultureInfo.CurrentCulture) + text[1..];
+
+    /// <summary>The facts the viewer lists beside a photo, each with its name. Those of the file come with <paramref name="detail"/>.</summary>
+    public static IReadOnlyList<(string Name, string Value)> Facts(AssetInfo asset, AssetDetail? detail)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        var facts = new List<(string, string)> { ("Taken", CapturedAt(asset)) };
+        if (asset is { Width: { } width, Height: { } height })
+        {
+            facts.Add(("Size", string.Create(culture, $"{width:N0} × {height:N0} ({width * (double)height / 1e6:N1} MP)")));
+        }
+
+        if (Camera(asset) is { } camera)
+        {
+            facts.Add(("Camera", camera));
+        }
+
+        if (asset.LensModel is { } lens)
+        {
+            facts.Add(("Lens", lens));
+        }
+
+        if (asset is { Latitude: { } latitude, Longitude: { } longitude })
+        {
+            facts.Add(("Location", string.Create(culture, $"{latitude:F5}, {longitude:F5}")));
+        }
+
+        facts.Add(("Format", Format(asset.MediaType)));
+        if (detail is not null)
+        {
+            facts.Add(("File size", FileSize(detail.FileSizeBytes)));
+            facts.Add(("Volume", detail.VolumeLabel.Length == 0 ? "Unnamed volume" : detail.VolumeLabel));
+            facts.Add(("Folder", detail.Folder.Length == 0 ? "Top level" : detail.Folder));
+        }
+
+        return facts;
+    }
+
     /// <summary>What a screen reader says for a photo in the grid.</summary>
     public static string Label(AssetInfo asset)
     {

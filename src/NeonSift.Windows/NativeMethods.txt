@@ -13,3 +13,5 @@ GetDpiForWindow
 WM_SETICON
 ICON_BIG
 ICON_SMALL
+TerminateProcess
+GetCurrentProcess

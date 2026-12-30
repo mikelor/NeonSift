@@ -1,0 +1,57 @@
+using System.Globalization;
+using NeonSift.Contracts;
+
+namespace NeonSift.Presentation;
+
+/// <summary>How the library's folders and counts are worded in the native app.</summary>
+public static class LibraryText
+{
+    /// <summary>The line of the folder tree that stands for the whole library.</summary>
+    public const string AllPhotos = "All photos";
+
+    /// <summary>"1 photo", "12,345 photos".</summary>
+    public static string Photos(long count) => count == 1 ? "1 photo" : string.Create(CultureInfo.CurrentCulture, $"{count:N0} photos");
+
+    /// <summary>"3 selected".</summary>
+    public static string Selected(int count) => string.Create(CultureInfo.CurrentCulture, $"{count:N0} selected");
+
+    /// <summary>
+    /// A watched folder as the tree names it: "Trips (Pictures)", or the volume's name for a
+    /// volume that is watched whole. One whose drive is away says so, in words and not by
+    /// color alone.
+    /// </summary>
+    public static string Root(RootInfo root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var volume = root.VolumeLabel.Length == 0 ? "Unnamed volume" : root.VolumeLabel;
+        var name = root.RelativePath.Length == 0 ? volume : $"{FilterText.Leaf(root.RelativePath)} ({volume})";
+        return root.IsOnline ? name : $"{name}, not connected";
+    }
+
+    /// <summary>What a folder of the tree shows the photos of.</summary>
+    public static PhotoFilter In(RootInfo root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        return new PhotoFilter((Guid[])[root.VolumeId], root.RelativePath.Length == 0 ? null : root.RelativePath);
+    }
+
+    /// <summary>The same for a folder inside one that is already shown.</summary>
+    public static PhotoFilter Inside(PhotoFilter folder, string name)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return folder with { Folder = string.IsNullOrEmpty(folder.Folder) ? name : $@"{folder.Folder}\{name}" };
+    }
+
+    /// <summary>
+    /// Where a photo's file is on this computer, or null while its drive is away. The engine
+    /// hands out no full path: it is put together from where the volume is mounted and the
+    /// folder and name the catalog holds.
+    /// </summary>
+    public static string? PathOf(AssetDetail detail, IReadOnlyList<VolumeInfo> volumes)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        ArgumentNullException.ThrowIfNull(volumes);
+        var mount = volumes.FirstOrDefault(volume => volume.VolumeId == detail.Asset.VolumeId && volume.IsOnline)?.MountPath;
+        return mount is null ? null : Path.Combine(mount, detail.Folder, detail.Asset.FileName);
+    }
+}
