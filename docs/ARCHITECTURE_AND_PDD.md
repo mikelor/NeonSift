@@ -1680,7 +1680,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and of the settings Folders, Devices and Engine):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and the settings):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1705,8 +1705,10 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
   running, a missing engine is said, and with photos cataloged it lists them and their folder,
   opens one and still ends when closed. A folder chosen is a filter in use, a search with no
-  model says that search is not ready, and *Show all photos* brings them back. CI runs it on
-  ARM64 and x64.
+  model says that search is not ready, and *Show all photos* brings them back. The search
+  model is offered over the photos, *Get it* goes to its card under Settings, Engine, and
+  Folders, Devices and About each show what they are for; the check downloads nothing and
+  turns no access on. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
@@ -1798,7 +1800,16 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   is no address for a browser here. The words are `DevicesText` and `PairingText`. Seen on
   the test library: access on and off, with the engine started again each time and the
   settings back on Devices; a code and its square, and hiding it. **Not tried yet:** pairing
-  a phone, the list with a device in it, and removing one. About is not built yet (#192).
+  a phone, the list with a device in it, and removing one.
+* **Settings, About** says what NeonSift is, shows its own license, names the two things it
+  uses and does not contain (with whether each is on this computer), and lists everything it
+  is built from. A line opens to its license, one at a time, and to its own third-party
+  notices where it has them; the texts are on the screen only while a line is open. A find
+  box narrows the lists. The Android app's packages and the build's are made when asked for
+  or when something is typed, since they are most of the lines. All of it comes from the
+  inventory inside the app: no request is made to show a license. What is listed is
+  `AboutText`. Seen on the test library: the screen, finding a package, opening its license,
+  and the two longer lists.
 * **An error nothing expects** is put in the app's log and said in place of what could not be
   shown, with *Try again* where asking again can help. The words on screen are the app's own
   and name the log; an exception's text is not shown.

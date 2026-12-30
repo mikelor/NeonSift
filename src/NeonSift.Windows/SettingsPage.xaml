@@ -8,6 +8,7 @@
             <ListViewItem x:Name="PartFolders" Content="Folders" />
             <ListViewItem x:Name="PartDevices" Content="Devices" />
             <ListViewItem x:Name="PartEngine" Content="Engine" />
+            <ListViewItem x:Name="PartAbout" Content="About" />
         </ListView>
         <ContentControl x:Name="Part" Grid.Column="1" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>

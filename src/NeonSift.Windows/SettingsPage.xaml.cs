@@ -10,6 +10,7 @@ internal enum SettingsPart
     Folders,
     Engine,
     Devices,
+    About,
 }
 
 /// <summary>
@@ -22,6 +23,7 @@ public sealed partial class SettingsPage : UserControl
     private FoldersPage? _folders;
     private EnginePage? _engine;
     private DevicesPage? _devices;
+    private AboutPage? _about;
 
     /// <param name="part">The part to open on: the one that was open, when the settings are made anew for an engine that started again.</param>
     internal SettingsPage(Backend backend, SettingsPart part = SettingsPart.Folders)
@@ -35,12 +37,14 @@ public sealed partial class SettingsPage : UserControl
     internal SettingsPart Chosen =>
         ReferenceEquals(Parts.SelectedItem, PartEngine) ? SettingsPart.Engine
         : ReferenceEquals(Parts.SelectedItem, PartDevices) ? SettingsPart.Devices
+        : ReferenceEquals(Parts.SelectedItem, PartAbout) ? SettingsPart.About
         : SettingsPart.Folders;
 
     internal void Go(SettingsPart part) => Parts.SelectedItem = part switch
     {
         SettingsPart.Engine => PartEngine,
         SettingsPart.Devices => PartDevices,
+        SettingsPart.About => PartAbout,
         _ => PartFolders,
     };
 
@@ -61,6 +65,7 @@ public sealed partial class SettingsPage : UserControl
     {
         SettingsPart.Engine => _engine ??= new EnginePage(_backend),
         SettingsPart.Devices => _devices ??= new DevicesPage(_backend),
+        SettingsPart.About => _about ??= new AboutPage(_backend),
         _ => _folders ??= new FoldersPage(_backend),
     };
 }

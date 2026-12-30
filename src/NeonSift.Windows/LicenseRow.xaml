@@ -1,0 +1,24 @@
+<!-- One thing NeonSift is built from. Closed, it is a line; its license is put on the screen only when it is opened. -->
+<UserControl x:Class="NeonSift.WindowsApp.LicenseRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False">
+    <Expander x:Name="Row" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Expanding="OnExpanding" Collapsed="OnCollapsed">
+        <Expander.Header>
+            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="12" Padding="0,6">
+                <TextBlock x:Name="Called" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="By" Grid.Column="1" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="Kind" Grid.Column="2" TextWrapping="Wrap" MaxWidth="220" />
+            </Grid>
+        </Expander.Header>
+        <StackPanel x:Name="Texts" Spacing="8">
+            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" IsTabStop="True" x:Name="TextBox">
+                <TextBlock x:Name="Text" FontFamily="Consolas" FontSize="12" IsTextSelectionEnabled="True" />
+            </ScrollViewer>
+            <Button x:Name="ReadNotices" Click="OnNotices" Visibility="Collapsed" />
+            <ScrollViewer x:Name="NoticesBox" MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" IsTabStop="True" Visibility="Collapsed">
+                <TextBlock x:Name="Notices" FontFamily="Consolas" FontSize="12" IsTextSelectionEnabled="True" />
+            </ScrollViewer>
+        </StackPanel>
+    </Expander>
+</UserControl>
