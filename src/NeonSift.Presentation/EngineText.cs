@@ -54,7 +54,8 @@ public sealed record SetupCard(
 /// <summary>One line of the engine's details.</summary>
 /// <param name="Note">Something more about it, said quietly.</param>
 /// <param name="Problem">Something wrong with it.</param>
-public sealed record EngineFact(string Name, string Value, string? Note = null, string? Problem = null);
+/// <param name="Link">Where more about it is, for the person's browser.</param>
+public sealed record EngineFact(string Name, string Value, string? Note = null, string? Problem = null, SetupLink? Link = null);
 
 /// <summary>An offer the app brings up by itself, once, until the person answers.</summary>
 public sealed record SetupOffer(string Heading, string Text, string Accept);
@@ -128,7 +129,8 @@ public static class EngineText
             new("Operating system", info.OperatingSystem),
             new("Runtime", $"{info.Runtime} {(info.IsNativeAot ? "(Native AOT)" : "(JIT)")}"),
             new("Inference backend", BackendName(info.Backend), info.BackendNote is { } note ? $"Not in use: {note}" : null),
-            new("Search model", info.Model ?? "none", ModelNote(info), ModelProblem(info)),
+            new("Search model", info.Model ?? "none", ModelNote(info), ModelProblem(info),
+                info.ModelProblem is not null || info.SearchProblem is not null ? new SetupLink("How to add the search model", ModelGuide) : null),
             new("Image formats", Formats(info.Decoders)),
             new("Started", info.StartedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)),
         ];

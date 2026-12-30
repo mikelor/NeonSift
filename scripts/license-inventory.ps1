@@ -7,8 +7,8 @@
     Reads the packages the projects actually resolve (direct and transitive) from each
     project's project.assets.json, and each package's own .nuspec and license files from the
     NuGet package folder that file names. Nothing is fetched: it works offline once the
-    solution has been restored, with the Android target of the app included
-    (dotnet restore, without -p:NeonSiftAndroid=false).
+    solution and the Android app, which is not in the solution, have been restored
+    (dotnet restore, then dotnet restore src/NeonSift.Maui).
 
     It writes two files from the same data:
       src/NeonSift.Presentation/Licenses/inventory.json   embedded in the app; the About page reads it
@@ -82,7 +82,7 @@ $packages = @{}      # "Id/Version" -> record
 foreach ($project in @($config.shipped) + @($config.buildOnly)) {
     $assetsPath = Join-Path $root "artifacts/obj/$project/project.assets.json"
     if (-not (Test-Path $assetsPath)) {
-        throw "$project has not been restored ($assetsPath is missing). Run 'dotnet restore' first."
+        throw "$project has not been restored ($assetsPath is missing). Run 'dotnet restore' first, and 'dotnet restore src/NeonSift.Maui' for the Android app."
     }
 
     $assets = Get-Content $assetsPath -Raw | ConvertFrom-Json -AsHashtable
@@ -90,7 +90,7 @@ foreach ($project in @($config.shipped) + @($config.buildOnly)) {
     $ships = $config.shipped -contains $project
 
     if ($project -eq 'NeonSift.Maui' -and -not ($assets.targets.Keys | Where-Object { $_ -match '-android' })) {
-        throw "The app was restored without its Android target, so the Android app's packages are unknown. Run 'dotnet restore src/NeonSift.Maui' (without -p:NeonSiftAndroid=false) first."
+        throw "The Android app's restore names no Android target, so its packages are unknown. Run 'dotnet restore src/NeonSift.Maui' first."
     }
 
     foreach ($key in $assets.libraries.Keys) {

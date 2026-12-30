@@ -26,6 +26,13 @@ public sealed class PhotoTextTests : IDisposable
     }
 
     [Fact]
+    public void Find_similar_is_offered_only_for_a_photo_the_engine_has_made_searchable()
+    {
+        Assert.False(PhotoText.CanBeCompared(LibraryClient.Photo(1, searchable: false)));
+        Assert.True(PhotoText.CanBeCompared(LibraryClient.Photo(1)));
+    }
+
+    [Fact]
     public void A_photo_carries_one_mark_and_missing_wins_over_offline()
     {
         Assert.Null(PhotoText.Mark(LibraryClient.Photo(1)));

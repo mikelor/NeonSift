@@ -44,12 +44,14 @@ public sealed class EngineTextTests : IDisposable
         var missing = Assert.Single(EngineText.Facts(Info(modelProblem: "It is not installed.")), fact => fact.Name == "Search model");
         Assert.Equal("Photos are not being made searchable. It is not installed.", missing.Problem);
         Assert.Contains("added once, below", missing.Note, StringComparison.Ordinal);
+        Assert.Equal(new SetupLink("How to add the search model", EngineText.ModelGuide), missing.Link);     // the guide says how by hand
 
         var half = Assert.Single(EngineText.Facts(Info(searchProblem: "The text half is missing.")), fact => fact.Name == "Search model");
         Assert.StartsWith("Photos are being made searchable, but search itself will not work.", half.Problem, StringComparison.Ordinal);
 
         var fine = Assert.Single(EngineText.Facts(Info(modelNote: "The model changed.")), fact => fact.Name == "Search model");
         Assert.Null(fine.Problem);
+        Assert.Null(fine.Link);
         Assert.Equal("The model changed.", fine.Note);
     }
 

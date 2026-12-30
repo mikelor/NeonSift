@@ -43,9 +43,8 @@ app, with no request to anywhere.
 - Windows 11 (ARM64 or x64)
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - [Aspire CLI](https://aspire.dev) 17 or later
-- The MAUI workloads, for the app: `dotnet workload install maui-windows maui-android`.
-  The Android one also needs the Android SDK and a JDK. To build without it, pass
-  `-p:NeonSiftAndroid=false`
+- Only for the Android app: `dotnet workload install maui-android`, the Android SDK and a
+  JDK. Nothing else needs a workload; the Android app is not in the solution
 - To publish the engine as Native AOT: Visual Studio with the **Desktop development with C++**
   workload, plus the **C++ ARM64 build tools** component on ARM64 machines
 
@@ -60,15 +59,15 @@ resources, their logs, traces and metrics. Open the `web` resource to see the ap
 
 The dashboard also lists `app`, the Windows app, which is not started with the rest: choose
 its start button to open it on the same engine. Run by itself (`dotnet run --project
-src/NeonSift.Maui`, or the published folder below) the app starts an engine of its own, keeps
+src/NeonSift.Windows`, or the published folder below) the app starts an engine of its own, keeps
 it running, and stops it when the window closes; then the catalog is in
-`%LOCALAPPDATA%\NeonSift`, apart from the development one. In the app, **Folders** has a
-folder picker and a photo's details have **Show in Explorer**.
+`%LOCALAPPDATA%\NeonSift`, apart from the development one. In the app, **Settings**, then
+**Folders**, has a folder picker, and a photo's details have **Show in Explorer**.
 
-Open **Folders**, type the path of a folder that holds photos (for example `D:\Photos`) and
-choose **Add folder**. The strip along the bottom counts up as the folder is scanned, and the
-photos appear under **Photos**, newest first. Select a photo to see it larger with its details;
-the arrow keys move between photos.
+In the web host, open **Settings**, **Folders**, type the path of a folder that holds photos
+(for example `D:\Photos`) and choose **Add folder**. The strip along the bottom counts up as
+the folder is scanned, and the photos appear under **Photos**, newest first. Select a photo to
+see it larger with its details; the arrow keys move between photos.
 
 Folders are added from the computer NeonSift runs on, because a folder is named by its path
 there. HEIC, AVIF and camera RAW files need the matching Windows codec extensions; **Engine**
@@ -100,7 +99,7 @@ Without them everything else works; **Engine** says the model is not installed a
 is missing. With them, the strip along the bottom counts photos as they are made searchable.
 Outside Aspire the engine looks in `models` inside its data folder, or wherever
 `Engine:ModelsDirectory` points. A debug build of the Windows app run from the repository
-(`dotnet run --project src/NeonSift.Maui -f net11.0-windows10.0.19041.0`) uses the
+(`dotnet run --project src/NeonSift.Windows`) uses the
 repository's `models` folder when neither of those is there.
 
 ### The Snapdragon NPU
@@ -186,7 +185,7 @@ app. It then shows the computer's certificate fingerprint; pair only if it is th
 To build it and put it on a phone attached with USB or wireless debugging:
 
 ```powershell
-dotnet build src/NeonSift.Maui -f net11.0-android -t:Run
+dotnet build src/NeonSift.Maui -t:Run
 ```
 
 `./scripts/dev-phone.ps1 wifi` attaches a phone over wireless debugging (Settings >
@@ -200,11 +199,15 @@ dotnet build
 ```
 
 ```powershell
-dotnet test -p:NeonSiftAndroid=false
+dotnet test
 ```
 
-The property leaves the Android target out of the app project for the test run. Without it
-`dotnet test` asks that project for a phone to run on, and stops when none is attached.
+Both are for the solution, which holds everything but the Android app. That one is built by
+itself, and needs its workload:
+
+```powershell
+dotnet build src/NeonSift.Maui
+```
 
 Build NeonSift for Windows, the app with the native engine beside it, as a folder that runs
 where it is put:
@@ -213,16 +216,13 @@ where it is put:
 ./scripts/publish-app.ps1
 ```
 
-The folder (`artifacts\app\win-arm64`) is about 558 MB on ARM64 and needs nothing installed
-first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put it in
+The folder (`artifacts\app\win-arm64`) is about 131 MB on ARM64 (measured on a Snapdragon X2
+Elite) and needs nothing installed first. Run `NeonSift.exe` in it. The embedding model is
+not in the folder: the app offers to download it, or put it in
 `%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
 
-Publish the native Windows app that is being built to take its place, and check that it opens
-(it starts the engine, shows the folders and the photos, searches and filters them, and opens each part of Settings):
-
-```powershell
-./scripts/publish-app.ps1 -Native
-```
+Check that the published app opens (it starts the engine, shows the folders and the photos,
+searches and filters them, and opens each part of Settings):
 
 ```powershell
 ./scripts/check-app-opens.ps1
@@ -232,11 +232,11 @@ Publish the native Windows app that is being built to take its place, and check 
 
 To try a clean install (the offers over the photos, the model's download, setting up the
 NPU) nothing of yours has to be deleted. Everything NeonSift keeps is in its data folder, so
-an empty one makes it a new computer. Close NeonSift, then start the published native app on
+an empty one makes it a new computer. Close NeonSift, then start the published app on
 a folder of its own:
 
 ```powershell
-$env:Engine__DataDirectory = "$env:TEMP\neonsift-fresh"; New-Item -ItemType Directory -Force "$env:Engine__DataDirectory\models" | Out-Null; .\artifacts\app-native\win-arm64\NeonSift.exe
+$env:Engine__DataDirectory = "$env:TEMP\neonsift-fresh"; New-Item -ItemType Directory -Force "$env:Engine__DataDirectory\models" | Out-Null; .\artifacts\app\win-arm64\NeonSift.exe
 ```
 
 The variable holds for that PowerShell window only; your own library in
@@ -291,13 +291,13 @@ refuses to remove the framework package while something installed depends on it,
 first removal may be enough without it. Windows keeps these up to date by itself, so try the
 setup soon after. **Set up the NPU** puts it back.
 
-Make the installer from the first folder (the WiX build tools come from NuGet the first time):
+Make the installer from the published app folder (the WiX build tools come from NuGet the first time):
 
 ```powershell
 ./scripts/build-installer.ps1
 ```
 
-The result is `artifacts\installer\NeonSift-<version>-arm64.msi`, about 150 MB. It installs
+The result is `artifacts\installer\NeonSift-<version>-arm64.msi`, about 34 MB. It installs
 for the person who runs it, without an administrator, and is not signed. The version is
 `NeonSiftVersion` in `Directory.Build.props`. Pushing a `v*` tag builds both installers and
 leaves a draft release ([release.yml](.github/workflows/release.yml)).
@@ -340,8 +340,8 @@ dotnet restore src/NeonSift.Maui
 ```
 
 It reads which packages the build resolved, and each package's own license, from the
-restored packages on disk (the restore is without `-p:NeonSiftAndroid=false`, because the
-Android app's packages are listed too). It writes `src/NeonSift.Presentation/Licenses/inventory.json`,
+restored packages on disk (the Android app is restored by itself because it is not in the
+solution, and its packages are listed too). It writes `src/NeonSift.Presentation/Licenses/inventory.json`,
 which the **About** screen shows, and the tables in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); neither is edited by hand. It stops when
 it cannot tell a package's license: say what it is in `eng/licenses/config.json`, with the
@@ -359,8 +359,8 @@ reason. CI runs it with `-Check` and fails when the two files are not what it wo
 | `src/NeonSift.EngineHost` | Starts the engine process and keeps it running, for the app |
 | `src/NeonSift.Presentation` | What the screens share with no UI framework: wording, paging, live updates, the license inventory |
 | `src/NeonSift.UI` | Razor components shared by every front end |
-| `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
-| `src/NeonSift.Windows` | The native Windows app (WinUI 3, Native AOT) that will take `NeonSift.Maui`'s place on Windows. Being built |
+| `src/NeonSift.Maui` | The Android app (.NET MAUI): the Razor screens, paired with a computer. Not in the solution; built by itself |
+| `src/NeonSift.Windows` | The Windows app (WinUI 3, Native AOT), with its own engine. It is what the installer installs |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, tests of what the screens share, UI component tests, web host tests, benchmarks |
 | `scripts/` | Publishing the app, checking that it opens, building the installer, writing the license inventory |

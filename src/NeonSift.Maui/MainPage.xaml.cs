@@ -15,6 +15,6 @@ public partial class MainPage : ContentPage
         Attach(services, e);
     }
 
-    /// <summary>Each platform hooks its own web view up to the thumbnail bridge.</summary>
+    /// <summary>The platform hooks its web view up to the thumbnail bridge.</summary>
     partial void Attach(IServiceProvider services, BlazorWebViewInitializedEventArgs e);
 }

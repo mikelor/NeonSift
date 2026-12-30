@@ -6,6 +6,16 @@ namespace NeonSift.Presentation;
 /// <summary>How facts about a photo are worded, in one place so the grid and the viewer agree.</summary>
 public static class PhotoText
 {
+    /// <summary>
+    /// Whether "find similar" is offered for a photo: only once the engine has made it
+    /// searchable. Offered for another, it would be refused after the person had asked.
+    /// </summary>
+    public static bool CanBeCompared(AssetInfo asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        return asset.IsSearchable;
+    }
+
     /// <summary>"February 2024", or null when the photo has no capture time.</summary>
     public static string? Month(AssetInfo asset) => asset.CapturedAt?.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
 

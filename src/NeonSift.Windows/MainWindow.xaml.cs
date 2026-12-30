@@ -79,7 +79,11 @@ public sealed partial class MainWindow : Window
         if (_session.Generation != before.Generation)
         {
             Strip.Follow(_backend);
-            Screens.Content = new LibraryPage(_backend);
+            // The search, the filters and the folder stay as they were: the engine that started
+            // again has the same catalog.
+            var library = new LibraryPage(_backend, (Screens.Content as LibraryPage)?.History);
+            library.SettingsAsked += GoToSettings;
+            Screens.Content = library;
 
             // Asks again too, and opens on the part that was open: an engine started again from
             // the Engine part comes back to it.
@@ -229,6 +233,17 @@ public sealed partial class MainWindow : Window
     {
         Menu.SelectedItem = MenuSettings;
         (Settings.Content as SettingsPage)?.GoToSetup(npu);
+    }
+
+    // From a message over the photos: "Add a folder", "See what the engine needs".
+    private void GoToSettings(SettingsPart part)
+    {
+        Menu.SelectedItem = MenuSettings;
+        if (Settings.Content is SettingsPage settings)
+        {
+            settings.Go(part);
+            settings.TakeKeyboard();
+        }
     }
 
     private void OnModelNotNow(object sender, RoutedEventArgs e) =>

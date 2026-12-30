@@ -17,6 +17,9 @@ public sealed partial class FactRow : UserControl
         AutomationProperties.SetName(Value, $"{fact.Name}: {fact.Value}");
         Note.Text = fact.Note ?? "";
         Note.Visibility = fact.Note is null ? Visibility.Collapsed : Visibility.Visible;
+        More.Content = fact.Link?.Label ?? "";      // opens in the person's browser, and only when they choose it
+        More.NavigateUri = fact.Link?.Address;
+        More.Visibility = fact.Link is null ? Visibility.Collapsed : Visibility.Visible;
         Problem.Text = fact.Problem ?? "";
         Problem.Visibility = fact.Problem is null ? Visibility.Collapsed : Visibility.Visible;
     }

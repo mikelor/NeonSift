@@ -28,7 +28,7 @@
     stops only processes it started.
 
 .PARAMETER Folder
-    The folder made by scripts/publish-app.ps1 -Native. Default: the machine's own architecture.
+    The folder made by scripts/publish-app.ps1. Default: the machine's own architecture.
 #>
 [CmdletBinding()]
 param([string] $Folder)
@@ -36,10 +36,10 @@ param([string] $Folder)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Folder) {
-    $Folder = Join-Path $root "artifacts\app-native\win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())"
+    $Folder = Join-Path $root "artifacts\app\win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())"
 }
 $exe = Join-Path $Folder 'NeonSift.exe'
-if (-not (Test-Path $exe)) { throw "$exe is not there. Run scripts/publish-app.ps1 -Native first." }
+if (-not (Test-Path $exe)) { throw "$exe is not there. Run scripts/publish-app.ps1 first." }
 if (Test-Path (Join-Path $Folder 'NeonSift.dll')) { throw 'The app was not compiled ahead of time: NeonSift.dll is beside it.' }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes

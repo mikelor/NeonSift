@@ -14,7 +14,6 @@
     <Project Path="src/NeonSift.Contracts/NeonSift.Contracts.csproj" />
     <Project Path="src/NeonSift.Engine/NeonSift.Engine.csproj" />
     <Project Path="src/NeonSift.EngineHost/NeonSift.EngineHost.csproj" />
-    <Project Path="src/NeonSift.Maui/NeonSift.Maui.csproj" />
     <Project Path="src/NeonSift.Presentation/NeonSift.Presentation.csproj" />
     <Project Path="src/NeonSift.ServiceDefaults/NeonSift.ServiceDefaults.csproj" />
     <Project Path="src/NeonSift.UI/NeonSift.UI.csproj" />

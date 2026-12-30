@@ -8,6 +8,7 @@
         <StackPanel Grid.Column="1" Spacing="2">
             <TextBlock x:Name="Value" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
             <TextBlock x:Name="Note" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+            <HyperlinkButton x:Name="More" Padding="0,4,0,4" Visibility="Collapsed" />
             <TextBlock x:Name="Problem" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
         </StackPanel>
     </Grid>

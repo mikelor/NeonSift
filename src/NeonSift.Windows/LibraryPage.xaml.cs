@@ -36,17 +36,18 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private readonly Dictionary<long, TreeViewNode> _roots = [];
     private readonly Action _onContent;
     private PhotoList? _list;
-    private readonly SearchHistory _history = new();
+    private readonly SearchHistory _history;
     private readonly Latest _placing = new();
     private readonly TreeViewNode _all;
     private IReadOnlyList<RootInfo> _rootInfos = [];
-    private SearchQuery _query = SearchQuery.None;
+    private SearchQuery _query;
     private SearchQuery _shown = SearchQuery.None;      // what the photos on screen are of; _query is ahead of it while an answer is waited for
     private SearchResponse? _found;         // what the search on screen came back with
     private string? _searching;             // what to say while a search is waited for
     private int? _current;          // the photo the keyboard is on
     private int? _from;             // where a stretch made with Shift begins when nothing was ticked
     private int? _menuAt;
+    private GridLead? _lead;        // where the button in the message goes
     private bool _moving;
     private bool _refreshing;
     private bool _refreshAgain;
@@ -54,9 +55,16 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private bool _listAgain;
     private readonly Dictionary<TreeViewNode, Task> _opening = [];
 
-    internal LibraryPage(Backend backend)
+    /// <param name="resume">
+    /// The searches of the screen this one takes the place of, when the engine started again:
+    /// the person is where they were, with Back and Forward as they were. A new engine has the
+    /// same catalog, so the search means the same.
+    /// </param>
+    internal LibraryPage(Backend backend, SearchHistory? resume = null)
     {
         _backend = backend;
+        _history = resume ?? new SearchHistory();
+        _query = _history.Current;
         _files = new PhotoFiles(backend);
         InitializeComponent();
 
@@ -96,13 +104,25 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         };
 
         Folders.RootNodes.Add(_all = Node(LibraryText.AllPhotos, PhotoFilter.None, mayHoldMore: false));
-        Folders.SelectedNode = _all;
-        Bar.Show(_query, canGoBack: false, canGoForward: false);
+        if (SearchBox.OpensOnAllPhotos(_query))
+        {
+            Folders.SelectedNode = _all;
+        }
+
+        // Otherwise the search this screen takes up is in a folder or on a drive. Choosing "All
+        // photos" would be the person leaving it; the tree goes to the place once the folders are listed.
+        Bar.Show(_query, _history.CanGoBack, _history.CanGoForward);
         _ = ShowAsync(_query);
         _ = ListRootsAsync();
     }
 
     Backend IPhotoGrid.Backend => _backend;
+
+    /// <summary>The searches made here, for the screen that takes this one's place when the engine starts again.</summary>
+    internal SearchHistory History => _history;
+
+    /// <summary>The person asked for a part of Settings from a message here.</summary>
+    internal event Action<SettingsPart>? SettingsAsked;
 
     public PhotoSelection Selection { get; } = new();
 
@@ -599,11 +619,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             if (turn.IsLatest)
             {
                 Empty();
-                Tell(
-                    SearchText.RefusalHeading(ex.Error),
-                    ex.Error.Code == "search_unavailable"
-                        ? $"{ex.Error.Message} Filters and folders work without it. Settings, Engine shows what search needs."
-                        : ex.Error.Message);
+                Tell(SearchText.RefusalHeading(ex.Error), SearchText.RefusalText(ex.Error), lead: SearchText.RefusalLead(ex.Error));
             }
         }
         catch (Exception ex) when (Retries.IsPassing(ex))
@@ -647,11 +663,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         var note = LibraryText.Note(_shown, list.Count, _found, _searching);
         Count.Text = note.Count;
-        Tell(note.Heading, note.Text, clear: note.OffersClearing);
+        Tell(note.Heading, note.Text, clear: note.OffersClearing, lead: note.Lead);
     }
 
-    private void Tell(string? heading, string? text, bool again = false, bool clear = false)
+    private void Tell(string? heading, string? text, bool again = false, bool clear = false, GridLead? lead = null)
     {
+        _lead = lead;
+        Lead.Content = lead?.Label ?? "";
+        Lead.Visibility = lead is null ? Visibility.Collapsed : Visibility.Visible;
         ClearFilters.Visibility = clear ? Visibility.Visible : Visibility.Collapsed;
         Message.Visibility = heading is null ? Visibility.Collapsed : Visibility.Visible;
         Photos.Visibility = heading is null ? Visibility.Visible : Visibility.Collapsed;
@@ -661,6 +680,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     }
 
     private void OnAgain(object sender, RoutedEventArgs e) => _ = ShowAsync(_query);
+
+    private void OnLead(object sender, RoutedEventArgs e)
+    {
+        if (_lead is { } lead)
+        {
+            SettingsAsked?.Invoke(lead.Part);
+        }
+    }
 
     // More photos, or fewer: every place may hold another photo now, so what was selected by place no longer is.
     private void OnCount(PhotoList list)
@@ -864,7 +891,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         _menuAt ??= _current;       // opened from the keyboard
         var any = Targets(_menuAt).Count > 0;
         MenuOpen.IsEnabled = MenuReveal.IsEnabled = MenuCopy.IsEnabled = any;
-        MenuSimilar.IsEnabled = _menuAt is { } on && _list?.Pages.At(on).Asset is not null;
+        MenuSimilar.IsEnabled = _menuAt is { } on && _list?.Pages.At(on).Asset is { } photo && PhotoText.CanBeCompared(photo);
         MenuSelect.Visibility = _menuAt is null ? Visibility.Collapsed : Visibility.Visible;
         MenuSelect.Text = _menuAt is { } at && Selection.IsSelected(at) ? "Unselect" : "Select";
         MenuNone.IsEnabled = Selection.Count > 0;

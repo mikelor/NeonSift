@@ -43,8 +43,7 @@
   </ItemGroup>
 
   <ItemGroup Label="App">
-    <!-- The Windows app: .NET MAUI and its Blazor web view (MIT). The version the installed
-         maui-windows workload (11.0.0) and spike #25 used. -->
+    <!-- The Android app: .NET MAUI and its Blazor web view (MIT). The version spike #25 used. -->
     <PackageVersion Include="Microsoft.Maui.Controls" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="11.0.0" />
   </ItemGroup>
@@ -52,12 +51,12 @@
   <ItemGroup Label="Native Windows app">
     <!-- WinUI 3 and what it stands on, from the Windows App SDK: Microsoft Software License
          Terms (license.txt in each package), proprietary; the runtime files may be distributed
-         with an application. The same versions MAUI brings to today's Windows app. Not the
+         with an application. The versions MAUI brought to the Windows app of v0.1. Not the
          whole SDK, which would bring its AI libraries. -->
     <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
-    <!-- WinUI depends on it and nothing here uses it. Pinned to what MAUI brings, so that one version is listed. -->
+    <!-- WinUI depends on it and nothing here uses it: the Windows app has no web view. Pinned, so that one version is listed. -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
   </ItemGroup>
 

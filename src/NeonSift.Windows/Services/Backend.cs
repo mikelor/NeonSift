@@ -89,8 +89,32 @@ internal sealed partial class Backend
         var backend = new Backend();
         backend._supervisor?.Start();
         backend._drives.Start();
+
+        // Off the window's thread: a few hundred megabytes of small files take a moment.
+        _ = Task.Run(backend.RemoveOldProfile);
         return backend;
     }
+
+    // What the web view of v0.1 left in the data folder, removed once (design 11.14).
+    private void RemoveOldProfile()
+    {
+        try
+        {
+            if (OldWebViewProfile.Remove(AppPaths.DataDirectory))
+            {
+                LogOldProfileRemoved(Path.Combine(AppPaths.DataDirectory, OldWebViewProfile.FolderName));
+            }
+        }
+#pragma warning disable CA1031 // Housekeeping that must never end the app: whatever went wrong is in the log, and the next start tries again.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Note("The folder the earlier NeonSift's web view left could not be removed", ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Removed the web view profile an earlier NeonSift left: {Folder}")]
+    private partial void LogOldProfileRemoved(string folder);
 
     /// <summary>Whether this app started the engine, and so can start it again. An engine the AppHost started is the AppHost's.</summary>
     public bool CanRestartEngine => _supervisor is not null;

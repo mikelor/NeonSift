@@ -77,6 +77,14 @@ public static class SearchBox
         return IsSamePlace(folder, shown.Filter) ? null : shown with { Filter = shown.Filter with { Volumes = folder.Volumes, Folder = folder.Folder } };
     }
 
+    /// <summary>
+    /// Whether a screen that takes up a search has its tree start on "All photos". It does when
+    /// the search is everywhere. A search in a folder or on a drive must not: choosing "All
+    /// photos" there would be the person leaving the place, and the search taken up after an
+    /// engine started again would lose it. The tree goes to the place once the folders are listed.
+    /// </summary>
+    public static bool OpensOnAllPhotos(SearchQuery taken) => InFolder(taken, PhotoFilter.None) is null;
+
     /// <summary>Whether two filters narrow to the same drives and folder, whatever else they narrow by.</summary>
     public static bool IsSamePlace(PhotoFilter one, PhotoFilter other)
     {

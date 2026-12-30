@@ -4,10 +4,10 @@
     own "engine" folder beside it.
 
 .DESCRIPTION
-    Publishes the app (self-contained: it carries .NET and the Windows App SDK, so nothing has
-    to be installed first) and the engine (Native AOT), puts the engine under engine\ in the
-    app's folder, and says how large the result is. Run NeonSift.exe in that folder; copying
-    the folder to another machine of the same architecture is the whole installation in v0.1
+    Publishes the app (src\NeonSift.Windows: WinUI 3, compiled ahead of time, carrying the
+    Windows App SDK, so nothing has to be installed first) and the engine (Native AOT), puts
+    the engine under engine\ in the app's folder, and says how large the result is. Run
+    NeonSift.exe in that folder; scripts/build-installer.ps1 makes the installer from it
     (design 11).
 
     The embedding model is not part of the folder (it is too large and has its own license).
@@ -19,11 +19,7 @@
     build each on a machine of that architecture (CI does).
 
 .PARAMETER Output
-    Where the folder goes. Default: artifacts\app\<rid>, or artifacts\app-native\<rid> with -Native.
-
-.PARAMETER Native
-    Publishes the native app that is being built (src\NeonSift.Windows, design 11.14) in place
-    of the one that is installed today. Not for people yet: it has no screens for the photos.
+    Where the folder goes. Default: artifacts\app\<rid>.
 
 .EXAMPLE
     ./scripts/publish-app.ps1
@@ -32,13 +28,12 @@
 param(
     [ValidateSet('win-arm64', 'win-x64')]
     [string] $Rid = "win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())",
-    [string] $Output,
-    [switch] $Native
+    [string] $Output
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $Output) { $Output = Join-Path $root "artifacts\$($Native ? 'app-native' : 'app')\$Rid" }
+if (-not $Output) { $Output = Join-Path $root "artifacts\app\$Rid" }
 $Output = [System.IO.Path]::GetFullPath($Output)
 
 # Only ever clear a folder this script made: one that is empty, or has NeonSift.exe in it.
@@ -49,12 +44,7 @@ if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
 $engineOut = Join-Path $Output 'engine'
 
-if ($Native) {
-    dotnet publish (Join-Path $root 'src\NeonSift.Windows') -c Release -r $Rid -o $Output
-}
-else {
-    dotnet publish (Join-Path $root 'src\NeonSift.Maui') -c Release -f net11.0-windows10.0.19041.0 -r $Rid --self-contained -o $Output
-}
+dotnet publish (Join-Path $root 'src\NeonSift.Windows') -c Release -r $Rid -o $Output
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the app failed.' }
 
 dotnet publish (Join-Path $root 'src\NeonSift.Engine') -c Release -r $Rid -o $engineOut
