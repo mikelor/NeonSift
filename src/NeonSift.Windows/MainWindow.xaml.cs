@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;     // the height of ours
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;     // as the app is, whatever Windows is set to
 
-        SingleInstance.OwnWindow = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        SingleInstance.Own(WinRT.Interop.WindowNative.GetWindowHandle(this));
         WindowIcon.Apply(SingleInstance.OwnWindow);
         Place();
 

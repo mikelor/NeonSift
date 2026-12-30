@@ -41,7 +41,9 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
 
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _gate = new();
-    private readonly HashSet<Action> _saidFailed = [];
+    private readonly HashSet<Action> _saidFailed = [];      // only of those still listening
+    private Action? _statusChanged;
+    private Action? _contentChanged;
     private Task? _running;
     private DateTimeOffset _lastContentChange = DateTimeOffset.MinValue;
     private (long Assets, long Browsable, int Thumbnailed) _seen;
@@ -57,13 +59,21 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
     public IReadOnlyList<VolumeInfo> Volumes { get; private set; } = [];
 
     /// <summary>The status or the connection changed. Raised a few times a second at most.</summary>
-    public event Action? StatusChanged;
+    public event Action? StatusChanged
+    {
+        add => Listen(ref _statusChanged, value);
+        remove => StopListening(ref _statusChanged, value);
+    }
 
     /// <summary>
     /// What the grid shows may have changed: photos were added or became browsable, or a
     /// volume came or went. Raised every two seconds at most while a scan runs.
     /// </summary>
-    public event Action? ContentChanged;
+    public event Action? ContentChanged
+    {
+        add => Listen(ref _contentChanged, value);
+        remove => StopListening(ref _contentChanged, value);
+    }
 
     /// <summary>Starts listening, once. Safe to call from every component that needs it.</summary>
     public void Start()
@@ -72,6 +82,40 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
         {
             _running ??= Task.WhenAll(WatchStatusAsync(), WatchVolumesAsync());
         }
+    }
+
+    private void Listen(ref Action? listeners, Action? listener)
+    {
+        lock (_gate)
+        {
+            listeners += listener;
+        }
+    }
+
+    // A screen that has gone is let go of whole: this lives longer than any screen.
+    private void StopListening(ref Action? listeners, Action? listener)
+    {
+        lock (_gate)
+        {
+            listeners -= listener;
+            _saidFailed.RemoveWhere(failed => !IsListening(failed));
+        }
+    }
+
+    private bool IsListening(Action listener) =>
+        Among(_statusChanged, listener) || Among(_contentChanged, listener);
+
+    private static bool Among(Action? listeners, Action listener)
+    {
+        foreach (var one in Delegate.EnumerateInvocationList(listeners))
+        {
+            if (one == listener)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A listener's mistake must not end the watch: nothing on screen would say that it had.
@@ -86,10 +130,11 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
             catch (Exception ex)
             {
                 // Once for each: one that fails on every status would fill the log during a scan.
+                // One that stopped listening while it was being told is not remembered.
                 bool first;
                 lock (_gate)
                 {
-                    first = _saidFailed.Add(listener);
+                    first = !IsListening(listener) || _saidFailed.Add(listener);
                 }
 
                 if (first)
@@ -121,7 +166,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
                         NoteContent(status);
                     }
 
-                    Tell(StatusChanged);
+                    Tell(_statusChanged);
                 }
 
                 return;     // the stream ended on its own: nothing more will come
@@ -129,7 +174,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
             catch (Exception ex) when (IsEngineTrouble(ex))
             {
                 IsConnected = false;
-                Tell(StatusChanged);
+                Tell(_statusChanged);
             }
             catch (OperationCanceledException)
             {
@@ -186,7 +231,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
         {
             _seen = now;
             _lastContentChange = moment;
-            Tell(ContentChanged);
+            Tell(_contentChanged);
         }
     }
 
@@ -207,7 +252,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
                     _volumeState = state;
                     if (!first)
                     {
-                        Tell(ContentChanged);
+                        Tell(_contentChanged);
                     }
                 }
             }

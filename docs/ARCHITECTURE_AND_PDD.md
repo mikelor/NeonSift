@@ -1682,16 +1682,19 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell)
   words, is `EngineSession` and `EngineNotice` in `NeonSift.EngineHost`, and the status strip's
   words are `StatusText` in `NeonSift.Presentation`. Both Windows apps use them.
 * **One copy for each data folder**, across both apps: either brings the other's window forward.
+  The window carries a mark with the name of its data folder, so with copies open on two folders
+  the right one is found.
   The drive notices, the window's icon and the paths are one set of files, which today's app
   borrows from the new project until the switch.
 * **Closing** cancels what is loading, then closes the live view, the drive notices and the
-  engine. Each is given 15 s, and one that fails or hangs is logged and passed over, so the app
-  always ends (`ClosingSteps`).
+  engine, and last the logs. Each is given 15 s, and one that fails or hangs is logged and passed
+  over. Writing that to the log has the same limit, since the disk may be what is stuck. So the
+  app always ends (`ClosingSteps`).
 * **The app keeps a log of its own**, `logs\app.log` beside the engine's, with what it could not
   do and what stopped it.
 * **Colors** are the style guide's, dark always, and Windows' own in high contrast.
 * **`scripts/check-app-opens.ps1`** opens the published app and reads its window as a screen
-  reader would: it opens, a second copy ends, an ended engine comes back, closing leaves nothing
+  reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
   running, a missing engine is said. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.

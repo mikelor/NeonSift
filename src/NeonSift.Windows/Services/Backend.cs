@@ -109,10 +109,19 @@ internal sealed partial class Backend
                 {
                     await _supervisor.DisposeAsync().ConfigureAwait(false);
                 }
-            })).ConfigureAwait(false);
+            }),
 
-        _engineLog.Dispose();
-        _appLog.Dispose();
+            // Steps like the others: closing a log waits for a write that may be stuck.
+            ("closing the engine's log", () =>
+            {
+                _engineLog.Dispose();
+                return Task.CompletedTask;
+            }),
+            ("closing the app's log", () =>
+            {
+                _appLog.Dispose();
+                return Task.CompletedTask;
+            })).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{What}")]

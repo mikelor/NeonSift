@@ -149,6 +149,61 @@ public sealed class LibraryWatcherTests
         Assert.Equal(2, log.Errors);        // once for each that fails, however often it does
     }
 
+    private sealed class FailingScreen
+    {
+        public void OnChanged() => throw new InvalidOperationException("this screen always fails");
+    }
+
+    // On its own, so that nothing in the test's frame still holds the screen afterwards.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (WeakReference Screen, Action Leave) Open(LibraryWatcher watcher)
+    {
+        var screen = new FailingScreen();
+        watcher.StatusChanged += screen.OnChanged;
+        watcher.ContentChanged += screen.OnChanged;
+        var weak = new WeakReference(screen);
+        return (weak, () => Leave(watcher, weak));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void Leave(LibraryWatcher watcher, WeakReference weak)
+    {
+        var screen = (FailingScreen)weak.Target!;
+        watcher.StatusChanged -= screen.OnChanged;
+        watcher.ContentChanged -= screen.OnChanged;
+    }
+
+    [Fact]
+    public async Task A_screen_that_failed_is_let_go_of_once_it_stops_listening()
+    {
+        var client = new LibraryClient();
+        var log = new ErrorLog();
+        await using var watcher = new LibraryWatcher(client, TimeProvider.System, log, TimeSpan.FromMilliseconds(20));
+        var (screen, leave) = Open(watcher);
+        var statuses = 0;
+        watcher.StatusChanged += () => Interlocked.Increment(ref statuses);
+        watcher.Start();
+
+        // The same method on both events is one listener that fails, and is logged once.
+        client.Statuses.Writer.TryWrite(new Idle(5, 5, 0));
+        client.Statuses.Writer.TryWrite(new Idle(6, 6, 0));
+        await UntilAsync(() => Volatile.Read(ref statuses) == 2);
+        Assert.Equal(1, log.Errors);
+
+        leave();
+        await UntilAsync(() =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            return !screen.IsAlive;
+        });
+
+        // The others still hear.
+        client.Statuses.Writer.TryWrite(new Idle(7, 7, 0));
+        await UntilAsync(() => Volatile.Read(ref statuses) == 3);
+        Assert.Equal(1, log.Errors);
+    }
+
     private sealed class ErrorLog : ILogger
     {
         private int _errors;

@@ -8,7 +8,8 @@
     empty data folder of its own, and reads the window the way a screen reader does:
 
       1. the window opens, and says "No photos yet", which it can only have from its engine;
-      2. a second copy ends by itself and leaves the first alone;
+      2. a second copy ends by itself and brings the first one's window back, and not that of a
+         copy on another data folder;
       3. an engine that is ended is started again, and the window says so while it is;
       4. closing the window ends the app and its engine within 20 seconds, with no error in
          the app's log;
@@ -76,6 +77,12 @@ function Get-Engines([System.Diagnostics.Process] $app) {
     @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($app.Id) AND Name = 'NeonSift.Engine.exe'" | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction Ignore })
 }
 
+function Get-Window([System.Diagnostics.Process] $app) {
+    $app.Refresh()
+    if ($app.HasExited) { throw "The app ended with code $($app.ExitCode)." }
+    [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+}
+
 function Close-App([System.Diagnostics.Process] $app) {
     $app.Refresh()
     if (-not $app.CloseMainWindow()) { throw 'The window could not be asked to close.' }
@@ -99,7 +106,25 @@ try {
     $second = Start-App $exe $data
     if (-not $second.WaitForExit(15000)) { throw 'A second copy on the same data folder stayed open.' }
     if ($app.HasExited) { throw 'The second copy ended the first.' }
-    '2. A second copy ended by itself'
+
+    # With a copy on another data folder in front, the first one's window is still the one meant.
+    $other = Start-App $exe (Join-Path $work 'other')
+    [void] (Wait-Words $other 'No photos yet')
+    (Get-Window $app).SetWindowVisualState('Minimized')
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ((Get-Window $app).Current.WindowVisualState -ne 'Minimized') {
+        if ($watch.Elapsed.TotalSeconds -gt 5) { throw 'The window could not be minimized.' }
+        Start-Sleep -Milliseconds 100
+    }
+    $second = Start-App $exe $data
+    if (-not $second.WaitForExit(15000)) { throw 'A second copy on the same data folder stayed open.' }
+    $watch.Restart()
+    while ((Get-Window $app).Current.WindowVisualState -eq 'Minimized') {
+        if ($watch.Elapsed.TotalSeconds -gt 5) { throw "A second copy did not bring back the window that is on its own data folder." }
+        Start-Sleep -Milliseconds 100
+    }
+    Close-App $other
+    '2. A second copy ended by itself and brought back the window on its data folder'
 
     $before = Get-Engines $app
     if ($before.Count -ne 1) { throw "The app has $($before.Count) engines." }

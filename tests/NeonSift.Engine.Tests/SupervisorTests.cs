@@ -1181,6 +1181,54 @@ public sealed class HostLogicTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_reaches_every_step_and_returns_when_reporting_hangs_or_fails(bool hangs)
+    {
+        using var stuck = new ManualResetEventSlim();
+        var done = new List<string>();
+        var reports = 0;
+        Task Step(string name)
+        {
+            done.Add(name);
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            await ClosingSteps.RunAsync(
+                TimeSpan.FromMilliseconds(200),
+                (_, _) =>
+                {
+                    Interlocked.Increment(ref reports);
+                    if (!hangs)
+                    {
+                        throw new IOException("the log cannot be written");
+                    }
+
+                    stuck.Wait();       // as a write to a stalled disk does, holding its thread
+                },
+                ("fails", () => throw new InvalidOperationException()),
+                ("stopping the engine", () => Step("engine")),
+                ("fails too", () => throw new InvalidOperationException()),
+                ("closing the log hangs", () =>
+                {
+                    stuck.Wait();
+                    return Task.CompletedTask;
+                }),
+                ("last", () => Step("last")))
+                .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+            Assert.Equal(["engine", "last"], done);
+            Assert.Equal(1, reports);       // not tried again: each try could take the whole limit
+        }
+        finally
+        {
+            stuck.Set();
+        }
+    }
+
+    [Theory]
     [InlineData(96u, 2560, 1400, 1320, 880, 640, 480)]
     [InlineData(144u, 2560, 1400, 1980, 1320, 960, 720)]
     [InlineData(192u, 1920, 1040, 1920, 1040, 1280, 960)]     // a small screen at 200 percent: what there is room for

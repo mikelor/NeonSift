@@ -13,7 +13,7 @@ public partial class App : Application
     {
         if (!SingleInstance.TryClaim(AppPaths.DataDirectory))
         {
-            SingleInstance.ShowTheOther();
+            SingleInstance.ShowTheOther(AppPaths.DataDirectory);
             Environment.Exit(0);
         }
 

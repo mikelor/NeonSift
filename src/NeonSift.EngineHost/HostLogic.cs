@@ -77,18 +77,32 @@ public static class ClosingSteps
     /// Does everything there is to do before the app ends, in order. A step that fails or
     /// takes longer than <paramref name="limit"/> is reported and the next one follows: the
     /// window is already gone from the screen, so nothing here may keep the app from ending.
+    /// That goes for the reporting too, which writes to a disk that may be what is stuck: it
+    /// has the same limit, and once it has used it up nothing more is reported.
     /// </summary>
     public static async Task RunAsync(TimeSpan limit, Action<string, Exception> report, params (string Name, Func<Task> Do)[] steps)
     {
+        var canReport = true;
         foreach (var (name, step) in steps)
         {
             try
             {
                 await Task.Run(step).WaitAsync(limit).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (canReport)
             {
-                report(name, ex);
+                try
+                {
+                    await Task.Run(() => report(name, ex)).WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    canReport = false;
+                }
+            }
+            catch (Exception)
+            {
+                // There is nobody left to tell.
             }
         }
     }
