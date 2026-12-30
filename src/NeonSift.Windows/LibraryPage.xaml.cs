@@ -83,6 +83,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         Bar.Changed += Go;
         Bar.BackAsked += Back;
         Bar.ForwardAsked += Forward;
+        Bar.FolderAsked += () => Folders.Focus(FocusState.Keyboard);       // a folder is chosen in the tree
 
         // Also when a control under the mouse took the press for itself, as the photos and the tree do.
         Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnAnyPress), handledEventsToo: true);

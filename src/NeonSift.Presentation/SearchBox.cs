@@ -53,6 +53,17 @@ public static class SearchBox
     }
 
     /// <summary>
+    /// The search once Escape is pressed in the box: the words go, and the photo being compared
+    /// with. The filters stay. They are set apart from the box, each with its own way off, and
+    /// a key pressed in the box must not take away what was chosen elsewhere.
+    /// </summary>
+    public static SearchQuery Escaped(SearchQuery shown)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        return shown with { Text = string.Empty, SimilarTo = null };
+    }
+
+    /// <summary>
     /// What is chosen of a list once one of it is ticked or unticked. Always in the order of
     /// the list, so that the same things chosen are the same filter whatever order they were
     /// ticked in.

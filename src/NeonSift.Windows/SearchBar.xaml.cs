@@ -27,8 +27,12 @@ public sealed partial class SearchBar : UserControl
     private SearchQuery _query = SearchQuery.None;
     private IReadOnlyList<VolumeInfo> _volumes = [];
     private FilterChoices _choices = new([], []);
+    private string? _note;      // why the lists may not be all there is, when the engine did not say
     private bool _setting;      // the bar itself is ticking boxes and setting days, not the person
     private string? _set;       // the words the bar itself put in the box, until the box has said so
+    private bool _unfitted;     // what the filters say changed while one was open
+    private string _fitted = "";    // what the filters said when the bar was last made to fit
+    private AppBarButton? _next;    // where the keyboard goes once the button it is on is gone
     private string? _likeKey;   // the picture shown of the photo being compared with
 
     public SearchBar() => InitializeComponent();
@@ -39,6 +43,9 @@ public sealed partial class SearchBar : UserControl
     internal event Action? BackAsked;
 
     internal event Action? ForwardAsked;
+
+    /// <summary>The person asked to choose a folder, which is done in the tree.</summary>
+    internal event Action? FolderAsked;
 
     internal void Start(Backend backend)
     {
@@ -70,11 +77,8 @@ public sealed partial class SearchBar : UserControl
         Box.PlaceholderText = query.SimilarTo is null ? "Describe a photo: dog on a beach, red car at night" : "Or describe a photo in words";
         ShowAll.Visibility = query.IsActive || query.HasFilters ? Visibility.Visible : Visibility.Collapsed;
         ShowLike(query.SimilarTo);
-        ShowChips();
-        if (FiltersFlyout.IsOpen)
-        {
-            Tick();
-        }
+        ShowSlots();
+        Tick();
     }
 
     internal void FocusBox()
@@ -84,7 +88,7 @@ public sealed partial class SearchBar : UserControl
     }
 
     /// <summary>For when the button that was pressed is gone with what it cleared: the keyboard goes on from here.</summary>
-    internal void FocusFilters() => FiltersButton.Focus(FocusState.Programmatic);
+    internal void FocusFilters() => TakenButton.Focus(FocusState.Programmatic);
 
     // ---- the words ----
 
@@ -122,7 +126,10 @@ public sealed partial class SearchBar : UserControl
         }
         else if (e.Key == VirtualKey.Escape && (_query.IsActive || Box.Text.Length > 0))
         {
-            Clear();
+            // The words go, and the photo being compared with. The filters stay: they are in
+            // view all the time now, and each has a button of its own. What is left is SearchBox's to say.
+            Put("");
+            Changed?.Invoke(new SearchChange(SearchBox.Escaped(_query)));
             e.Handled = true;
         }
     }
@@ -148,7 +155,7 @@ public sealed partial class SearchBar : UserControl
         }
     }
 
-    // Everything goes, the filters too, as in today's app: this is "Show all photos".
+    // Everything goes, the filters too: this is "Show all photos".
     private void Clear()
     {
         Put("");
@@ -209,36 +216,164 @@ public sealed partial class SearchBar : UserControl
 
     // ---- the filters in use ----
 
-    private void ShowChips()
+    // What each says and whether it is in use is FilterText's to say, where it is tested.
+    private void ShowSlots()
     {
-        Chips.Children.Clear();
-        foreach (var chip in FilterText.Chips(_query.Filter, _volumes))
+        var slots = FilterText.Slots(_query.Filter, _volumes);
+        foreach (var slot in slots)
         {
-            var button = new Button { Content = $"{chip.Text}  ✕", Padding = new Thickness(10, 3, 10, 3), Tag = chip };
-            AutomationProperties.SetName(button, $"Remove filter: {chip.Detail ?? chip.Text}");
-            ToolTipService.SetToolTip(button, chip.Detail is null ? "Remove this filter" : $"{chip.Detail}. Click to remove this filter.");
-            button.Click += OnChip;
-            Chips.Children.Add(button);
+            var (button, off) = Buttons(slot.Kind);
+            button.Label = slot.Label;
+            (button.DynamicOverflowOrder, off.DynamicOverflowOrder) = (slot.GivesWay, slot.GivesWay);     // the two go under "More" together
+            ToolTipService.SetToolTip(button, slot.Detail ?? Hint(slot.Kind));
+            AutomationProperties.SetHelpText(button, slot.Detail ?? "");      // the names, when the label only counts them
+            off.Label = slot.Removal;       // read out, and shown when the bar has put it under "More"
+            off.Tag = slot;
+            off.Visibility = slot.InUse ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(off, slot.Removal);
+            ToolTipService.SetToolTip(off, slot.Removal);
         }
 
-        ChipsRow.Visibility = Chips.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void OnChip(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: FilterChip chip })
+        var said = string.Join('\n', slots.Select(slot => slot.Label));
+        if (!string.Equals(said, _fitted, StringComparison.Ordinal))
         {
-            Filter(chip.Without);
-            FocusFilters();     // the chip is gone
+            _fitted = said;
+            Refit();
         }
     }
+
+    // The bar puts under "More" what does not fit, and takes it back only when it is itself
+    // made wider: not when a filter taken off leaves room. So it is made to fit anew. Not
+    // while a list is open, though: the button the list hangs from could move from under it.
+    private void Refit()
+    {
+        if (AnyOpen())
+        {
+            _unfitted = true;
+            return;
+        }
+
+        // Fitting anew takes the buttons out and puts them back, and the keyboard would be
+        // left nowhere: it goes back to the button it was on, once that is in place again.
+        var held = _next ?? Held();
+        _next = null;
+        _unfitted = false;
+        Filters.IsDynamicOverflowEnabled = false;
+        Filters.IsDynamicOverflowEnabled = true;
+        Filters.UpdateLayout();     // now, and not at the bar's leisure: a button focused before it is moved loses the keyboard again
+        if (held is not null)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => held.Focus(FocusState.Programmatic));
+        }
+    }
+
+    // The filter's button the keyboard is on, if it is on one.
+    private AppBarButton? Held() =>
+        XamlRoot is { } root && FocusManager.GetFocusedElement(root) is AppBarButton button && Filters.PrimaryCommands.Contains(button) ? button : null;
+
+    // One stop for Tab, with the arrow keys between the filters, as a toolbar is. The bar
+    // leaves each of its buttons a stop of its own unless the part that holds them is told.
+    private void OnFiltersLoaded(object sender, RoutedEventArgs e)
+    {
+        // Shortcut: this depends on the name of a part of CommandBar's template. Check it when
+        // WinUI is upgraded; the log says when it is not found, and Tab then stops on each button.
+        if (Part(Filters, "PrimaryItemsControl") is Control held)
+        {
+            held.TabFocusNavigation = KeyboardNavigationMode.Once;
+        }
+        else
+        {
+            _backend?.Note("The filters are not one stop for Tab", new InvalidOperationException("CommandBar has no part called PrimaryItemsControl."));
+        }
+    }
+
+    private static FrameworkElement? Part(DependencyObject within, string called)
+    {
+        for (var at = 0; at < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(within); at++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(within, at);
+            if (child is FrameworkElement element && element.Name == called)
+            {
+                return element;
+            }
+
+            if (Part(child, called) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    // Asked of the lists themselves and not counted as they open and close: one taken down
+    // without saying it closed would leave a count that never comes back to nought.
+    private bool AnyOpen() =>
+        TakenButton.Flyout?.IsOpen == true || DriveButton.Flyout?.IsOpen == true || CameraButton.Flyout?.IsOpen == true || TypeButton.Flyout?.IsOpen == true;
+
+    private void OnFilterClosed(object? sender, object e)
+    {
+        if (_unfitted)
+        {
+            Refit();
+        }
+    }
+
+    private static string Hint(FilterKind kind) => kind switch
+    {
+        FilterKind.Taken => "Narrow the photos by the day they were taken",
+        FilterKind.Drive => "Narrow the photos by the drive they are on",
+        FilterKind.Folder => "Choose a folder in the tree",
+        FilterKind.Camera => "Narrow the photos by the camera that took them",
+        _ => "Narrow the photos by the kind of file",
+    };
+
+    private (AppBarButton Button, AppBarButton Off) Buttons(FilterKind kind) => kind switch
+    {
+        FilterKind.Taken => (TakenButton, TakenOff),
+        FilterKind.Drive => (DriveButton, DriveOff),
+        FilterKind.Folder => (FolderButton, FolderOff),
+        FilterKind.Camera => (CameraButton, CameraOff),
+        _ => (TypeButton, TypeOff),
+    };
+
+    private void OnOff(object sender, RoutedEventArgs e)
+    {
+        if (sender is AppBarButton { Tag: FilterSlot slot })
+        {
+            _next = Buttons(slot.Kind).Button;      // the button pressed is gone
+            Filter(slot.Without);
+            if (_next is { } left && !_unfitted)
+            {
+                // The bar was not made to fit anew, so nothing took the keyboard there. It is
+                // taken now, and not left to pull the keyboard away at some later fitting.
+                _next = null;
+                left.Focus(FocusState.Programmatic);
+            }
+        }
+    }
+
+    private void OnFolder(object sender, RoutedEventArgs e) => FolderAsked?.Invoke();
 
     private void Filter(PhotoFilter filter) => Changed?.Invoke(new SearchChange(_query with { Filter = filter }));
 
     // ---- choosing filters ----
 
-    // Asked each time the filters are opened: a scan may have found a new camera since.
-    private async void OnFiltersOpening(object? sender, object e)
+    // Asked each time a filter is opened: a scan may have found a new camera since.
+    // Nothing may leave this: it is called by the list as it opens, and what it lets out ends the app.
+    private async void OnFilterOpening(object? sender, object e)
+    {
+        try
+        {
+            await AskChoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            _backend?.Report("A filter's list could not be shown", ex);
+        }
+    }
+
+    private async Task AskChoicesAsync()
     {
         ShowChoices();
         if (_backend is not { } backend)
@@ -258,9 +393,9 @@ public sealed partial class SearchBar : UserControl
             }
 
             (_choices, _volumes) = (await choices, await volumes);
-            FiltersNote.Visibility = Visibility.Collapsed;
+            _note = null;
             ShowChoices();
-            ShowChips();
+            ShowSlots();
         }
         catch (OperationCanceledException)
         {
@@ -271,8 +406,8 @@ public sealed partial class SearchBar : UserControl
             backend.Note("What there is to filter by could not be listed", ex);
             if (turn.IsLatest)
             {
-                FiltersNote.Text = "The engine is not answering, so these may not be all there is. Close this and open it again to ask anew.";
-                FiltersNote.Visibility = Visibility.Visible;
+                _note = "The engine is not answering, so these may not be all there is. Close this and open it again to ask anew.";
+                ShowChoices();
             }
         }
         catch (Exception ex)
@@ -280,13 +415,13 @@ public sealed partial class SearchBar : UserControl
             backend.Report("What there is to filter by could not be shown", ex);
             if (turn.IsLatest)
             {
-                FiltersNote.Text = $"These may not be all there is. {Backend.SeeLog}";
-                FiltersNote.Visibility = Visibility.Visible;
+                _note = $"These may not be all there is. {Backend.SeeLog}";
+                ShowChoices();
             }
         }
     }
 
-    // The drives' names, for the filters in use, before the filters are ever opened. Asked
+    // The drives' names, for the filters in use, before a filter is ever opened. Asked
     // until there is an answer: without it a drive chosen has no name to be shown by.
     private async Task NameDrivesAsync()
     {
@@ -305,7 +440,7 @@ public sealed partial class SearchBar : UserControl
                     if (_volumes.Count == 0)        // unless the filters were opened meanwhile, and asked themselves
                     {
                         _volumes = volumes;
-                        ShowChips();
+                        ShowSlots();
                     }
 
                     return;
@@ -336,14 +471,14 @@ public sealed partial class SearchBar : UserControl
         // lead to a camera whose photos have gone.
         var unknown = filter.Volumes.Where(id => _volumes.All(volume => volume.VolumeId != id)).Select(id => (id, FilterText.Volume(null))).ToArray();
         var known = _volumes.Select(volume => (volume.VolumeId, FilterText.Volume(volume) + (volume.IsOnline ? null : " (not connected)")));
-        Fill(Drives, unknown.Concat(known).ToArray(), _volumes.Count > 1 || unknown.Length > 0,      // with one drive there is nothing to choose
+        Fill(Drives, unknown.Concat(known).ToArray(), "No drive holds photos yet.",
             now => now.Volumes, (now, chosen) => now with { Volumes = chosen, Folder = null });
 
-        Fill(Cameras, With(_choices.Cameras, filter.Cameras).Select(camera => (camera, camera)).ToArray(), true,
+        Fill(Cameras, With(_choices.Cameras, filter.Cameras).Select(camera => (camera, camera)).ToArray(), "No photo read so far names its camera.",
             now => now.Cameras, (now, chosen) => now with { Cameras = chosen });
 
         var types = _choices.FileTypes.Any(type => type.StartsWith("raw:", StringComparison.Ordinal)) ? _choices.FileTypes.Prepend(PhotoFilter.AnyRaw).ToArray() : _choices.FileTypes;
-        Fill(Types, With(types, filter.FileTypes).Select(type => (type, FilterText.FileType(type))).ToArray(), true,
+        Fill(Types, With(types, filter.FileTypes).Select(type => (type, FilterText.FileType(type))).ToArray(), "No photos yet.",
             now => now.FileTypes, (now, chosen) => now with { FileTypes = chosen });
         Tick();
     }
@@ -351,19 +486,19 @@ public sealed partial class SearchBar : UserControl
     private static string[] With(IReadOnlyList<string> choices, IReadOnlyList<string> chosen) => chosen.Except(choices).Concat(choices).ToArray();
 
     /// <summary>
-    /// One list of things to tick, several at once. The first child of the panel is its
-    /// heading. The boxes are made once for each opening and follow the search from then on
-    /// (<see cref="Tick"/>), so that the keyboard stays on the box that was just ticked.
+    /// One list of things to tick, several at once. The boxes are made once for each opening
+    /// and follow the search from then on (<see cref="Tick"/>), so that the keyboard stays on
+    /// the box that was just ticked.
     /// </summary>
-    private void Fill<T>(StackPanel panel, IReadOnlyList<(T Value, string Name)> choices, bool offered, Func<PhotoFilter, IReadOnlyList<T>> chosen, Func<PhotoFilter, T[], PhotoFilter> with)
+    private void Fill<T>(StackPanel panel, IReadOnlyList<(T Value, string Name)> choices, string none, Func<PhotoFilter, IReadOnlyList<T>> chosen, Func<PhotoFilter, T[], PhotoFilter> with)
         where T : notnull
     {
-        while (panel.Children.Count > 1)
+        panel.Children.Clear();
+        if ((_note ?? (choices.Count == 0 ? none : null)) is { } said)
         {
-            panel.Children.RemoveAt(1);
+            panel.Children.Add(new TextBlock { Text = said, TextWrapping = TextWrapping.Wrap, Foreground = Foreground });
         }
 
-        panel.Visibility = offered && choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (value, name) in choices)
         {
             Func<PhotoFilter, bool> isChosen = filter => chosen(filter).Contains(value);

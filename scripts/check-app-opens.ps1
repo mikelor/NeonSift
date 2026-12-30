@@ -18,7 +18,10 @@
          large with its details, and the app still ends when its window is closed. That last
          part failed once: with a screen reader attached and a photo opened, the app stayed
          running, unseen, after its window was gone;
-      7. a folder chosen in the tree is a filter in use, a search with no model installed says
+      7. every filter is in the toolbar without anything being opened, in a window of 1024 by
+         768, and in a narrow window with a filter in use is there or under "More"; the arrow keys move between
+         the filters and Tab leaves them in one press; a folder chosen in the tree is a
+         filter in use there, a search with no model installed says
          that search is not ready, and "Show all photos" brings every photo back;
       8. the search model is offered over the photos, "Get it" goes to its card under
          Settings, Engine, where nothing has been downloaded, and Folders, Devices and About
@@ -204,6 +207,85 @@ function Wait-Like([System.Diagnostics.Process] $app, [string] $like, [int] $sec
     }
 }
 
+Add-Type -Namespace NeonSiftCheck -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+public struct Rect { public int Left, Top, Right, Bottom; }
+'@
+
+# Asks for a size and says the one the window took: it has a smallest size of its own. Sizes
+# are as the app counts them, before the screen's scaling: on a screen at 200% a window of
+# 1024 by 768 is 2048 by 1536 of the screen's own dots.
+function Set-Size([System.Diagnostics.Process] $app, [int] $width, [int] $height) {
+    $app.Refresh()
+    $scale = [NeonSiftCheck.Win]::GetDpiForWindow($app.MainWindowHandle) / 96.0
+    [void] [NeonSiftCheck.Win]::MoveWindow($app.MainWindowHandle, 0, 0, [int] ($width * $scale), [int] ($height * $scale), $true)
+    Start-Sleep -Milliseconds 800
+    $rect = Get-Place $app
+    "$([int] (($rect.Right - $rect.Left) / $scale)) by $([int] (($rect.Bottom - $rect.Top) / $scale))"
+}
+
+function Get-Place([System.Diagnostics.Process] $app) {
+    $app.Refresh()
+    $rect = [NeonSiftCheck.Win+Rect]::new()
+    [void] [NeonSiftCheck.Win]::GetWindowRect($app.MainWindowHandle, [ref] $rect)
+    $rect
+}
+
+function Get-Names([System.Diagnostics.Process] $app) {
+    $app.Refresh()
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+}
+
+# Every filter can be reached: in the toolbar, or under its "More" when the window is narrow.
+# Says how many were under "More".
+function Assert-Filters([System.Diagnostics.Process] $app, [string] $size) {
+    # Each by its whole name, or its name and what it is set to: "Folders", the tree, is not "Folder".
+    $filters = 'Taken', 'Drive', 'Folder', 'Camera', 'File type'
+    $have = Get-Names $app
+    $under = @($filters | Where-Object { $filter = $_; -not ($have | Where-Object { $_ -eq $filter -or $_ -like "${filter}: *" }) })
+    if ($under) {
+        $more = Find-Named $app 'More options*'
+        $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 800
+        $names = Get-Names $app
+        $lost = @($under | Where-Object { $filter = $_; -not ($names | Where-Object { $_ -eq $filter -or $_ -like "${filter}: *" }) })
+        if ($lost) { throw "At $size the filters '$($lost -join "', '")' are neither in the toolbar nor under More. The window has: $($names -join ' | ')" }
+        (Find-Named $app 'Less*').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 500
+    }
+    $under.Count
+}
+
+function Get-Focused() {
+    try { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' }
+}
+
+# The arrow keys move between the filters and Tab leaves them in one press. Keys go to the
+# window in front, so this says so, and tries nothing, when the window cannot be brought there.
+function Test-FilterKeys([System.Diagnostics.Process] $app) {
+    $app.Refresh()
+    [void] [NeonSiftCheck.Win]::SetForegroundWindow($app.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    if ([NeonSiftCheck.Win]::GetForegroundWindow() -ne $app.MainWindowHandle) { return 'the keys were not tried, as the window could not be brought to the front' }
+    Add-Type -AssemblyName System.Windows.Forms
+    (Find-Named $app 'Taken').SetFocus()
+    Start-Sleep -Milliseconds 300
+    foreach ($step in @('{RIGHT}', 'Drive'), @('{RIGHT}', 'Folder'), @('{LEFT}', 'Drive')) {
+        [System.Windows.Forms.SendKeys]::SendWait($step[0])
+        Start-Sleep -Milliseconds 300
+        if ((Get-Focused) -ne $step[1]) { throw "After $($step[0]) among the filters the keyboard is on '$(Get-Focused)', not on '$($step[1])'." }
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Start-Sleep -Milliseconds 300
+    if ('Taken', 'Drive', 'Folder', 'Camera', 'File type' -contains (Get-Focused)) { throw "Tab among the filters went to another filter, '$(Get-Focused)': the toolbar is not one stop." }
+    'the arrow keys move between them and Tab leaves them in one press'
+}
+
 function Assert-NoErrors([string] $data) {
     $log = Join-Path $data 'logs\app.log'
     $errors = if (Test-Path $log) { Select-String -Path $log -Pattern 'Z (Error|Critical) ' }
@@ -289,9 +371,22 @@ try {
     # The check's data folder has no model, so filters must work and search must say why it cannot.
     $app = Start-App $exe $data
     [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    $was = Get-Place $app
+    $wide = Set-Size $app 1024 768       # the size of CI's screen, where a button was once out of view
+    [void] (Wait-Words $app 'Taken', 'Drive', 'Folder', 'Camera', 'File type')      # whole names: "Folders", the tree, is not "Folder"
+    $keys = Test-FilterKeys $app
+    [void] [NeonSiftCheck.Win]::MoveWindow($app.MainWindowHandle, $was.Left, $was.Top, $was.Right - $was.Left, $was.Bottom - $was.Top, $true)      # as it was, for what follows
+    Start-Sleep -Milliseconds 800
     Wait-Like $app 'Seen (*'
     (Find-Named $app 'Seen (*').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-Like $app 'Remove filter: *'
+    # Narrow, with a filter in use, so that not every filter fits in the toolbar.
+    $small = Set-Size $app 480 700
+    $under = Assert-Filters $app $small
+    if ($under -eq 0) { throw "At $small every filter was still in the toolbar, so what goes under More was not tried." }
+    if (-not ((Get-Words $app) -like 'Remove filter: *')) { throw "At $small the filter in use was not in the toolbar." }
+    [void] [NeonSiftCheck.Win]::MoveWindow($app.MainWindowHandle, $was.Left, $was.Top, $was.Right - $was.Left, $was.Bottom - $was.Top, $true)
+    Start-Sleep -Milliseconds 800
     [void] (Wait-Words $app (@('Seen', '3 photos', 'Show all photos') + $names) -seconds 20)
     (Find-Named $app 'Search photos by describing them').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('a red door')
     [void] (Wait-Words $app 'Search is not ready' -seconds 20)
@@ -300,7 +395,7 @@ try {
     if ((Get-Words $app) -like 'Remove filter: *') { throw '"Show all photos" left a filter in use.' }
     Close-App $app
     Assert-NoErrors $data
-    '7. A folder is a filter in use, search without a model says so, and all photos come back'
+    "7. Every filter is in the toolbar at $wide, and at $small with a folder chosen, where $under went under More and were found there; $keys; a folder is one in use, search without a model says so, and all photos come back"
 
     # Settings, read and not changed: the check downloads nothing and opens nothing to the network.
     $app = Start-App $exe $data
