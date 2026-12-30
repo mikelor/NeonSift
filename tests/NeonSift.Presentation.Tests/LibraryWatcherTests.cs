@@ -113,7 +113,7 @@ public sealed class LibraryWatcherTests
     }
 
     [Fact]
-    public async Task A_listener_that_throws_is_logged_and_neither_ends_the_watch_nor_keeps_the_others_from_hearing()
+    public async Task A_listener_that_throws_is_logged_once_and_neither_ends_the_watch_nor_keeps_the_others_from_hearing()
     {
         var client = new LibraryClient();
         var log = new ErrorLog();
@@ -146,7 +146,7 @@ public sealed class LibraryWatcherTests
             await UntilAsync(() => Volatile.Read(ref contents) == before + 1);
         }
 
-        Assert.Equal(6, log.Errors);
+        Assert.Equal(2, log.Errors);        // once for each that fails, however often it does
     }
 
     private sealed class ErrorLog : ILogger

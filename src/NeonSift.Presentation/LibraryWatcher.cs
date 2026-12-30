@@ -12,7 +12,7 @@ namespace NeonSift.Presentation;
 /// The events are raised on background threads, and two can be raised at the same time. A
 /// listener moves to its own window's thread before it touches anything on screen
 /// (<c>InvokeAsync</c> in Blazor, the <c>DispatcherQueue</c> in WinUI). One that throws is
-/// logged; the watch goes on and the other listeners still hear.
+/// logged, once; the watch goes on and the other listeners still hear.
 /// </para>
 /// </summary>
 public sealed partial class LibraryWatcher : IAsyncDisposable
@@ -41,6 +41,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
 
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _gate = new();
+    private readonly HashSet<Action> _saidFailed = [];
     private Task? _running;
     private DateTimeOffset _lastContentChange = DateTimeOffset.MinValue;
     private (long Assets, long Browsable, int Thumbnailed) _seen;
@@ -84,7 +85,17 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                LogListenerFailed(ex);
+                // Once for each: one that fails on every status would fill the log during a scan.
+                bool first;
+                lock (_gate)
+                {
+                    first = _saidFailed.Add(listener);
+                }
+
+                if (first)
+                {
+                    LogListenerFailed(ex);
+                }
             }
         }
     }
