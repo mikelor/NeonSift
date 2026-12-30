@@ -21,6 +21,9 @@ internal static class Trial
     /// <summary>Where to write measurements (<c>--measure</c>); the window then scrolls by itself.</summary>
     public static string? MeasureTo { get; } = Argument("--measure");
 
+    /// <summary>With <c>--fail-every n</c>, every nth page or picture fails, to see that the grid recovers.</summary>
+    private static readonly int s_failEvery = int.TryParse(Argument("--fail-every"), out var every) ? every : 0;
+
     public static HttpClient Http { get; private set; } = new();
 
     public static NeonSiftHttpClient Client { get; private set; } = new(Http);
@@ -35,7 +38,7 @@ internal static class Trial
             NullLogger<EngineSupervisor>.Instance,
             logPath: log.Path);
 
-        Http = new HttpClient(new EngineConnectionHandler(supervisor, TimeSpan.FromSeconds(60)) { InnerHandler = new SocketsHttpHandler() })
+        Http = new HttpClient(new EngineConnectionHandler(supervisor, TimeSpan.FromSeconds(60)) { InnerHandler = new Failing(s_failEvery) { InnerHandler = new SocketsHttpHandler() } })
         {
             BaseAddress = EngineConnectionHandler.Placeholder,
             Timeout = Timeout.InfiniteTimeSpan,
@@ -45,11 +48,32 @@ internal static class Trial
         return supervisor;
     }
 
+    /// <summary>What a request that may well work the next time ends in: the engine restarting, or an answer cut off.</summary>
+    public static bool IsPassing(Exception ex) => ex is HttpRequestException or IOException or System.Text.Json.JsonException;
+
+    /// <summary>How long to wait before the next try: a second, then twice as long each time, up to 15.</summary>
+    public static TimeSpan PauseAfter(int failures) => TimeSpan.FromSeconds(Math.Min(15, Math.Pow(2, Math.Min(failures, 5) - 1)));
+
     public static void Note(string line)
     {
         if (Data is { } data)
         {
             File.AppendAllText(Path.Combine(data, "trial.log"), $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+        }
+    }
+
+    private sealed class Failing(int every) : DelegatingHandler
+    {
+        private int _asked;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // Not the first page: without that there is no grid to look at.
+            var path = request.RequestUri!.PathAndQuery;
+            var counts = every > 0 && (path.Contains("/thumbs/", StringComparison.Ordinal) || (path.Contains("skip=", StringComparison.Ordinal) && !path.Contains("skip=0&", StringComparison.Ordinal)));
+            return counts && Interlocked.Increment(ref _asked) % every == 0
+                ? Task.FromException<HttpResponseMessage>(new HttpRequestException("Failed on purpose."))
+                : base.SendAsync(request, cancellationToken);
         }
     }
 

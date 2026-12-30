@@ -59,12 +59,15 @@ window.m={
  // The part of the page between what sticks to the top and the bar at the bottom, and how much of it pictures cover.
  room(){const h=Math.max(0,...[...document.querySelectorAll('.ns-header,.ns-search')].map(e=>e.getBoundingClientRect().bottom));
   const b=document.querySelector('.ns-statusbar')?.getBoundingClientRect().top??innerHeight;return [h,b]},
- covered(){const [t,b]=this.room();let d=0;for(const c of document.querySelectorAll('.ns-cell')){const r=c.getBoundingClientRect(),h=Math.min(r.bottom,b)-Math.max(r.top,t),i=c.querySelector('img');if(h>0&&i&&i.complete&&i.naturalWidth)d+=h*r.width}return d},
- full(){const [t,b]=this.room();return (b-t)*document.documentElement.clientWidth},
+ covered(){const [t,b]=this.room();let d=0;for(const c of document.querySelectorAll('.ns-cell')){const r=c.getBoundingClientRect(),h=Math.min(r.bottom,b)-Math.max(r.top,t),i=c.querySelector('img');if(h>0&&(i?i.complete&&i.naturalWidth:c.querySelector('.ns-blank')))d+=h*r.width}   // .ns-blank: an unreadable photo, with nothing to draw
+  return d},
+ // What pictures cover when none is missing, worked out from the layout as Measure.cs does.
+ full(){const [t,b]=this.room(),c=[...document.querySelectorAll('.ns-cell')].map(e=>e.getBoundingClientRect()).filter(r=>r.height);if(!c.length)return 0;
+  const row=c.filter(r=>Math.abs(r.top-c[0].top)<1),next=c.find(r=>r.top>c[0].top+1);const pitch=next?next.top-c[0].top:c[0].height;return row.reduce((s,r)=>s+r.width,0)*c[0].height/pitch*(b-t)},
  frame:()=>new Promise(r=>requestAnimationFrame(r)),
- async pictures(){while(this.covered()<.93*this.full())await this.frame()},
+ async pictures(){while(!this.full()||this.covered()<.98*this.full())await this.frame()},
  async jump(y){const s=performance.now();scrollTo(0,y);await this.frame();await this.frame();await this.pictures();return performance.now()-s},
- async scroll(v){scrollTo(0,100000);await this.frame();await this.frame();await this.pictures();const f=[],s=performance.now(),from=scrollY;const full=this.covered();let l=s,a=0,b=0;
+ async scroll(v){scrollTo(0,100000);await this.frame();await this.frame();await this.pictures();const f=[],s=performance.now(),from=scrollY;const full=this.full();let l=s,a=0,b=0;
   while(performance.now()-s<5000){scrollTo(0,from+(performance.now()-s)/1000*v);await this.frame();const n=performance.now();f.push(n-l);l=n;a+=full;b+=Math.max(0,full-this.covered())}
   f.sort((x,y)=>x-y);return `scroll ${v} frames/s ${(f.length/5).toFixed(0)} median ${f[f.length>>1].toFixed(1)} p99 ${f[Math.floor(f.length*.99)].toFixed(1)} worst ${f[f.length-1].toFixed(1)} blank ${(100*b/a).toFixed(1)}%`}};1"""
 
@@ -93,7 +96,7 @@ async def run_today(view):
         have = await js('[document.documentElement.clientWidth,m.room()[1]-m.room()[0],devicePixelRatio]')
         user.SetWindowPos(h, 0, 0, 0, int(r.right - r.left + (want[0] - have[0]) * have[2]), int(r.bottom - r.top + (want[1] - have[1]) * have[2]), 0x16)
         await asyncio.sleep(1.5)
-        print('  view', await js('innerWidth+"x"+innerHeight+" height "+document.documentElement.scrollHeight+" room "+m.room()'), flush=True)
+        print('  view', await js('innerWidth+"x"+innerHeight+" height "+document.documentElement.scrollHeight+" covered at rest "+(100*m.covered()/m.full()).toFixed(1)+"%"'), flush=True)
         rnd = random.Random(7); tall = await js('document.documentElement.scrollHeight-innerHeight'); jumps = []
         for _ in range(30): jumps.append(await js(f'm.jump({rnd.random() * tall})')); await asyncio.sleep(.1)
         jumps.sort(); print(f'  jump median {jumps[15]:.0f} p90 {jumps[26]:.0f} worst {jumps[-1]:.0f}', flush=True)

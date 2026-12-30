@@ -114,10 +114,25 @@ public sealed partial class PhotoCell : UserControl
         var loading = _loading = new CancellationTokenSource();
         try
         {
-            var picture = await Pictures.LoadAsync(key, keep: true, loading.Token);
-            if (!loading.IsCancellationRequested)
+            for (var failures = 1; ; failures++)
             {
-                Picture.Source = picture;
+                try
+                {
+                    var picture = await Pictures.LoadAsync(key, keep: true, loading.Token);
+                    if (!loading.IsCancellationRequested)
+                    {
+                        Picture.Source = picture;
+                    }
+
+                    return;
+                }
+                catch (Exception ex) when (Trial.IsPassing(ex))
+                {
+                    Trial.Note($"picture {key}, failure {failures}: {ex.Message}");
+                }
+
+                // For as long as this cell shows this photo.
+                await Task.Delay(Trial.PauseAfter(failures), loading.Token);
             }
         }
         catch (OperationCanceledException)
@@ -126,7 +141,7 @@ public sealed partial class PhotoCell : UserControl
         }
         catch (Exception ex)
         {
-            Trial.Note($"picture {key}: {ex.Message}");
+            Trial.Note($"picture {key}: {ex}");       // not a picture; trying again would not help
         }
     }
 }

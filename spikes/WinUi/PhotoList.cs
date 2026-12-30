@@ -20,6 +20,9 @@ public sealed partial class PhotoItem(PhotoList list, int index) : INotifyProper
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>Whether a cell is waiting for this photo.</summary>
+    internal bool IsAwaited => PropertyChanged is not null;
+
     internal void Fill(AssetInfo asset, string? month)
     {
         (Asset, Month) = (asset, month);
@@ -72,18 +75,41 @@ public sealed partial class PhotoList(PhotoFilter filter, int total, DispatcherQ
 
     private async Task LoadAsync(int page)
     {
-        try
+        for (var failures = 1; ; failures++)
         {
-            // One photo more than the page, to know whether its first one begins a month.
-            var lead = page > 0 ? 1 : 0;
-            var got = await Trial.Client.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter);
-            Fill(got, lead == 1 && got.Items.Count > 0 ? MonthOf(got.Items[0]) : null, lead);
+            try
+            {
+                // One photo more than the page, to know whether its first one begins a month.
+                var lead = page > 0 ? 1 : 0;
+                var got = await Trial.Client.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter);
+                Fill(got, lead == 1 && got.Items.Count > 0 ? MonthOf(got.Items[0]) : null, lead);
+                return;
+            }
+            catch (Exception ex) when (Trial.IsPassing(ex))
+            {
+                Trial.Note($"page {page}, failure {failures}: {ex.Message}");
+            }
+
+            await Task.Delay(Trial.PauseAfter(failures));
+            if (!IsAwaited(page))
+            {
+                _pages.Remove(page);        // nobody is looking; asked for again when somebody is
+                return;
+            }
         }
-        catch (HttpRequestException ex)
+    }
+
+    private bool IsAwaited(int page)
+    {
+        for (var i = page * PageSize; i < Math.Min(Count, (page + 1) * PageSize); i++)
         {
-            Trial.Note($"page {page}: {ex.Message}");
-            _pages.Remove(page);        // asked for again the next time it is looked at
+            if (_items[i] is { IsAwaited: true })
+            {
+                return true;
+            }
         }
+
+        return false;
     }
 
     private void Fill(AssetPage got, string? previous, int lead = 0)

@@ -27,7 +27,7 @@ internal sealed class Measure(MainWindow window)
 
         await Task.Delay(1500);
         var view = window.Grid.ScrollView;
-        Add($"view {view.ViewportWidth:F0}x{view.ViewportHeight:F0} height {view.ExtentHeight:F0} cells {PhotoCell.Live.Count}");
+        Add($"view {view.ViewportWidth:F0}x{view.ViewportHeight:F0} height {view.ExtentHeight:F0} covered at rest {100 * Covered() / Full():F1}%");
 
         // The same places in the same order as in the other app.
         var random = new Random(7);
@@ -81,7 +81,7 @@ internal sealed class Measure(MainWindow window)
     private async Task ScrollAsync(ScrollView view, int speed)
     {
         var from = view.VerticalOffset;
-        var full = Covered().Drawn;
+        var full = Full();
         var frames = new List<double>();
         double blank = 0, seen = 0;
         var started = Stopwatch.GetTimestamp();
@@ -94,7 +94,7 @@ internal sealed class Measure(MainWindow window)
             frames.Add(Stopwatch.GetElapsedTime(last, now).TotalMilliseconds);
             last = now;
             seen += full;
-            blank += Math.Max(0, full - Covered().Drawn);
+            blank += Math.Max(0, full - Covered());
         }
 
         frames.Sort();
@@ -104,35 +104,50 @@ internal sealed class Measure(MainWindow window)
     /// <summary>Waits until every cell in view has its picture.</summary>
     private async Task PicturesAsync()
     {
-        // Nearly all of it: the gaps between photos are not covered by anything.
-        while (window.Grid.ScrollView is not { ViewportHeight: > 0 } view || Covered().Drawn < 0.93 * view.ViewportHeight * view.ViewportWidth)
+        // Nearly all of it: where the gaps fall changes a little with the place.
+        while (Full() is var full && (full == 0 || Covered() < 0.98 * full))
         {
             await FrameAsync();
         }
     }
 
-    /// <summary>How much of the view is covered by cells, and how much by cells with their picture, in square units.</summary>
-    private (double All, double Drawn) Covered()
+    /// <summary>
+    /// What photos cover when none is missing: the view without the gaps between them. Worked out from
+    /// the layout, and not from the cells there are, because a cell the grid has yet to make is blank too.
+    /// </summary>
+    private double Full()
+    {
+        if (window.Grid.ScrollView is not { } view || PhotoCell.Live.FirstOrDefault(c => c.ActualHeight > 0) is not { } cell)
+        {
+            return 0;
+        }
+
+        const double Gap = 3;
+        var columns = Math.Floor((view.ViewportWidth + Gap + 0.5) / (cell.ActualWidth + Gap));
+        return columns * cell.ActualWidth * view.ViewportHeight * cell.ActualHeight / (cell.ActualHeight + Gap);
+    }
+
+    /// <summary>How much of the view is covered by photos that are drawn, now.</summary>
+    private double Covered()
     {
         var view = window.Grid.ScrollView;
         if (view is null)
         {
-            return (0, 0);
+            return 0;
         }
 
-        double all = 0, drawn = 0;
+        double drawn = 0;
         foreach (var cell in PhotoCell.Live)
         {
             var top = cell.TransformToVisual(view).TransformPoint(new Point(0, 0)).Y;
             var height = Math.Min(top + cell.ActualHeight, view.ViewportHeight) - Math.Max(top, 0);
-            if (cell.Item is not null && height > 0)
+            if (height > 0 && cell.IsDrawn)
             {
-                all += height * cell.ActualWidth;
-                drawn += cell.IsDrawn ? height * cell.ActualWidth : 0;
+                drawn += height * cell.ActualWidth;
             }
         }
 
-        return (all, drawn);
+        return drawn;
     }
 
     private static Task FrameAsync()
