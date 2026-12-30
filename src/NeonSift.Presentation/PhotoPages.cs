@@ -52,7 +52,7 @@ public sealed class PhotoPages
 {
     public const int PageSize = 100;
 
-    private readonly INeonSiftClient _client;
+    private readonly INeonSiftClient? _client;      // null for a list that is whole from the start
     private readonly TimeProvider _time;
     private readonly CancellationToken _closing;
     private readonly Action<string, Exception>? _report;
@@ -62,7 +62,7 @@ public sealed class PhotoPages
     private readonly Dictionary<int, Task> _pages = [];
     private int _age;
 
-    private PhotoPages(INeonSiftClient client, PhotoFilter filter, TimeProvider time, CancellationToken closing, Action<string, Exception>? report, Func<int, TimeSpan>? pause)
+    private PhotoPages(INeonSiftClient? client, PhotoFilter filter, TimeProvider time, CancellationToken closing, Action<string, Exception>? report, Func<int, TimeSpan>? pause)
     {
         (_client, Filter, _time, _closing, _report) = (client, filter, time, closing, report);
         _pause = pause ?? Retries.PauseAfter;
@@ -102,6 +102,26 @@ public sealed class PhotoPages
         return pages;
     }
 
+    /// <summary>
+    /// What a search found, as a list like any other, in the order found. It is whole from the
+    /// start: nothing is fetched, nothing changes when the library does, and no month is
+    /// marked, since the photos are in order of likeness and not of time.
+    /// </summary>
+    public static PhotoPages Found(IReadOnlyList<AssetInfo> photos, PhotoFilter? within = null)
+    {
+        ArgumentNullException.ThrowIfNull(photos);
+        var pages = new PhotoPages(null, within ?? PhotoFilter.None, TimeProvider.System, CancellationToken.None, null, null) { Count = photos.Count };
+        for (var index = 0; index < photos.Count; index++)
+        {
+            pages.At(index).Fill(photos[index], null);
+        }
+
+        return pages;
+    }
+
+    /// <summary>Whether this is what a search found (<see cref="Found"/>) and not the catalog in order of time.</summary>
+    public bool IsFound => _client is null;
+
     public PhotoSlot At(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -119,6 +139,11 @@ public sealed class PhotoPages
     /// <summary>Fetches the page a place is on, once. Never fails: a page is tried again until it is there or nobody looks.</summary>
     public Task NeedAsync(int index)
     {
+        if (_client is null)
+        {
+            return Task.CompletedTask;
+        }
+
         var page = index / PageSize;
         lock (_gate)
         {
@@ -139,6 +164,11 @@ public sealed class PhotoPages
     /// </summary>
     public Task RefreshAsync()
     {
+        if (_client is null)
+        {
+            return Task.CompletedTask;
+        }
+
         List<Task> asked;
         lock (_gate)
         {
@@ -166,7 +196,7 @@ public sealed class PhotoPages
             {
                 // One photo more than the page, to know whether its first one begins a month.
                 var lead = page > 0 ? 1 : 0;
-                var got = await _client.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter, _closing).ConfigureAwait(true);
+                var got = await _client!.GetAssetsAsync((page * PageSize) - lead, PageSize + lead, Filter, _closing).ConfigureAwait(true);
                 if (IsOld(age))
                 {
                     return;     // asked before a refresh; the answer after it is the one to show

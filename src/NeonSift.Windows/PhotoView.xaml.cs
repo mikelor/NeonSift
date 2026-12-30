@@ -28,6 +28,9 @@ public sealed partial class PhotoView : UserControl
     /// <summary>Closed, with the place of the photo that was last shown.</summary>
     internal event Action<int>? Closed;
 
+    /// <summary>The person asked for photos that look like the one shown.</summary>
+    internal event Action<AssetInfo>? SimilarAsked;
+
     internal bool IsOpen => Visibility == Visibility.Visible;
 
     internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
@@ -272,6 +275,14 @@ public sealed partial class PhotoView : UserControl
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
     private void OnAgain(object sender, RoutedEventArgs e) => _ = LoadAsync();
+
+    private void OnSimilar(object sender, RoutedEventArgs e)
+    {
+        if (_asset is { } asset)
+        {
+            SimilarAsked?.Invoke(asset);
+        }
+    }
 
     private async void OnReveal(object sender, RoutedEventArgs e) => await DoAsync((files, asset, token) => files.RevealAsync(asset, token));
 

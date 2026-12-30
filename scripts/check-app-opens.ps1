@@ -17,7 +17,9 @@
       6. with photos in the catalog, the window lists them and their folder, a photo opens
          large with its details, and the app still ends when its window is closed. That last
          part failed once: with a screen reader attached and a photo opened, the app stayed
-         running, unseen, after its window was gone.
+         running, unseen, after its window was gone;
+      7. a folder chosen in the tree is a filter in use, a search with no model installed says
+         that search is not ready, and "Show all photos" brings every photo back.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -153,6 +155,24 @@ function Invoke-Named([System.Diagnostics.Process] $app, [string] $name) {
     $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Find-Named([System.Diagnostics.Process] $app, [string] $like) {
+    $app.Refresh()
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $found = $all | Where-Object { $_.Current.Name -like $like } | Select-Object -First 1
+    if (-not $found) { throw "The window has nothing named like '$like'." }
+    $found
+}
+
+# Waits for something whose name only begins in a known way: a folder with its drive's name.
+function Wait-Like([System.Diagnostics.Process] $app, [string] $like, [int] $seconds = 20) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not ((Get-Words $app) -like $like)) {
+        if ($watch.Elapsed.TotalSeconds -gt $seconds) { throw "The window showed nothing like '$like' within $seconds s. It says: $((Get-Words $app) -join ' | ')" }
+        Start-Sleep -Milliseconds 150
+    }
+}
+
 function Assert-NoErrors([string] $data) {
     $log = Join-Path $data 'logs\app.log'
     $errors = if (Test-Path $log) { Select-String -Path $log -Pattern 'Z (Error|Critical) ' }
@@ -223,11 +243,7 @@ try {
     Add-Photos $data (Join-Path $work 'Seen') $names
     $app = Start-App $exe $data
     [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
-    $watch.Restart()
-    while (-not ((Get-Words $app) -like 'Seen (*')) {       # with its drive's name, which differs by machine
-        if ($watch.Elapsed.TotalSeconds -gt 20) { throw "The folders do not list 'Seen'. The window says: $((Get-Words $app) -join ' | ')" }
-        Start-Sleep -Milliseconds 150
-    }
+    Wait-Like $app 'Seen (*'        # with its drive's name, which differs by machine
     Invoke-Named $app 'second.png'
     [void] (Wait-Words $app 'second.png', 'Format: PNG', 'Show in Explorer', 'Close the photo' -seconds 20)
     if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the opened one can still be reached.' }
@@ -238,6 +254,22 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '6. With photos: lists them and their folder, opens one, and still ends when closed'
+
+    # The check's data folder has no model, so filters must work and search must say why it cannot.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    Wait-Like $app 'Seen (*'
+    (Find-Named $app 'Seen (*').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Wait-Like $app 'Remove filter: *'
+    [void] (Wait-Words $app (@('Seen', '3 photos', 'Show all photos') + $names) -seconds 20)
+    (Find-Named $app 'Search photos by describing them').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('a red door')
+    [void] (Wait-Words $app 'Search is not ready' -seconds 20)
+    Invoke-Named $app 'Show all photos'
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names) -seconds 20)
+    if ((Get-Words $app) -like 'Remove filter: *') { throw '"Show all photos" left a filter in use.' }
+    Close-App $app
+    Assert-NoErrors $data
+    '7. A folder is a filter in use, search without a model says so, and all photos come back'
 }
 finally {
     foreach ($process in $started) {

@@ -43,6 +43,55 @@ public static class LibraryText
     }
 
     /// <summary>
+    /// Where in the folder tree a filter's place is: the watched folder that holds it, the
+    /// outermost when several do, and the names of the folders to open below it, in order. Null
+    /// when the filter names no one place (no drive, or several), or one that is under no
+    /// watched folder: the tree then shows nothing chosen.
+    /// </summary>
+    public static (RootInfo Root, IReadOnlyList<string> Inside)? PlaceOf(PhotoFilter filter, IReadOnlyList<RootInfo> roots)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(roots);
+        if (filter.Volumes is not [var volume])
+        {
+            return null;
+        }
+
+        var folder = filter.Folder ?? "";
+        var root = roots
+            .Where(root => root.VolumeId == volume && (root.RelativePath.Length == 0 || folder == root.RelativePath || folder.StartsWith(root.RelativePath + '\\', StringComparison.Ordinal)))
+            .MinBy(root => root.RelativePath.Length);
+        if (root is null)
+        {
+            return null;
+        }
+
+        var below = folder[root.RelativePath.Length..].Trim('\\');
+        return (root, below.Length == 0 ? [] : below.Split('\\'));
+    }
+
+    /// <summary>What the photos on screen are, as the heading over them says it.</summary>
+    public static string Heading(SearchQuery query, IReadOnlyList<RootInfo> roots)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(roots);
+        if (query.IsActive)
+        {
+            var what = query.Describe();
+            return char.ToUpper(what[0], CultureInfo.CurrentCulture) + what[1..];
+        }
+
+        return query.Filter switch
+        {
+            { Volumes: [_], Folder: { } folder } => FilterText.Leaf(folder),
+            { Volumes: [var volume] } => roots.FirstOrDefault(root => root.VolumeId == volume) is { } root
+                ? root.VolumeLabel.Length == 0 ? "Unnamed volume" : root.VolumeLabel
+                : AllPhotos,
+            _ => AllPhotos,
+        };
+    }
+
+    /// <summary>
     /// Where a photo's file is on this computer, or null while its drive is away. The engine
     /// hands out no full path: it is put together from where the volume is mounted and the
     /// folder and name the catalog holds.

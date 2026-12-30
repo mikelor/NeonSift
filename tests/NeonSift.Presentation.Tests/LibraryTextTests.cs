@@ -52,4 +52,44 @@ public sealed class LibraryTextTests : IDisposable
         Assert.Null(LibraryText.PathOf(detail, [online with { IsOnline = false }]));
         Assert.Null(LibraryText.PathOf(detail, []));
     }
+
+    [Fact]
+    public void A_filters_place_is_found_in_the_tree_under_the_outermost_watched_folder()
+    {
+        var other = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var pictures = new RootInfo(1, s_volume, "Data", "Pictures", true);
+        var trips = new RootInfo(2, s_volume, "Data", @"Pictures\Trips", true);
+        var whole = new RootInfo(3, other, "Card", "", true);
+        RootInfo[] roots = [trips, pictures, whole];
+
+        var place = LibraryText.PlaceOf(new PhotoFilter([s_volume], @"Pictures\Trips\2024"), roots)!.Value;
+        Assert.Same(pictures, place.Root);
+        Assert.Equal(["Trips", "2024"], place.Inside);
+
+        place = LibraryText.PlaceOf(new PhotoFilter([s_volume], "Pictures"), roots)!.Value;
+        Assert.Same(pictures, place.Root);
+        Assert.Empty(place.Inside);
+
+        place = LibraryText.PlaceOf(new PhotoFilter([other], @"DCIM\100"), roots)!.Value;
+        Assert.Same(whole, place.Root);
+        Assert.Equal(["DCIM", "100"], place.Inside);
+        Assert.Empty(LibraryText.PlaceOf(new PhotoFilter([other]), roots)!.Value.Inside);
+
+        Assert.Null(LibraryText.PlaceOf(PhotoFilter.None, roots));                                  // every drive
+        Assert.Null(LibraryText.PlaceOf(new PhotoFilter([s_volume, other]), roots));                // several
+        Assert.Null(LibraryText.PlaceOf(new PhotoFilter([s_volume], "Picturesque"), roots));        // a name that only begins the same
+        Assert.Null(LibraryText.PlaceOf(new PhotoFilter([s_volume]), roots));                       // the drive whole, which is not watched
+    }
+
+    [Fact]
+    public void The_heading_names_the_search_or_the_place()
+    {
+        RootInfo[] roots = [new RootInfo(1, s_volume, "Data", "Pictures", true)];
+        Assert.Equal("All photos", LibraryText.Heading(SearchQuery.None, roots));
+        Assert.Equal("All photos", LibraryText.Heading(new SearchQuery(Filter: new PhotoFilter(Cameras: ["X"])), roots));
+        Assert.Equal("2024", LibraryText.Heading(new SearchQuery(Filter: new PhotoFilter([s_volume], @"Pictures\Trips\2024")), roots));
+        Assert.Equal("Data", LibraryText.Heading(new SearchQuery(Filter: new PhotoFilter([s_volume])), roots));
+        Assert.Equal("“dog”", LibraryText.Heading(new SearchQuery("dog"), roots));
+        Assert.Equal("Photos like a.jpg", LibraryText.Heading(new SearchQuery(SimilarTo: new LikePhoto(1, "a.jpg")), roots));
+    }
 }

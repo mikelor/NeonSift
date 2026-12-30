@@ -44,6 +44,18 @@ public sealed record SearchQuery(string Text = "", LikePhoto? SimilarTo = null, 
             : new SearchRequest(Text.Trim(), TopK: TopK, Filter: filter);
     }
 
+    /// <summary>
+    /// Whether another query shows the same photos: the same words or photo, within the same
+    /// filters. The name of a photo being compared with does not count; it arrives later.
+    /// </summary>
+    public bool IsSameAs(SearchQuery other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return SimilarTo?.AssetId == other.SimilarTo?.AssetId
+            && (SimilarTo is not null || string.Equals(Text.Trim(), other.Text.Trim(), StringComparison.Ordinal))
+            && Narrowed == other.Narrowed;
+    }
+
     /// <summary>What is being searched for, in words, for headings and messages.</summary>
     public string Describe() => SimilarTo is { } photo
         ? photo.FileName is { } name ? $"photos like {name}" : "photos like this one"
