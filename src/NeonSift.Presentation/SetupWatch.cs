@@ -59,6 +59,9 @@ public sealed class SetupWatch<T> : IDisposable
     /// <summary>The engine is being started again from here.</summary>
     public bool IsRestarting { get; private set; }
 
+    /// <summary>Whether the engine is at it right now, as last heard: a restart would end that.</summary>
+    public bool IsWorking => Setup is { } now && _isWorking(now);
+
     /// <summary>Whether this app can start the engine again.</summary>
     public bool CanRestart => _restart is not null;
 

@@ -230,3 +230,150 @@ public sealed class SetupWatchTests
         Assert.Equal(0, engine.Restarts);
     }
 }
+
+public sealed class SharedRestartTests
+{
+    private static readonly TimeSpan s_every = TimeSpan.FromMilliseconds(1);
+
+    [Fact]
+    public async Task With_nothing_at_work_the_engine_starts_again_at_once()
+    {
+        var restarts = 0;
+        var shared = new SharedRestart(() => { restarts++; return null; }, TimeProvider.System, s_every);
+        shared.Protect(() => false);
+
+        Assert.Null(await shared.WhenFreeAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(1, restarts);
+    }
+
+    [Fact]
+    public async Task What_is_ready_waits_for_what_is_still_being_installed_and_the_engine_starts_again_once_for_both()
+    {
+        var restarts = 0;
+        var installing = true;
+        var shared = new SharedRestart(() => { restarts++; return null; }, TimeProvider.System, s_every);
+        shared.Protect(() => installing);
+
+        // The model has arrived while Windows is still installing the NPU's software.
+        var model = shared.WhenFreeAsync(TestContext.Current.CancellationToken);
+        await Task.Delay(30, TestContext.Current.CancellationToken);
+        Assert.False(model.IsCompleted);
+        Assert.True(shared.IsWaiting);
+        Assert.Equal(0, restarts);
+
+        // The NPU is ready too, and asks as well.
+        installing = false;
+        var npu = shared.WhenFreeAsync(TestContext.Current.CancellationToken);
+        Assert.Null(await npu);
+        Assert.Null(await model.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal(1, restarts);
+        Assert.False(shared.IsWaiting);
+    }
+
+    [Fact]
+    public async Task A_start_that_could_not_be_done_is_said_and_can_be_asked_for_again()
+    {
+        string? says = "Another program starts the engine here.";
+        var restarts = 0;
+        var shared = new SharedRestart(() => { restarts++; return says; }, TimeProvider.System, s_every);
+
+        Assert.Equal(says, await shared.WhenFreeAsync(TestContext.Current.CancellationToken));
+        says = null;
+        Assert.Null(await shared.WhenFreeAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(2, restarts);
+    }
+
+    [Fact]
+    public async Task A_screen_that_is_left_stops_waiting_and_starts_nothing()
+    {
+        var restarts = 0;
+        var shared = new SharedRestart(() => { restarts++; return null; }, TimeProvider.System, s_every);
+        shared.Protect(() => true);
+        using var left = new CancellationTokenSource();
+
+        var waiting = shared.WhenFreeAsync(left.Token);
+        await left.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(0, restarts);
+    }
+
+    [Fact]
+    public async Task Two_setups_followed_at_once_do_not_interrupt_each_other()
+    {
+        // The model and the NPU as the Engine screen follows them: each with its own watch, one engine.
+        var restarts = 0;
+        var shared = new SharedRestart(() => { restarts++; return null; }, TimeProvider.System, s_every);
+        var npuLeft = 40;
+        var restartsWhileInstalling = 0;
+
+        Task<string> Model(CancellationToken ct) => Task.FromResult(restarts > 0 ? "done" : "ready");
+        Task<string> Npu(CancellationToken ct)
+        {
+            if (restarts > 0)
+            {
+                return Task.FromResult("done");
+            }
+
+            if (Interlocked.Decrement(ref npuLeft) > 0)
+            {
+                return Task.FromResult("working");
+            }
+
+            return Task.FromResult("ready");
+        }
+
+        SetupWatch<string> Watch(Func<CancellationToken, Task<string>> look) => new(
+            look, state => state == "working", state => state == "ready", shared.WhenFreeAsync, ex => ex.Message, TimeProvider.System, s_every);
+
+        using var model = Watch(Model);
+        using var npu = Watch(Npu);
+        shared.Protect(() => model.IsWorking);
+        shared.Protect(() =>
+        {
+            if (npu.IsWorking && restarts > 0)
+            {
+                restartsWhileInstalling++;
+            }
+
+            return npu.IsWorking;
+        });
+
+        var installing = npu.ChangeAsync(Npu);
+        var downloaded = model.ChangeAsync(Model);       // ready at once, while the NPU is still being installed
+        await Task.WhenAll(installing, downloaded).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, restarts);
+        Assert.Equal(0, restartsWhileInstalling);
+        Assert.True(npuLeft <= 0);       // the installation ran to its end first
+        Assert.Equal("done", model.Setup);
+        Assert.Equal("done", npu.Setup);
+    }
+}
+
+public sealed class SetupOffersTests
+{
+    [Fact]
+    public async Task Not_now_on_an_offer_that_still_stands_is_told_to_the_engine()
+    {
+        var declined = 0;
+        Assert.True(await SetupOffers.NotNowAsync(() => Task.FromResult("offered"), state => state == "offered", () => { declined++; return Task.CompletedTask; }));
+        Assert.Equal(1, declined);
+    }
+
+    [Fact]
+    public async Task Not_now_on_an_offer_left_on_the_screen_does_not_stop_a_download_started_from_Settings()
+    {
+        // The strip was drawn while the model was offered; the person went to Settings, started
+        // the download, came back and pressed "Not now" on the strip. To the engine that is "stop".
+        var declined = 0;
+        var told = await SetupOffers.NotNowAsync(
+            () => Task.FromResult(new NeonSift.Contracts.ModelSetup(NeonSift.Contracts.ModelSetupState.Downloading, Progress: 0.3)),
+            setup => EngineText.ModelOffer(setup) is not null,
+            () => { declined++; return Task.CompletedTask; });
+
+        Assert.False(told);
+        Assert.Equal(0, declined);
+        Assert.Null(EngineText.NpuOffer(new NeonSift.Contracts.NpuSetup(NeonSift.Contracts.NpuSetupState.Installing)));
+    }
+}

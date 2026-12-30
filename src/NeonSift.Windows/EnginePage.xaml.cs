@@ -59,7 +59,11 @@ public sealed partial class EnginePage : UserControl
     private void Begin()
     {
         End();
-        Func<CancellationToken, Task<string?>>? restart = _backend.CanRestartEngine ? _ => Task.FromResult(_backend.RestartEngine()) : null;
+
+        // One engine for both cards: what one of them has ready waits for what the other is
+        // still fetching or installing, and the engine then starts again once for both.
+        var together = new SharedRestart(_backend.RestartEngine, TimeProvider.System, s_every);
+        Func<CancellationToken, Task<string?>>? restart = _backend.CanRestartEngine ? together.WhenFreeAsync : null;
 
         var model = _model = new SetupWatch<ModelSetup>(
             _backend.Client.GetModelSetupAsync,
@@ -80,6 +84,8 @@ public sealed partial class EnginePage : UserControl
             TimeProvider.System,
             s_every);
         npu.Changed += () => Show(npu);
+        together.Protect(() => model.IsWorking);
+        together.Protect(() => npu.IsWorking);
 
         _ = ListAsync();
         _ = model.LookAsync();

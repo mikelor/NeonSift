@@ -18,6 +18,20 @@ public sealed class LibraryWatcherTests
     }
 
     [Fact]
+    public async Task A_folder_added_or_removed_tells_the_tree_although_no_count_and_no_drive_changed()
+    {
+        var client = new LibraryClient();
+        await using var watcher = new LibraryWatcher(client, TimeProvider.System, NullLogger.Instance, TimeSpan.FromMilliseconds(20));
+        var content = 0;
+        watcher.ContentChanged += () => Interlocked.Increment(ref content);
+
+        // An empty folder on a drive already known: the engine reports nothing that differs.
+        watcher.FoldersChanged();
+
+        Assert.Equal(1, content);
+    }
+
+    [Fact]
     public async Task A_volume_coming_or_going_tells_the_grid_and_a_failed_look_does_not_end_the_watch()
     {
         var client = new LibraryClient();

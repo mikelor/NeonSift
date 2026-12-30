@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly Backend _backend;
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
+    private int _offers;        // counts the askings, so that a late answer never brings back an offer
 
     // How long WinUI gets to end the process by itself once everything of ours is closed.
     private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
@@ -82,7 +83,17 @@ public sealed partial class MainWindow : Window
 
             // Asks again too, and opens on the part that was open: an engine started again from
             // the Engine part comes back to it.
-            Settings.Content = InSettings ? new SettingsPage(_backend, (Settings.Content as SettingsPage)?.Chosen ?? SettingsPart.Folders) : null;
+            if (InSettings)
+            {
+                var again = new SettingsPage(_backend, (Settings.Content as SettingsPage)?.Chosen ?? SettingsPart.Folders);
+                again.TakeKeyboard();
+                Settings.Content = again;
+            }
+            else
+            {
+                Settings.Content = null;
+            }
+
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
             _ = OfferAsync(_session.Generation);
         }
@@ -135,6 +146,14 @@ public sealed partial class MainWindow : Window
 
         Screens.Visibility = Offers.Visibility = Show(!InSettings);
         Settings.Visibility = Show(InSettings);
+
+        // What was offered may have been answered in Settings meanwhile: an offer is asked
+        // about again on the way back, and is not on the screen until the engine has said.
+        if (!InSettings)
+        {
+            ModelOffer.IsOpen = NpuOffer.IsOpen = false;
+            _ = OfferAsync(_session.Generation);
+        }
     }
 
     /// <summary>
@@ -144,11 +163,12 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OfferAsync(int generation)
     {
+        var asking = ++_offers;
         var model = await AskAsync("the search model", async () => EngineText.ModelOffer(await _backend.Client.GetModelSetupAsync(_backend.Closing)));
         var npu = await AskAsync("the NPU", async () => EngineText.NpuOffer(await _backend.Client.GetNpuSetupAsync(_backend.Closing)));
-        if (_closing || generation != _session.Generation)
+        if (_closing || generation != _session.Generation || asking != _offers || InSettings)
         {
-            return;     // another engine since, which is asked for itself
+            return;     // another engine since, or asked again since, or the person went to Settings: asked anew then
         }
 
         Offer(ModelOffer, ModelAccept, model);
@@ -201,12 +221,22 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnModelNotNow(object sender, RoutedEventArgs e) =>
-        _ = NotNowAsync(ModelOffer, "the search model", () => _backend.Client.DeclineModelAsync(_backend.Closing));
+        _ = NotNowAsync(ModelOffer, "the search model", () => SetupOffers.NotNowAsync(
+            () => _backend.Client.GetModelSetupAsync(_backend.Closing),
+            setup => EngineText.ModelOffer(setup) is not null,
+            () => _backend.Client.DeclineModelAsync(_backend.Closing)));
 
     private void OnNpuNotNow(object sender, RoutedEventArgs e) =>
-        _ = NotNowAsync(NpuOffer, "the NPU", () => _backend.Client.WithdrawNpuLicenseAsync(_backend.Closing));
+        _ = NotNowAsync(NpuOffer, "the NPU", () => SetupOffers.NotNowAsync(
+            () => _backend.Client.GetNpuSetupAsync(_backend.Closing),
+            setup => EngineText.NpuOffer(setup) is not null,
+            () => _backend.Client.WithdrawNpuLicenseAsync(_backend.Closing)));
 
-    /// <summary>The engine remembers "not now". Should it not hear, the offer comes again next time, which is the harmless way to be wrong.</summary>
+    /// <summary>
+    /// The engine remembers "not now", and is told only while the offer still stands: to the
+    /// engine it is the same request as stopping a download. Should it not hear, the offer comes again next time,
+    /// which is the harmless way to be wrong.
+    /// </summary>
     private async Task NotNowAsync(InfoBar bar, string about, Func<Task> decline)
     {
         bar.IsOpen = false;

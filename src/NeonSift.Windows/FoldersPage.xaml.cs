@@ -188,6 +188,10 @@ public sealed partial class FoldersPage : UserControl
         try
         {
             await change();
+
+            // The library's tree lists these folders too, and hears of nothing else when the
+            // folder is empty. A scan started is no change to them, and asking again is harmless.
+            _backend.Library.FoldersChanged();
             await ListAsync();
             return true;
         }
