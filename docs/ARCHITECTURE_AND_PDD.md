@@ -1680,7 +1680,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, and search and filters):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and the settings):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1705,8 +1705,10 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
   running, a missing engine is said, and with photos cataloged it lists them and their folder,
   opens one and still ends when closed. A folder chosen is a filter in use, a search with no
-  model says that search is not ready, and *Show all photos* brings them back. CI runs it on
-  ARM64 and x64.
+  model says that search is not ready, and *Show all photos* brings them back. The search
+  model is offered over the photos, *Get it* goes to its card under Settings, Engine, and
+  Folders, Devices and About each show what they are for; the check downloads nothing and
+  turns no access on. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
@@ -1758,6 +1760,62 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   of typing is one step. Back closes an open photo and does nothing more; the search bar is taken away with the rest while a photo
   is open. The keys are heard on their way down to whatever has the keyboard, since the
   photos, the tree and the viewer each take the arrows for themselves.
+* **The menu** is in the title bar: *Photos* and *Settings*. The library is hidden, not let go
+  of, while Settings is shown, so it is as it was left on the way back. Settings is hidden
+  the same way, which does not unload it, so its parts are told: a pairing code is taken
+  down as Settings goes behind the photos, and each part asks again on the way back.
+  Settings made anew for an engine that started again opens on the part that was open
+  (`SettingsParts`).
+* **Settings, Folders** lists the watched folders with their photos and whether their drive is
+  connected, following the engine; takes one out of the catalog in two steps, the second
+  saying that the files stay; scans for changes; and adds a folder with Windows' own folder
+  picker. A folder added or removed tells the library's tree at once, since an empty folder
+  changes nothing the engine reports. The words are `FoldersText`, which today's app uses too. Seen on the 100,000
+  synthetic photos, with the two steps taken as far as *Keep*. **Not tried yet:** the
+  picker, adding and removing for real, and a scan started from the button.
+* **Settings, Engine** shows the engine's details, with the backend in use and, under it, why
+  a better one is not. Below are two cards, each shown only while there is something to
+  decide. *Search model* says whose model it is, its license and where it is fetched from
+  before the button that downloads it; then how far the download is, with a way to stop it.
+  *Snapdragon NPU* says whose software it is and where its license is before the button that
+  accepts it and has Windows install it. When what was asked for from the card has arrived,
+  the app starts the engine again by itself; what is found ready when the screen opens waits
+  for a button. The two cards share the one engine: what one has ready waits while the other
+  is still fetching or installing, and the engine then starts again once for both
+  (`SharedRestart`). The settings come back on the Engine part afterwards. What the cards say is
+  `EngineText`, and the asking again and the starting again are `SetupWatch`; both are tested.
+* **The offers.** While the person has not answered, the search model and the NPU are each
+  brought up once in a strip over the photos, as in today's app. The first button goes to the
+  card in Settings, Engine, with the keyboard on its button; *Not now* is remembered by the
+  engine. Nothing is downloaded and nothing is asked of Windows from the strip. The strips
+  are asked about again on the way back from Settings, and *Not now* tells the engine only
+  while the offer still stands: to the engine it is the same request as stopping a download,
+  so a strip left on the screen must not stop one started in Settings (`SetupOffers`). An
+  answer that arrives late never brings a strip back (`OfferTurns`). Seen on a
+  Snapdragon PC with the model installed: the NPU's strip and card, *Set it up* and *Not now*.
+  **Not tried yet:** a download of the model, accepting the NPU's license, and the engine
+  starting again after either.
+* **Settings, Devices** has the switch for access from other devices, which is the app's own:
+  it is written to `app-settings.json` and the engine started again, never asked of the
+  engine. With access on it shows where this computer answers a paired phone and the
+  certificate's fingerprint, and pairs a device: a code that counts down, with the QR square
+  for the NeonSift app drawn black on white whatever the theme, taken down when it runs out,
+  when it is used (the device that used it is named) or when the screen is left or hidden
+  (`DevicesText.Step` decides each second). Paired
+  devices are listed and removed in two steps. The Windows app starts no web host, so there
+  is no address for a browser here. The words are `DevicesText` and `PairingText`. Seen on
+  the test library: access on and off, with the engine started again each time and the
+  settings back on Devices; a code and its square, and hiding it. **Not tried yet:** pairing
+  a phone, the list with a device in it, and removing one.
+* **Settings, About** says what NeonSift is, shows its own license, names the two things it
+  uses and does not contain (with whether each is on this computer), and lists everything it
+  is built from. A line opens to its license, one at a time, and to its own third-party
+  notices where it has them; the texts are on the screen only while a line is open. A find
+  box narrows the lists. The Android app's packages and the build's are made when asked for
+  or when something is typed, since they are most of the lines. All of it comes from the
+  inventory inside the app: no request is made to show a license. What is listed is
+  `AboutText`. Seen on the test library: the screen, finding a package, opening its license,
+  and the two longer lists.
 * **An error nothing expects** is put in the app's log and said in place of what could not be
   shown, with *Try again* where asking again can help. The words on screen are the app's own
   and name the log; an exception's text is not shown.

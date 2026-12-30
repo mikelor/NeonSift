@@ -1,0 +1,21 @@
+<!-- Settings, Engine: the engine's details, which backend is in use and why not a better one,
+     the search model, and the Snapdragon NPU. -->
+<UserControl x:Class="NeonSift.WindowsApp.EnginePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:NeonSift.WindowsApp"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" HorizontalAlignment="Left" Padding="28,20,28,28" Spacing="12">
+            <TextBlock Text="Engine" Style="{ThemeResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock x:Name="About" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+
+            <TextBlock x:Name="Note" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="Again" Content="Try again" Click="OnAgain" Visibility="Collapsed" />
+            <StackPanel x:Name="Facts" Spacing="10" />
+
+            <local:SetupCardView x:Name="Model" Margin="0,12,0,0" />
+            <local:SetupCardView x:Name="Npu" Margin="0,4,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

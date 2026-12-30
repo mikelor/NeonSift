@@ -75,6 +75,13 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
         remove => StopListening(ref _contentChanged, value);
     }
 
+    /// <summary>
+    /// For the screen that added or removed a watched folder: what the tree shows has changed,
+    /// and nothing the engine reports need say so. An empty folder on a drive already known
+    /// changes no count and no drive.
+    /// </summary>
+    public void FoldersChanged() => Tell(_contentChanged);
+
     /// <summary>Starts listening, once. Safe to call from every component that needs it.</summary>
     public void Start()
     {

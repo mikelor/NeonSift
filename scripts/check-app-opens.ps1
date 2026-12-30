@@ -19,7 +19,10 @@
          part failed once: with a screen reader attached and a photo opened, the app stayed
          running, unseen, after its window was gone;
       7. a folder chosen in the tree is a filter in use, a search with no model installed says
-         that search is not ready, and "Show all photos" brings every photo back.
+         that search is not ready, and "Show all photos" brings every photo back;
+      8. the search model is offered over the photos, "Get it" goes to its card under
+         Settings, Engine, where nothing has been downloaded, and Folders, Devices and About
+         each show what they are for. Nothing is downloaded and no access is turned on.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -164,6 +167,34 @@ function Find-Named([System.Diagnostics.Process] $app, [string] $like) {
     $found
 }
 
+# Waits for something by its name, whether or not the window is tall enough to show it: on a
+# small screen (CI's is 1024 by 768) what is lower on a long page is there and not in view.
+function Wait-Named([System.Diagnostics.Process] $app, [string[]] $wanted, [int] $seconds = 20) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        if ($app.HasExited) { throw "The app ended with code $($app.ExitCode)." }
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $have = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] { $have = @() }     # it changed while being read
+        if (-not ($wanted | Where-Object { $have -notcontains $_ })) { return }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
+    throw "The window has nothing named '$($wanted -join "' and '")' within $seconds s. It has: $($have -join ' | ')"
+}
+
+# Chooses an entry of a menu or a list, which is selected and not pressed.
+function Select-Named([System.Diagnostics.Process] $app, [string] $name) {
+    $app.Refresh()
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $found = $all | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+    if (-not $found) { throw "The window has no entry named '$name'." }
+    $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+
 # Waits for something whose name only begins in a known way: a folder with its drive's name.
 function Wait-Like([System.Diagnostics.Process] $app, [string] $like, [int] $seconds = 20) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -270,6 +301,25 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '7. A folder is a filter in use, search without a model says so, and all photos come back'
+
+    # Settings, read and not changed: the check downloads nothing and opens nothing to the network.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', 'Search needs its model.', 'Get it') + $names))
+    Invoke-Named $app 'Get it'
+    Wait-Named $app 'Engine', 'Inference backend', 'Search model', 'Download the search model'
+    Select-Named $app 'Folders'
+    Wait-Named $app 'Scan for changes', 'Choose a folder…', '3 photos, connected'
+    Select-Named $app 'Devices'
+    Wait-Named $app 'Off. Nothing outside this computer can reach the library.', 'Turn on access from other devices', 'No devices are paired.'
+    Select-Named $app 'About'
+    Wait-Named $app 'NeonSift: Local Photo Library', "NeonSift's license", 'What NeonSift is built from', 'Find a package'
+    (Find-Named $app 'Find a package').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('onnx runtime')
+    Wait-Named $app '1 found.'      # the line itself may be below what the window shows
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app (@('All photos', '3 photos', 'Search needs its model.') + $names) -seconds 20)
+    Close-App $app
+    Assert-NoErrors $data
+    '8. The model is offered, its card is where "Get it" goes, and Folders, Devices and About show what they are for'
 }
 finally {
     foreach ($process in $started) {

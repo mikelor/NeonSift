@@ -1,7 +1,9 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 using NeonSift.EngineHost;
+using NeonSift.Presentation;
 using NeonSift.WindowsApp.Services;
 using Windows.Graphics;
 using Windows.Win32;
@@ -20,6 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly Backend _backend;
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
+    private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
 
     // How long WinUI gets to end the process by itself once everything of ours is closed.
     private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
@@ -77,10 +80,29 @@ public sealed partial class MainWindow : Window
         {
             Strip.Follow(_backend);
             Screens.Content = new LibraryPage(_backend);
+
+            // Asks again too, and opens on the part that was open: an engine started again from
+            // the Engine part comes back to it.
+            if (InSettings)
+            {
+                var again = new SettingsPage(_backend, SettingsParts.OpensOn((Settings.Content as SettingsPage)?.Chosen));
+                again.TakeKeyboard();
+                Settings.Content = again;
+            }
+            else
+            {
+                Settings.Content = null;
+            }
+
+            ModelOffer.IsOpen = NpuOffer.IsOpen = false;
+            _ = OfferAsync(_session.Generation);
         }
 
         var screens = _session.View is EngineView.Screens or EngineView.ScreensWhileRestarting;
-        Screens.Visibility = Strip.Visibility = Show(screens);
+        Strip.Visibility = Menu.Visibility = Show(screens);
+        Screens.Visibility = Show(screens && !InSettings);
+        Settings.Visibility = Show(screens && InSettings);
+        Offers.Visibility = Show(screens && !InSettings);
         Restarting.IsOpen = _session.View is EngineView.ScreensWhileRestarting;
         Gate.Visibility = Show(!screens);
 
@@ -104,6 +126,147 @@ public sealed partial class MainWindow : Window
         if (notice.CanRetry && before.View is not EngineView.GaveUp)
         {
             Retry.Focus(FocusState.Programmatic);       // the one thing there is to do
+        }
+    }
+
+    private bool InSettings => ReferenceEquals(Menu.SelectedItem, MenuSettings);
+
+    // Photos or Settings. The library is hidden, not let go of: it is as it was left on the way back.
+    private void OnMenu(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_closing || Screens.Content is null)
+        {
+            return;     // before the engine has answered there are no screens to choose between
+        }
+
+        if (InSettings)
+        {
+            if (Settings.Content is SettingsPage there)
+            {
+                there.Shown();
+            }
+            else
+            {
+                Settings.Content = new SettingsPage(_backend);
+            }
+        }
+        else
+        {
+            (Settings.Content as SettingsPage)?.Hidden();
+        }
+
+        Screens.Visibility = Offers.Visibility = Show(!InSettings);
+        Settings.Visibility = Show(InSettings);
+
+        // What was offered may have been answered in Settings meanwhile: an offer is asked
+        // about again on the way back, and is not on the screen until the engine has said.
+        if (!InSettings)
+        {
+            ModelOffer.IsOpen = NpuOffer.IsOpen = false;
+            _ = OfferAsync(_session.Generation);
+        }
+    }
+
+    /// <summary>
+    /// Asks the engine whether the search model or the NPU is still unanswered, and brings up
+    /// what is. An offer, not a report: with no answer there is nothing to offer, and
+    /// Settings, Engine is where an engine that does not answer is said.
+    /// </summary>
+    private async Task OfferAsync(int generation)
+    {
+        var asking = _offers.Begin();
+        var model = await AskAsync("the search model", async () => EngineText.ModelOffer(await _backend.Client.GetModelSetupAsync(_backend.Closing)));
+        var npu = await AskAsync("the NPU", async () => EngineText.NpuOffer(await _backend.Client.GetNpuSetupAsync(_backend.Closing)));
+        if (!_offers.MayShow(asking, generation, _session.Generation, InSettings, _closing))
+        {
+            return;     // another engine since, or asked again since, or the person went to Settings: asked anew then
+        }
+
+        Offer(ModelOffer, ModelAccept, model);
+        Offer(NpuOffer, NpuAccept, npu);
+    }
+
+    private async Task<SetupOffer?> AskAsync(string about, Func<Task<SetupOffer?>> ask)
+    {
+        try
+        {
+            return await ask();
+        }
+        catch (OperationCanceledException) when (_backend.Closing.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            _backend.Note($"Whether to offer {about} could not be asked", ex);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _backend.Report($"Whether to offer {about} could not be asked", ex);
+            return null;
+        }
+    }
+
+    private static void Offer(InfoBar bar, Button accept, SetupOffer? offer)
+    {
+        if (offer is not null)
+        {
+            bar.Title = offer.Heading;
+            bar.Message = offer.Text;
+            accept.Content = offer.Accept;
+        }
+
+        bar.IsOpen = offer is not null;
+    }
+
+    private void OnModelOffer(object sender, RoutedEventArgs e) => GoToSetup(npu: false);
+
+    private void OnNpuOffer(object sender, RoutedEventArgs e) => GoToSetup(npu: true);
+
+    // The offer stays for now: it is gone once the person has answered in Settings, where the next engine is asked.
+    private void GoToSetup(bool npu)
+    {
+        Menu.SelectedItem = MenuSettings;
+        (Settings.Content as SettingsPage)?.GoToSetup(npu);
+    }
+
+    private void OnModelNotNow(object sender, RoutedEventArgs e) =>
+        _ = NotNowAsync(ModelOffer, "the search model", () => SetupOffers.NotNowAsync(
+            () => _backend.Client.GetModelSetupAsync(_backend.Closing),
+            setup => EngineText.ModelOffer(setup) is not null,
+            () => _backend.Client.DeclineModelAsync(_backend.Closing)));
+
+    private void OnNpuNotNow(object sender, RoutedEventArgs e) =>
+        _ = NotNowAsync(NpuOffer, "the NPU", () => SetupOffers.NotNowAsync(
+            () => _backend.Client.GetNpuSetupAsync(_backend.Closing),
+            setup => EngineText.NpuOffer(setup) is not null,
+            () => _backend.Client.WithdrawNpuLicenseAsync(_backend.Closing)));
+
+    /// <summary>
+    /// The engine remembers "not now", and is told only while the offer still stands: to the
+    /// engine it is the same request as stopping a download. Should it not hear, the offer comes again next time,
+    /// which is the harmless way to be wrong.
+    /// </summary>
+    private async Task NotNowAsync(InfoBar bar, string about, Func<Task> decline)
+    {
+        bar.IsOpen = false;
+        (Screens.Content as Control)?.Focus(FocusState.Programmatic);      // the button that had the keyboard is gone
+        try
+        {
+            await decline();
+        }
+        catch (OperationCanceledException) when (_backend.Closing.IsCancellationRequested)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            _backend.Note($"\"Not now\" for {about} was not remembered", ex);
+        }
+        catch (Exception ex)
+        {
+            _backend.Report($"\"Not now\" for {about} was not remembered", ex);
         }
     }
 

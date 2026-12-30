@@ -1,0 +1,68 @@
+<!-- Settings, Devices: access from other devices on and off, pairing one with a code and its QR
+     square, the certificate's fingerprint, and the devices that are paired. -->
+<UserControl x:Class="NeonSift.WindowsApp.DevicesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" HorizontalAlignment="Left" Padding="28,20,28,28" Spacing="12">
+            <TextBlock Text="Devices" Style="{ThemeResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock x:Name="About" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+
+            <TextBlock x:Name="Note" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="Again" Content="Try again" Click="OnAgain" Visibility="Collapsed" />
+
+            <StackPanel x:Name="Body" Spacing="12" Visibility="Collapsed">
+                <TextBlock Text="Access from other devices" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="State" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="TurnOn" Style="{ThemeResource AccentButtonStyle}" Click="OnSwitch" Visibility="Collapsed" />
+                <Button x:Name="TurnOff" Click="OnSwitch" Visibility="Collapsed" />
+                <TextBlock x:Name="SwitchNote" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="Problem" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                <TextBlock x:Name="Reach" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                <StackPanel x:Name="FingerprintPart" Spacing="2" Visibility="Collapsed">
+                    <TextBlock Text="Certificate fingerprint" Foreground="{ThemeResource MutedBrush}" />
+                    <TextBlock x:Name="Fingerprint" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                </StackPanel>
+                <TextBlock x:Name="SwitchSaid" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                           AutomationProperties.LiveSetting="Assertive" />
+
+                <StackPanel x:Name="PairPart" Spacing="12" Visibility="Collapsed">
+                    <TextBlock Text="Pair a device" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Name="Paired" Foreground="{ThemeResource ReadyBrush}" TextWrapping="Wrap" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Polite" />
+
+                    <StackPanel x:Name="Ask" Spacing="8">
+                        <Button x:Name="ShowCode" Content="Show a pairing code" Style="{ThemeResource AccentButtonStyle}" Click="OnShowCode" />
+                        <TextBlock x:Name="BeforeACode" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Grid x:Name="CodePart" ColumnDefinitions="Auto,*" ColumnSpacing="20" Visibility="Collapsed">
+                        <!-- Black on white whatever the theme: a camera has to read it. -->
+                        <Border x:Name="Square" Width="220" Height="220" Background="White" CornerRadius="4" VerticalAlignment="Top"
+                                AutomationProperties.Name="QR code that pairs the NeonSift app on a phone"
+                                AutomationProperties.AccessibilityView="Content">
+                            <Viewbox Stretch="Uniform">
+                                <Path x:Name="Qr" Fill="Black" />
+                            </Viewbox>
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock x:Name="Code" FontSize="40" FontWeight="SemiBold" FontFamily="Consolas" IsTextSelectionEnabled="True" />
+                            <TextBlock x:Name="CodeLife" />
+                            <TextBlock x:Name="CodeHelp" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+                            <Button x:Name="HideCode" Content="Hide the code" Click="OnHideCode" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="CodeSaid" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               AutomationProperties.LiveSetting="Assertive" />
+                </StackPanel>
+
+                <TextBlock Text="Paired devices" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="None" Text="No devices are paired." Visibility="Collapsed" />
+                <StackPanel x:Name="List" Spacing="8" />
+                <TextBlock x:Name="Said" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                           AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

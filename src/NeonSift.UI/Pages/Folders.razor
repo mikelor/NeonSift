@@ -233,19 +233,9 @@
     }
 
     /// <summary>The engine's reasons, worded for the person who typed the path.</summary>
-    internal static string Explain(ApiError error) => error.Code switch
-    {
-        "invalid_path" => $"That folder cannot be used. {error.Message}",
-        "volume_unreadable" => "The drive that holds that folder cannot be read. Check that it is connected and try again.",
-        "local_only" => "Folders can only be added from the computer NeonSift runs on.",
-        _ => error.Message,
-    };
+    internal static string Explain(ApiError error) => FoldersText.Explain(error);
 
-    private static string Describe(RootInfo root)
-    {
-        var volume = root.VolumeLabel.Length == 0 ? "Unnamed volume" : root.VolumeLabel;
-        return root.RelativePath.Length == 0 ? $"{volume} (whole volume)" : $"{volume} › {root.RelativePath}";
-    }
+    private static string Describe(RootInfo root) => FoldersText.Describe(root);
 
     private string LastSeen(RootInfo root) =>
         Watcher.Volumes.FirstOrDefault(v => v.VolumeId == root.VolumeId) is { } volume

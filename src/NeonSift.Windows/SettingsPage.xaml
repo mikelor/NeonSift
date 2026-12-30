@@ -1,0 +1,15 @@
+<!-- Settings: its parts down the left, the one chosen beside them. -->
+<UserControl x:Class="NeonSift.WindowsApp.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}">
+    <Grid ColumnDefinitions="220,*">
+        <ListView x:Name="Parts" Margin="0,6,0,0" SelectionMode="Single" AutomationProperties.Name="Settings" SelectionChanged="OnPart">
+            <ListViewItem x:Name="PartFolders" Content="Folders" />
+            <ListViewItem x:Name="PartDevices" Content="Devices" />
+            <ListViewItem x:Name="PartEngine" Content="Engine" />
+            <ListViewItem x:Name="PartAbout" Content="About" />
+        </ListView>
+        <ContentControl x:Name="Part" Grid.Column="1" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    </Grid>
+</UserControl>

@@ -4,6 +4,9 @@ using Net.Codecrete.QrCodeGenerator;
 
 namespace NeonSift.Presentation;
 
+/// <summary>A dark stretch in one row of a QR code: where it starts and how many squares long it is.</summary>
+public readonly record struct QrRun(int X, int Y, int Length);
+
 /// <summary>The words and the picture a Devices screen shows; kept apart from any screen so they can be tested.</summary>
 public static class PairingText
 {
@@ -62,6 +65,37 @@ public static class PairingText
             { TotalHours: < 24 } => $"last used {ago.TotalHours:0} hours ago",
             _ => $"last used {when.ToLocalTime():d MMM yyyy}",
         };
+    }
+
+    /// <summary>
+    /// A QR code as the dark stretches of each row, for a screen that draws rectangles, and
+    /// the side of the square they are drawn in, quiet border included.
+    /// </summary>
+    public static (IReadOnlyList<QrRun> Runs, int Side) QrRuns(string text)
+    {
+        const int Border = 3;
+        var code = QrCode.EncodeText(text, QrCode.Ecc.Medium);
+        var runs = new List<QrRun>();
+        for (var y = 0; y < code.Size; y++)
+        {
+            for (var x = 0; x < code.Size; x++)
+            {
+                if (!code.GetModule(x, y))
+                {
+                    continue;
+                }
+
+                var from = x;
+                while (x + 1 < code.Size && code.GetModule(x + 1, y))
+                {
+                    x++;
+                }
+
+                runs.Add(new QrRun(from + Border, y + Border, x - from + 1));
+            }
+        }
+
+        return (runs, code.Size + (2 * Border));
     }
 
     /// <summary>A QR code as one SVG path and the side of the square it is drawn in, quiet border included.</summary>

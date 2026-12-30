@@ -602,7 +602,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 Tell(
                     SearchText.RefusalHeading(ex.Error),
                     ex.Error.Code == "search_unavailable"
-                        ? $"{ex.Error.Message} Filters and folders work without it. The Engine screen of the installed NeonSift shows what search needs, until this app has its settings."
+                        ? $"{ex.Error.Message} Filters and folders work without it. Settings, Engine shows what search needs."
                         : ex.Error.Message);
             }
         }
