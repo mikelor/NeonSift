@@ -34,6 +34,14 @@
             <TitleBar.LeftHeader>
                 <local:PulsingMark Width="16" Height="16" Margin="14,0,0,0" />
             </TitleBar.LeftHeader>
+
+            <!-- The app's menu. Not there until the engine has answered: there is nowhere to go before. -->
+            <TitleBar.Content>
+                <SelectorBar x:Name="Menu" Visibility="Collapsed" AutomationProperties.Name="NeonSift" SelectionChanged="OnMenu">
+                    <SelectorBarItem x:Name="MenuPhotos" Text="Photos" IsSelected="True" />
+                    <SelectorBarItem x:Name="MenuSettings" Text="Settings" />
+                </SelectorBar>
+            </TitleBar.Content>
         </TitleBar>
 
         <!-- Over the screens while the engine is being started again -->
@@ -41,6 +49,10 @@
 
         <!-- The library. Made anew for each engine, so that every screen asks again. -->
         <ContentControl x:Name="Screens" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+
+        <!-- Settings, in place of the library, which stays as it was left. Made when first asked for. -->
+        <ContentControl x:Name="Settings" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
 
         <local:StatusStrip x:Name="Strip" Grid.Row="3" Visibility="Collapsed" />

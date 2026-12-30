@@ -1680,7 +1680,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, and search and filters):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and the first of the settings):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1758,6 +1758,15 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   of typing is one step. Back closes an open photo and does nothing more; the search bar is taken away with the rest while a photo
   is open. The keys are heard on their way down to whatever has the keyboard, since the
   photos, the tree and the viewer each take the arrows for themselves.
+* **The menu** is in the title bar: *Photos* and *Settings*. The library is hidden, not let go
+  of, while Settings is shown, so it is as it was left on the way back.
+* **Settings, Folders** lists the watched folders with their photos and whether their drive is
+  connected, following the engine; takes one out of the catalog in two steps, the second
+  saying that the files stay; scans for changes; and adds a folder with Windows' own folder
+  picker. The words are `FoldersText`, which today's app uses too. Seen on the 100,000
+  synthetic photos, with the two steps taken as far as *Keep*. **Not tried yet:** the
+  picker, adding and removing for real, and a scan started from the button. The search
+  model, the NPU, Devices and About are not built yet (#192).
 * **An error nothing expects** is put in the app's log and said in place of what could not be
   shown, with *Try again* where asking again can help. The words on screen are the app's own
   and name the log; an exception's text is not shown.

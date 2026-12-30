@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 using NeonSift.EngineHost;
 using NeonSift.WindowsApp.Services;
 using Windows.Graphics;
@@ -77,10 +78,13 @@ public sealed partial class MainWindow : Window
         {
             Strip.Follow(_backend);
             Screens.Content = new LibraryPage(_backend);
+            Settings.Content = InSettings ? new SettingsPage(_backend) : null;      // asks again too
         }
 
         var screens = _session.View is EngineView.Screens or EngineView.ScreensWhileRestarting;
-        Screens.Visibility = Strip.Visibility = Show(screens);
+        Strip.Visibility = Menu.Visibility = Show(screens);
+        Screens.Visibility = Show(screens && !InSettings);
+        Settings.Visibility = Show(screens && InSettings);
         Restarting.IsOpen = _session.View is EngineView.ScreensWhileRestarting;
         Gate.Visibility = Show(!screens);
 
@@ -105,6 +109,25 @@ public sealed partial class MainWindow : Window
         {
             Retry.Focus(FocusState.Programmatic);       // the one thing there is to do
         }
+    }
+
+    private bool InSettings => ReferenceEquals(Menu.SelectedItem, MenuSettings);
+
+    // Photos or Settings. The library is hidden, not let go of: it is as it was left on the way back.
+    private void OnMenu(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_closing || Screens.Content is null)
+        {
+            return;     // before the engine has answered there are no screens to choose between
+        }
+
+        if (InSettings)
+        {
+            Settings.Content ??= new SettingsPage(_backend);
+        }
+
+        Screens.Visibility = Show(!InSettings);
+        Settings.Visibility = Show(InSettings);
     }
 
     private static Visibility Show(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

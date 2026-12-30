@@ -95,7 +95,7 @@ public static class LibraryText
         var none = searching ?? Photos(0);
         if (filter == PhotoFilter.None)
         {
-            return new GridNote(none, "No photos yet", "Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded. Folders are added in the installed NeonSift until this app has its settings.");
+            return new GridNote(none, "No photos yet", "Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded. Add one under Settings, Folders.");
         }
 
         // A folder and nothing else: there is no filter to clear, the folder is just empty.
