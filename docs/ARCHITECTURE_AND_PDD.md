@@ -1747,8 +1747,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   neither Tab nor a screen reader reaches photos behind it, and closing it puts the keyboard
   back on the photo that was open.
 * **The search** is a bar over the folders and the photos: the words, sent 280 ms after typing
-  pauses or at Enter; *Filters*, for days, drives, cameras and file types, several of each; and
-  under it each filter in use, which a click takes off. `/` or Ctrl+F puts the cursor in the
+  pauses or at Enter; and under them the filters, in a toolbar that is always shown (below).
+  `/` or Ctrl+F puts the cursor in the
   box, the `/` by its character, so on any keyboard. Enter on the search already on screen
   runs it anew, as no step for Back: what a search found does not follow the library by
   itself. Escape in the box shows all photos, filters cleared too, as in today's app. What
@@ -1756,6 +1756,31 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   what is said about the photos on screen is `LibraryText.Note`. What a search is (`SearchQuery`), how filters are worded (`FilterText`) and what a
   search says about itself and every way it comes to nothing (`SearchText`) are shared with
   today's app, so both ask the engine the same and get the same photos.
+* **The filters are a toolbar, always shown (#199).** A WinUI `CommandBar` under the search
+  box holds one button for each kind of filter: *Taken*, *Drive*, *Folder*, *Camera*, *File
+  type*. Nothing is opened first to reach one. Taken, Drive, Camera and File type each open
+  their own list (two days; or boxes to tick, several at once, the list staying open);
+  *Folder* puts the keyboard in the tree, which is where a folder is chosen. A filter in use
+  says what it is set to (`Camera: Maker 7`, `Camera: 2 chosen` with the names in the
+  tooltip) and has a button after it that takes it off, after which the keyboard is on the
+  filter's own button. A folder and its drive are one filter: the folder has the button, and
+  the drive is named beside it. What each says, whether it is in use and what is left
+  without it is `FilterText.Slots`, tested.
+  * *Narrow window.* The bar's own overflow puts what does not fit under its "More" button,
+    a filter and its remove button together, and the lists open from there as well. The last
+    filters go first and one in use outstays those that are not (`FilterSlot.GivesWay`). The
+    bar takes a button back only when it is itself made wider, so it is made to fit anew
+    whenever what the filters say changes, but not while a list is open: the button the
+    list hangs from could move from under it.
+  * *Keyboard.* The toolbar is one stop for Tab, with the left and right arrows between its
+    buttons. `CommandBar` leaves each button a stop of its own, so the part of it that holds
+    them is set to one stop once the bar has loaded; "More", when shown, is the stop after.
+  * *Tried 2026-12-30* on ARM64 with 100,000 photos, through UI Automation and the keyboard:
+    two cameras ticked without the list closing; at the window's smallest width (480) File
+    type under "More" with its remove button, its list opening from there, and back in the
+    bar when a filter taken off left room; arrows between the buttons, Tab leaving the bar in
+    one press; *Folder* to the tree; a folder chosen in the tree shown and taken off in the
+    bar. *Not tried:* Narrator reading the bar, high contrast, text size, and the mouse.
 * **What a search found is a list like any other** (`PhotoPages.Found`): the same grid, viewer,
   selection, Copy and drag as when browsing, closest first, with no month labels.
 * **A folder chosen in the tree is the search's place**, one of its filters: the words and the

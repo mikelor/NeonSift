@@ -18,7 +18,8 @@
          large with its details, and the app still ends when its window is closed. That last
          part failed once: with a screen reader attached and a photo opened, the app stayed
          running, unseen, after its window was gone;
-      7. a folder chosen in the tree is a filter in use, a search with no model installed says
+      7. every filter is in the toolbar without anything being opened, a folder chosen in the
+         tree is a filter in use there, a search with no model installed says
          that search is not ready, and "Show all photos" brings every photo back;
       8. the search model is offered over the photos, "Get it" goes to its card under
          Settings, Engine, where nothing has been downloaded, and Folders, Devices and About
@@ -288,7 +289,7 @@ try {
 
     # The check's data folder has no model, so filters must work and search must say why it cannot.
     $app = Start-App $exe $data
-    [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    [void] (Wait-Words $app (@('All photos', '3 photos', 'Taken', 'Drive', 'Folder', 'Camera', 'File type') + $names))
     Wait-Like $app 'Seen (*'
     (Find-Named $app 'Seen (*').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-Like $app 'Remove filter: *'
@@ -300,7 +301,7 @@ try {
     if ((Get-Words $app) -like 'Remove filter: *') { throw '"Show all photos" left a filter in use.' }
     Close-App $app
     Assert-NoErrors $data
-    '7. A folder is a filter in use, search without a model says so, and all photos come back'
+    '7. Every filter is in the toolbar, a folder is one in use, search without a model says so, and all photos come back'
 
     # Settings, read and not changed: the check downloads nothing and opens nothing to the network.
     $app = Start-App $exe $data

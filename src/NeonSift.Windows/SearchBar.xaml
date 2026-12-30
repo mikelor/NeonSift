@@ -1,11 +1,11 @@
-<!-- The search: Back and Forward, the photo others are compared with, the words, the filters,
-     and under them each filter in use, which a click takes off. -->
+<!-- The search: Back and Forward, the photo others are compared with and the words, and under
+     them a toolbar of every filter, always shown. -->
 <UserControl x:Class="NeonSift.WindowsApp.SearchBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              IsTabStop="False" Foreground="{ThemeResource TextBrush}">
     <StackPanel Padding="8,8,16,4" Spacing="6" AutomationProperties.Name="Search" AutomationProperties.LandmarkType="Search">
-        <Grid ColumnSpacing="6" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+        <Grid ColumnSpacing="6" ColumnDefinitions="Auto,Auto,Auto,*,Auto">
             <Button x:Name="BackButton" Padding="8,5" IsEnabled="False" Click="OnBack"
                     AutomationProperties.Name="Back" ToolTipService.ToolTip="Back to the search before (Alt+Left)">
                 <FontIcon Glyph="&#xE72B;" FontSize="14" />
@@ -30,41 +30,65 @@
                      ToolTipService.ToolTip="Search (Ctrl+F or /)"
                      TextChanged="OnTyped" KeyDown="OnBoxKey" LostFocus="OnBoxLeft" />
 
-            <Button x:Name="FiltersButton" Grid.Column="4" Content="Filters" ToolTipService.ToolTip="Narrow the photos by day, drive, camera and file type">
-                <Button.Flyout>
-                    <Flyout x:Name="FiltersFlyout" Placement="BottomEdgeAlignedRight" Opening="OnFiltersOpening">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="520">
-                            <StackPanel x:Name="Filters" Width="300" Spacing="14" AutomationProperties.Name="Narrow the photos">
-                                <TextBlock x:Name="FiltersNote" TextWrapping="Wrap" Foreground="{ThemeResource MutedBrush}" Visibility="Collapsed"
-                                           AutomationProperties.LiveSetting="Polite" />
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="Taken" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-                                    <CalendarDatePicker x:Name="From" Header="From" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
-                                    <CalendarDatePicker x:Name="To" Header="To" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
-                                </StackPanel>
-                                <StackPanel x:Name="Drives" Spacing="2" Visibility="Collapsed" AutomationProperties.Name="Drive">
-                                    <TextBlock Text="Drive" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-                                </StackPanel>
-                                <StackPanel x:Name="Cameras" Spacing="2" Visibility="Collapsed" AutomationProperties.Name="Camera">
-                                    <TextBlock Text="Camera" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-                                </StackPanel>
-                                <StackPanel x:Name="Types" Spacing="2" Visibility="Collapsed" AutomationProperties.Name="File type">
-                                    <TextBlock Text="File type" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
-                                </StackPanel>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-
-            <Button x:Name="ShowAll" Grid.Column="5" Content="Show all photos" Visibility="Collapsed" Click="OnShowAll"
+            <Button x:Name="ShowAll" Grid.Column="4" Content="Show all photos" Visibility="Collapsed" Click="OnShowAll"
                     ToolTipService.ToolTip="Clear the search and every filter" />
         </Grid>
 
-        <!-- Each filter in use. A click takes it off. -->
-        <ScrollViewer x:Name="ChipsRow" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled"
-                      VerticalScrollBarVisibility="Disabled" Visibility="Collapsed">
-            <StackPanel x:Name="Chips" Orientation="Horizontal" Spacing="6" AutomationProperties.Name="Filters in use" />
-        </ScrollViewer>
+        <!-- Every filter, always in view. One in use says what it is set to, and has a button
+             after it that takes it off. What does not fit goes under the bar's own "More". -->
+        <CommandBar x:Name="Filters" DefaultLabelPosition="Right" HorizontalAlignment="Left" Background="Transparent" IsOpen="False"
+                    Margin="-4,0,0,0" Loaded="OnFiltersLoaded" AutomationProperties.Name="Filters">
+            <AppBarButton x:Name="TakenButton" Label="Taken" Icon="Calendar">
+                <AppBarButton.Flyout>
+                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                        <StackPanel Width="260" Spacing="6" AutomationProperties.Name="Taken">
+                            <CalendarDatePicker x:Name="From" Header="From" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
+                            <CalendarDatePicker x:Name="To" Header="To" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
+                        </StackPanel>
+                    </Flyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
+            <AppBarButton x:Name="TakenOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
+            <AppBarButton x:Name="DriveButton" Label="Drive">
+                <AppBarButton.Icon>
+                    <FontIcon Glyph="&#xEDA2;" />
+                </AppBarButton.Icon>
+                <AppBarButton.Flyout>
+                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
+                            <StackPanel x:Name="Drives" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="Drive" />
+                        </ScrollViewer>
+                    </Flyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
+            <AppBarButton x:Name="DriveOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
+            <!-- A folder is chosen in the tree, which is always there: this goes to it. -->
+            <AppBarButton x:Name="FolderButton" Label="Folder" Icon="Folder" Click="OnFolder" />
+            <AppBarButton x:Name="FolderOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
+            <AppBarButton x:Name="CameraButton" Label="Camera" Icon="Camera">
+                <AppBarButton.Flyout>
+                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
+                            <StackPanel x:Name="Cameras" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="Camera" />
+                        </ScrollViewer>
+                    </Flyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
+            <AppBarButton x:Name="CameraOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
+            <AppBarButton x:Name="TypeButton" Label="File type" Icon="Page2">
+                <AppBarButton.Flyout>
+                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
+                            <StackPanel x:Name="Types" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="File type" />
+                        </ScrollViewer>
+                    </Flyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
+            <AppBarButton x:Name="TypeOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+        </CommandBar>
     </StackPanel>
 </UserControl>

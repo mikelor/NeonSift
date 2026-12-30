@@ -107,9 +107,20 @@ In the Windows app:
 
 ### Show only some of them
 
-**Filters**, beside the search box, narrows what you see by the days photos were taken, the
-folder they are in, the camera and the kind of file, and by drive when you have more than one.
-This works with or without a search, and before you have the search model.
+You can narrow what you see by the days photos were taken, the drive and the folder they are
+in, the camera and the kind of file. This works with or without a search, and before you have
+the search model.
+
+In the Windows app the filters are a toolbar under the search box, always there: **Taken**,
+**Drive**, **Folder**, **Camera** and **File type**. Select one to choose from its list;
+**Folder** takes you to the folders down the left. A filter in use says what it is set to,
+and the **X** after it takes it off. In a narrow window the filters that do not fit are under
+the **...** button at the end of the toolbar, and a filter in use is the last to go there. With
+the keyboard, Tab reaches the toolbar and the left and right arrow keys move between its
+filters.
+
+On a phone or in a browser, **Filters**, beside the search box, opens the same choices, with
+the drives offered when you have more than one.
 
 You can tick several drives, cameras or file types. Two cameras show the photos from either
 one; a camera and a file type show only the photos that match both. Choosing a second drive
@@ -119,7 +130,8 @@ On a phone or in a browser, folders open one level at a time: choose one, and th
 inside it join the list; in the Windows app the folders are the list down the left. While
 you choose by date, photos with no date recorded are left out.
 
-Each filter in use is shown under the box; select it to take it away. **Show all photos**
+On a phone or in a browser each filter in use is shown under the box; select it to take it
+away. **Show all photos**
 (**Clear** on a phone) removes the filters and the search together. The box and the filters
 stay at the top as you scroll.
 
