@@ -1,0 +1,11 @@
+<UserControl x:Class="NeonSift.WinUiTrial.PhotoCell"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Image x:Name="Picture" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Border x:Name="MonthTag" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" CornerRadius="0,0,4,0" Padding="8,3">
+            <TextBlock x:Name="MonthText" Style="{ThemeResource CaptionTextBlockStyle}" />
+        </Border>
+    </Grid>
+</UserControl>
