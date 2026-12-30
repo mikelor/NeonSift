@@ -301,7 +301,7 @@ stays: browsers and phones need the engine all the same.)
   Native AOT.
 * **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
   `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
-  In v0.2 the Windows app will become `NeonSift.Windows` (not built yet), with WinUI screens of its own in place
+  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell, section 9), with WinUI screens of its own in place
   of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
   the screens (`NeonSift.Presentation`) is shared by both.
 
@@ -603,6 +603,7 @@ NeonSift/
 │   ├── NeonSift.Presentation/    # Wording, paging, live updates: what every client's screens share
 │   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
 │   ├── NeonSift.Maui/            # The app: Windows (with its engine) and Android (paired)
+│   ├── NeonSift.Windows/         # The native Windows app (WinUI 3, Native AOT); being built, 11.14
 │   └── NeonSift.Web/             # Blazor Server host for LAN browsers
 └── tests/
     ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
@@ -1673,6 +1674,33 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell):
+
+* **The window behaves as today's does.** It says that the engine is starting; keeps the
+  screens, under a strip, while the engine is started again; and gives way to the reason, *Try
+  again* and where the log is when the engine is given up on. What is shown when, and in which
+  words, is `EngineSession` and `EngineNotice` in `NeonSift.EngineHost`, and the status strip's
+  words are `StatusText` in `NeonSift.Presentation`. Both Windows apps use them.
+* **One copy for each data folder**, across both apps: either brings the other's window forward.
+  The window carries a mark with the name of its data folder, so with copies open on two folders
+  the right one is found.
+  The drive notices, the window's icon and the paths are one set of files, which today's app
+  borrows from the new project until the switch.
+* **Closing** cancels what is loading, then closes the live view, the drive notices and the
+  engine, and last the logs. Each is given 15 s, and one that fails or hangs is logged and passed
+  over. Writing that to the log has the same limit, since the disk may be what is stuck. So the
+  app always ends (`ClosingSteps`).
+* **The app keeps a log of its own**, `logs\app.log` beside the engine's, with what it could not
+  do and what stopped it.
+* **Colors** are the style guide's, dark always, and Windows' own in high contrast.
+* **`scripts/check-app-opens.ps1`** opens the published app and reads its window as a screen
+  reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
+  running, a missing engine is said. CI runs it on ARM64 and x64.
+* **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
+  `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
+  Resources are named in the XAML (`x:Name`), or used from a visual state.
+* **Not tried yet:** high contrast, a real screen reader, a drive notice.
+
 As built in sprint 9 (the Windows app):
 
 * **One window** showing the same screens as the web host, in a `BlazorWebView` (WebView2,
@@ -1765,7 +1793,7 @@ wrong within a sprint. The list is now written from the build.
   restore resolved, dependencies of dependencies included) and each package's own
   `.nuspec` and license files in the package folder. It uses no network and adds no package.
   A package is **shipped** when a project that is published resolves it (`Engine`,
-  `EngineHost`, `Web`, `Maui`), and is marked for Windows, Android or both from the target
+  `EngineHost`, `Web`, `Maui`, `Windows`), and is marked for Windows, Android or both from the target
   that resolved it; everything else, and a short list of build tools, is **build and test
   only**. So the app must be restored with its Android target before the script is run.
 * A license comes from the package: its SPDX expression, or its license file. Where a

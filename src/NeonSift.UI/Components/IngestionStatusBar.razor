@@ -2,12 +2,13 @@
 @inject LibraryWatcher Watcher
 @inject INeonSiftClient Client
 
+@{ var text = Text; }
 <footer class="ns-statusbar" aria-label="Library status">
-    <span class="ns-lamp @Lamp" aria-hidden="true"></span>
-    <span class="ns-statusbar-text" role="status">@Headline</span>
-    <span class="ns-statusbar-detail">@Detail</span>
+    <span class="ns-lamp @Lamp(text.Tone)" aria-hidden="true"></span>
+    <span class="ns-statusbar-text" role="status">@text.Headline</span>
+    <span class="ns-statusbar-detail">@text.Detail</span>
     <span class="ns-statusbar-spacer"></span>
-    @if (IsBusy)
+    @if (text.CanStop)
     {
         <button type="button" class="ns-button" @onclick="CancelAsync">Stop scan</button>
     }
@@ -26,68 +27,17 @@
 
     private void OnStatusChanged() => _ = InvokeAsync(StateHasChanged);
 
-    private bool IsBusy => Watcher is { IsConnected: true, Status: Scanning or Processing };
+    private StatusText Text => StatusText.For(Watcher.Status, Watcher.IsConnected);
 
-    private Task CancelAsync() => Client.CancelScanAsync();
-
-    // Why photos are becoming searchable slowly, or not at all for now. The engine sends a few words.
-    private static string HeldBack(string? reason) => reason switch
+    private static string Lamp(StatusTone tone) => tone switch
     {
-        null => string.Empty,
-        "battery saver" => " (waiting: battery saver is on)",
-        "heat" => " (slowed: the PC is warm)",
-        "on battery" => " (slowed: on battery)",
-        _ => $" (slowed: {reason})",
+        StatusTone.Ready => "ns-lamp-idle",
+        StatusTone.Busy => "ns-lamp-busy",
+        StatusTone.Attention => "ns-lamp-warn",
+        _ => string.Empty,
     };
 
-    // No discard arms below: IngestionStatus is a closed hierarchy, so a new case fails the build here.
-    private string Headline => !Watcher.IsConnected
-        ? "Engine not reachable. Trying again…"
-        : Watcher.Status switch
-        {
-            null => "Connecting to the engine…",
-            Idle idle => idle.Assets == 0 ? "No photos yet" : $"{idle.Assets:N0} photos",
-            Scanning scanning => $"Scanning {(scanning.VolumeLabel.Length == 0 ? "a volume" : scanning.VolumeLabel)}",
-            Processing processing => $"Processing, {processing.Remaining:N0} to go",
-            Paused paused => paused.Reason switch
-            {
-                "battery saver" => "Paused while battery saver is on",
-                "heat" => "Paused while the PC cools down",
-                _ => $"Paused ({paused.Reason})",
-            },
-            Faulted faulted => $"Scan stopped in {faulted.Stage}: {faulted.Reason}",
-        };
-
-    private string Detail => !Watcher.IsConnected
-        ? string.Empty
-        : Watcher.Status switch
-        {
-            null => string.Empty,
-            Idle idle when idle.Assets == 0 => string.Empty,
-            Idle idle when idle.Searchable == idle.Assets => "all ready to search",
-            Idle idle => $"{Of(idle.Browsable, idle.Assets)} with previews, {Of(idle.Searchable, idle.Assets)} ready to search",
-            Scanning scanning => $"{scanning.FilesDiscovered:N0} files found",
-            Processing { Backend: "none" } processing =>
-                $"{processing.Thumbnailed:N0} previews made, {processing.AssetsPerSecond:N1} photos a second",
-            Processing processing =>
-                $"{processing.Thumbnailed:N0} previews made, {processing.Embedded:N0} made searchable on {processing.Backend}{HeldBack(processing.EmbeddingHeldBack)}, {processing.AssetsPerSecond:N1} photos a second",
-            Paused => "Photos still to be made searchable will carry on by themselves. Browsing and search work as usual.",
-            Faulted => "Scan again from Folders once the cause is fixed.",
-        };
-
-    private static string Of(long part, long whole) => part == whole ? "all" : part == 0 ? "none" : part.ToString("N0");
-
-    private string Lamp => !Watcher.IsConnected
-        ? "ns-lamp-warn"
-        : Watcher.Status switch
-        {
-            null => string.Empty,
-            Idle => "ns-lamp-idle",
-            Scanning => "ns-lamp-busy",
-            Processing => "ns-lamp-busy",
-            Paused => "ns-lamp-warn",
-            Faulted => "ns-lamp-warn",
-        };
+    private Task CancelAsync() => Client.CancelScanAsync();
 
     public void Dispose() => Watcher.StatusChanged -= OnStatusChanged;
 }

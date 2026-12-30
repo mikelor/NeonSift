@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NeonSift for Windows as a native app: WinUI 3, compiled ahead of time, no web view and no
+       MAUI (design 11.14). Being built; until it does all that NeonSift.Maui does on Windows,
+       that one is what is installed. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <!-- Not NeonSift.Windows: inside a namespace of that name, "Windows.Storage" would be looked for there. -->
+    <RootNamespace>NeonSift.WindowsApp</RootNamespace>
+    <AssemblyName>NeonSift</AssemblyName>
+    <UseWinUI>true</UseWinUI>
+
+    <!-- A folder that runs, with .NET and the Windows App SDK in it: nothing to install first. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <!-- Needed without a package too: without it publishing leaves out the compiled XAML and the
+         resource index, says nothing, and no window opens (scripts/check-app-opens.ps1 looks). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\NeonSift.Maui\Platforms\Windows\appicon.ico</ApplicationIcon>
+    <!-- CsWin32 generates pointer-based P/Invoke declarations. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
+    <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
+    <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
+    <ProjectReference Include="..\NeonSift.Presentation\NeonSift.Presentation.csproj" />
+    <!-- Built with the app and not referenced by it, as in NeonSift.Maui: a debug build runs the
+         engine from where this builds it (AppPaths). Not when publishing. -->
+    <ProjectReference Include="..\NeonSift.Engine\NeonSift.Engine.csproj" ReferenceOutputAssembly="false" Private="false"
+                      Condition="'$(_IsPublishing)' != 'true'"
+                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;TargetFramework" />
+  </ItemGroup>
+
+</Project>

@@ -217,7 +217,18 @@ The folder (`artifacts\app\win-arm64`) is about 558 MB on ARM64 and needs nothin
 first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put it in
 `%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
 
-Make the installer from that folder (the WiX build tools come from NuGet the first time):
+Publish the native Windows app that is being built to take its place, and check that it opens
+(it starts the engine and has no screens for the photos yet):
+
+```powershell
+./scripts/publish-app.ps1 -Native
+```
+
+```powershell
+./scripts/check-app-opens.ps1
+```
+
+Make the installer from the first folder (the WiX build tools come from NuGet the first time):
 
 ```powershell
 ./scripts/build-installer.ps1
@@ -286,9 +297,10 @@ reason. CI runs it with `-Check` and fails when the two files are not what it wo
 | `src/NeonSift.Presentation` | What the screens share with no UI framework: wording, paging, live updates, the license inventory |
 | `src/NeonSift.UI` | Razor components shared by every front end |
 | `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
+| `src/NeonSift.Windows` | The native Windows app (WinUI 3, Native AOT) that will take `NeonSift.Maui`'s place on Windows. Being built |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
 | `tests/` | Engine tests, tests of what the screens share, UI component tests, web host tests, benchmarks |
-| `scripts/` | Publishing the app, building the installer, writing the license inventory |
+| `scripts/` | Publishing the app, checking that it opens, building the installer, writing the license inventory |
 | `eng/licenses` | What the license inventory cannot read from a package: standard license texts, and the few licenses stated by hand |
 
 Build output goes to `artifacts/`. Package versions are managed centrally in `Directory.Packages.props`.

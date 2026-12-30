@@ -19,7 +19,11 @@
     build each on a machine of that architecture (CI does).
 
 .PARAMETER Output
-    Where the folder goes. Default: artifacts\app\<rid>.
+    Where the folder goes. Default: artifacts\app\<rid>, or artifacts\app-native\<rid> with -Native.
+
+.PARAMETER Native
+    Publishes the native app that is being built (src\NeonSift.Windows, design 11.14) in place
+    of the one that is installed today. Not for people yet: it has no screens for the photos.
 
 .EXAMPLE
     ./scripts/publish-app.ps1
@@ -28,12 +32,13 @@
 param(
     [ValidateSet('win-arm64', 'win-x64')]
     [string] $Rid = "win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())",
-    [string] $Output
+    [string] $Output,
+    [switch] $Native
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $Output) { $Output = Join-Path $root "artifacts\app\$Rid" }
+if (-not $Output) { $Output = Join-Path $root "artifacts\$($Native ? 'app-native' : 'app')\$Rid" }
 $Output = [System.IO.Path]::GetFullPath($Output)
 
 # Only ever clear a folder this script made: one that is empty, or has NeonSift.exe in it.
@@ -44,7 +49,12 @@ if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
 $engineOut = Join-Path $Output 'engine'
 
-dotnet publish (Join-Path $root 'src\NeonSift.Maui') -c Release -f net11.0-windows10.0.19041.0 -r $Rid --self-contained -o $Output
+if ($Native) {
+    dotnet publish (Join-Path $root 'src\NeonSift.Windows') -c Release -r $Rid -o $Output
+}
+else {
+    dotnet publish (Join-Path $root 'src\NeonSift.Maui') -c Release -f net11.0-windows10.0.19041.0 -r $Rid --self-contained -o $Output
+}
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the app failed.' }
 
 dotnet publish (Join-Path $root 'src\NeonSift.Engine') -c Release -r $Rid -o $engineOut

@@ -1,4 +1,4 @@
-namespace NeonSift.Maui.Services;
+namespace NeonSift.WindowsApp.Services;
 
 /// <summary>Where the app finds its engine and keeps its data.</summary>
 internal static class AppPaths
@@ -35,7 +35,7 @@ internal static class AppPaths
     {
         var settings = new Dictionary<string, string>();
 #if DEBUG
-        // artifacts/bin/NeonSift.Maui/<build> is four folders below the repository.
+        // artifacts/bin/<project>/<build> is four folders below the repository.
         var models = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "models"));
         if (Environment.GetEnvironmentVariable("Engine__ModelsDirectory") is not { Length: > 0 }
             && !Directory.Exists(Path.Combine(DataDirectory, "models"))

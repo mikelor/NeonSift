@@ -2428,12 +2428,12 @@
     },
     {
       "id": "Microsoft.Extensions.Logging.EventSource",
-      "version": "11.0.1",
+      "version": "11.0.0",
       "license": "MIT"
     },
     {
       "id": "Microsoft.Extensions.Logging.EventSource",
-      "version": "11.0.0",
+      "version": "11.0.1",
       "license": "MIT"
     },
     {
@@ -2519,6 +2519,11 @@
     {
       "id": "Microsoft.Windows.SDK.BuildTools",
       "version": "10.0.28000.2705",
+      "license": "https://aka.ms/WinSDKLicenseURL"
+    },
+    {
+      "id": "Microsoft.Windows.SDK.BuildTools",
+      "version": "10.0.26100.4654",
       "license": "https://aka.ms/WinSDKLicenseURL"
     },
     {

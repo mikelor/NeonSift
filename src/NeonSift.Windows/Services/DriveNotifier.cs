@@ -5,7 +5,7 @@ using NeonSift.Client;
 using NeonSift.Contracts;
 using NeonSift.EngineHost;
 
-namespace NeonSift.Maui.Services;
+namespace NeonSift.WindowsApp.Services;
 
 /// <summary>
 /// Says so when a drive NeonSift knows is plugged in while the window is not in front. The

@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using NeonSift.EngineHost;
 using NeonSift.Maui.Services;
+using NeonSift.WindowsApp.Services;
 
 namespace NeonSift.Maui.WinUI;
 
@@ -13,7 +14,7 @@ public partial class App : MauiWinUIApplication
     {
         if (!SingleInstance.TryClaim(AppPaths.DataDirectory))
         {
-            SingleInstance.ShowTheOther();
+            SingleInstance.ShowTheOther(AppPaths.DataDirectory);
             Environment.Exit(0);
         }
 
@@ -37,7 +38,7 @@ public partial class App : MauiWinUIApplication
 
         if (Application.Windows.FirstOrDefault()?.Handler?.PlatformView is Microsoft.UI.Xaml.Window window)
         {
-            SingleInstance.OwnWindow = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            SingleInstance.Own(WinRT.Interop.WindowNative.GetWindowHandle(window));
             WindowIcon.Apply(SingleInstance.OwnWindow);
             window.AppWindow.Closing += OnClosing;
         }

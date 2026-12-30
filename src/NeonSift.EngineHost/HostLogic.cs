@@ -36,6 +36,93 @@ public static class EngineViews
     };
 }
 
+/// <summary>What the window has seen of its engine, from which everything it shows follows.</summary>
+/// <param name="EverRan">Whether an engine has answered since the app started.</param>
+/// <param name="Generation">How many engines there have been. A new one means every screen asks again.</param>
+public sealed record EngineSession(EngineState State, bool EverRan = false, int Generation = 0)
+{
+    public static EngineSession Fresh { get; } = new(new EngineState.Stopped());
+
+    public EngineView View => EngineViews.For(State, EverRan);
+
+    /// <summary>After the engine's state is now <paramref name="next"/>. States in between may have been missed.</summary>
+    public EngineSession On(EngineState next) =>
+        next is EngineState.Running running && !(State is EngineState.Running before && before.Connection == running.Connection)
+            ? new EngineSession(next, EverRan: true, Generation + 1)
+            : this with { State = next };
+}
+
+/// <summary>What the window says in place of the screens.</summary>
+/// <param name="IsWaiting">Nothing to do but wait: the mark pulses.</param>
+/// <param name="CanRetry">The person can start over, with <em>Try again</em>.</param>
+public sealed record EngineNotice(string Heading, string Detail, bool IsWaiting, bool CanRetry)
+{
+    /// <summary>On the strip over the screens while the engine is being started again.</summary>
+    public const string Restarting = "The engine stopped and is being started again. Your catalog is safe; this takes a moment.";
+
+    public static EngineNotice For(EngineSession session) => session.State switch
+    {
+        EngineState.Failed failed => new(session.EverRan ? "NeonSift's engine has stopped" : "NeonSift could not start", failed.Reason, IsWaiting: false, CanRetry: true),
+        EngineState.Waiting waiting => new("Starting again…", waiting.Reason, IsWaiting: true, CanRetry: false),
+        _ => new("Starting NeonSift…", "Opening your catalog.", IsWaiting: true, CanRetry: false),
+    };
+
+    /// <summary>Where to look when the engine will not start; null when this app keeps no log of it.</summary>
+    public static string? LogLine(string? logPath) => logPath is null ? null : $"The engine's log is in {logPath}";
+}
+
+public static class ClosingSteps
+{
+    /// <summary>
+    /// Does everything there is to do before the app ends, in order. A step that fails or
+    /// takes longer than <paramref name="limit"/> is reported and the next one follows: the
+    /// window is already gone from the screen, so nothing here may keep the app from ending.
+    /// That goes for the reporting too, which writes to a disk that may be what is stuck: it
+    /// has the same limit, and once it has used it up nothing more is reported.
+    /// </summary>
+    public static async Task RunAsync(TimeSpan limit, Action<string, Exception> report, params (string Name, Func<Task> Do)[] steps)
+    {
+        var canReport = true;
+        foreach (var (name, step) in steps)
+        {
+            try
+            {
+                await Task.Run(step).WaitAsync(limit).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (canReport)
+            {
+                try
+                {
+                    await Task.Run(() => report(name, ex)).WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    canReport = false;
+                }
+            }
+            catch (Exception)
+            {
+                // There is nobody left to tell.
+            }
+        }
+    }
+}
+
+public static class WindowSizes
+{
+    /// <summary>The window's size as it opens, in real pixels: 1320 by 880 at 100 percent, or what the screen has room for.</summary>
+    /// <param name="dpi">The screen's; 96 is 100 percent.</param>
+    /// <param name="roomWidth">The screen without the task bar, in real pixels.</param>
+    public static (int Width, int Height) Opening(uint dpi, int roomWidth, int roomHeight) =>
+        (Math.Min(Scaled(1320, dpi), roomWidth), Math.Min(Scaled(880, dpi), roomHeight));
+
+    /// <summary>The smallest it can be made, in real pixels; never more than the screen has room for.</summary>
+    public static (int Width, int Height) Smallest(uint dpi, int roomWidth, int roomHeight) =>
+        (Math.Min(Scaled(640, dpi), roomWidth), Math.Min(Scaled(480, dpi), roomHeight));
+
+    private static int Scaled(int at100Percent, uint dpi) => (int)Math.Round(at100Percent * (dpi == 0 ? 96 : dpi) / 96.0);
+}
+
 public static class DriveArrivals
 {
     /// <summary>

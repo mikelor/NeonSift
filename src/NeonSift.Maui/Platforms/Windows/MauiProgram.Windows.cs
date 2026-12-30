@@ -3,6 +3,7 @@ using NeonSift.Client;
 using NeonSift.Contracts;
 using NeonSift.EngineHost;
 using NeonSift.Maui.Services;
+using NeonSift.WindowsApp.Services;
 using NeonSift.UI.Services;
 
 namespace NeonSift.Maui;

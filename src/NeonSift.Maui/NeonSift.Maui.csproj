@@ -90,6 +90,12 @@
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
     <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
     <ProjectReference Include="..\NeonSift.EngineHost\NeonSift.EngineHost.csproj" />
+    <!-- What this app and the native one that will replace it on Windows do the same way. The
+         files are the native app's (design 11.14); this one borrows them until the switch. -->
+    <Compile Include="..\NeonSift.Windows\Services\AppPaths.cs" Link="Platforms\Windows\Shared\AppPaths.cs" />
+    <Compile Include="..\NeonSift.Windows\Services\DriveNotifier.cs" Link="Platforms\Windows\Shared\DriveNotifier.cs" />
+    <Compile Include="..\NeonSift.Windows\Services\SingleInstance.cs" Link="Platforms\Windows\Shared\SingleInstance.cs" />
+    <Compile Include="..\NeonSift.Windows\Services\WindowIcon.cs" Link="Platforms\Windows\Shared\WindowIcon.cs" />
     <!-- Built with the app, not referenced by it: the engine is a separate process. A debug
          build of the app runs the engine from where this builds it (AppPaths); a published
          app carries the native engine in its own "engine" folder (scripts/publish-app.ps1).

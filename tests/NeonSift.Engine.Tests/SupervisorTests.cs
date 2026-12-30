@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Contracts;
 using NeonSift.EngineHost;
@@ -691,6 +692,27 @@ public sealed class RollingLogTests : IDisposable
 /// "killing the engine is recovered from automatically", without the window.
 /// </summary>
 [Collection(ProcessWideMeasurements.Name)]
+public sealed class FileLoggerTests : IDisposable
+{
+    private readonly TempFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void What_the_app_logs_is_in_the_file_with_who_said_it_and_the_error_and_no_debug_chatter()
+    {
+        using var log = new RollingLog(Path.Combine(_folder.Path, "app.log"));
+        var logger = new FileLogger<FileLoggerTests>(log);
+        logger.Log(LogLevel.Debug, default, "chatter", null, (state, _) => state);
+        logger.Log(LogLevel.Warning, default, "it went wrong", new InvalidOperationException("because"), (state, _) => state);
+        log.Dispose();
+
+        var line = File.ReadAllText(log.Path);
+        Assert.Contains("Warning FileLoggerTests: it went wrong System.InvalidOperationException: because", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("chatter", line, StringComparison.Ordinal);
+    }
+}
+
 public sealed class SupervisedEngineProcessTests : IDisposable
 {
     private readonly TempFolder _data = new("neonsift-supervised");
@@ -1101,6 +1123,121 @@ public sealed class HostLogicTests
     [InlineData(true)]
     public void Giving_up_always_shows_the_way_to_try_again(bool everRan) =>
         Assert.Equal(EngineView.GaveUp, EngineViews.For(new EngineState.Failed("It would not start."), everRan));
+
+    [Fact]
+    public void The_screens_start_afresh_with_each_new_engine_even_when_the_states_between_were_missed()
+    {
+        var second = new EngineState.Running(new EngineConnection(new Uri("http://127.0.0.1:40002/"), new string('u', 64)));
+        var session = EngineSession.Fresh.On(new EngineState.Starting(1));
+        Assert.Equal((EngineView.Starting, 0), (session.View, session.Generation));
+
+        session = session.On(new EngineState.Running(s_connection));
+        Assert.Equal((EngineView.Screens, 1), (session.View, session.Generation));
+        Assert.Equal(session, session.On(new EngineState.Running(s_connection)));       // the same engine, said twice
+
+        Assert.Equal(2, session.On(second).Generation);
+        session = session.On(new EngineState.Starting(2));
+        Assert.Equal((EngineView.ScreensWhileRestarting, 1), (session.View, session.Generation));
+        Assert.Equal((EngineView.Screens, 2), (session.On(second).View, session.On(second).Generation));
+    }
+
+    [Fact]
+    public void Each_state_without_screens_is_said_and_only_giving_up_offers_to_try_again()
+    {
+        var starting = EngineNotice.For(EngineSession.Fresh.On(new EngineState.Starting(1)));
+        Assert.Equal(("Starting NeonSift…", true, false), (starting.Heading, starting.IsWaiting, starting.CanRetry));
+
+        var waiting = EngineNotice.For(EngineSession.Fresh.On(new EngineState.Waiting("It stopped.", TimeSpan.FromSeconds(1))));
+        Assert.Equal(("Starting again…", "It stopped.", true, false), (waiting.Heading, waiting.Detail, waiting.IsWaiting, waiting.CanRetry));
+
+        var never = EngineSession.Fresh.On(new EngineState.Failed("No engine."));
+        Assert.Equal(new EngineNotice("NeonSift could not start", "No engine.", IsWaiting: false, CanRetry: true), EngineNotice.For(never));
+        var later = EngineSession.Fresh.On(new EngineState.Running(s_connection)).On(new EngineState.Failed("It stopped five times."));
+        Assert.Equal("NeonSift's engine has stopped", EngineNotice.For(later).Heading);
+
+        Assert.Equal(@"The engine's log is in C:\logs\engine.log", EngineNotice.LogLine(@"C:\logs\engine.log"));
+        Assert.Null(EngineNotice.LogLine(null));
+    }
+
+    [Fact]
+    public async Task Closing_goes_through_every_step_past_one_that_fails_and_one_that_hangs()
+    {
+        var done = new List<string>();
+        var reported = new List<(string, Type)>();
+        await ClosingSteps.RunAsync(
+            TimeSpan.FromMilliseconds(200),
+            (name, ex) => reported.Add((name, ex.GetType())),
+            ("throws at once", () => throw new InvalidOperationException()),
+            ("throws later", () => Task.FromException(new IOException())),
+            ("hangs", () => new TaskCompletionSource().Task),
+            ("works", () =>
+            {
+                done.Add("works");
+                return Task.CompletedTask;
+            }));
+
+        Assert.Equal(["works"], done);
+        Assert.Equal([("throws at once", typeof(InvalidOperationException)), ("throws later", typeof(IOException)), ("hangs", typeof(TimeoutException))], reported);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_reaches_every_step_and_returns_when_reporting_hangs_or_fails(bool hangs)
+    {
+        using var stuck = new ManualResetEventSlim();
+        var done = new List<string>();
+        var reports = 0;
+        Task Step(string name)
+        {
+            done.Add(name);
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            await ClosingSteps.RunAsync(
+                TimeSpan.FromMilliseconds(200),
+                (_, _) =>
+                {
+                    Interlocked.Increment(ref reports);
+                    if (!hangs)
+                    {
+                        throw new IOException("the log cannot be written");
+                    }
+
+                    stuck.Wait();       // as a write to a stalled disk does, holding its thread
+                },
+                ("fails", () => throw new InvalidOperationException()),
+                ("stopping the engine", () => Step("engine")),
+                ("fails too", () => throw new InvalidOperationException()),
+                ("closing the log hangs", () =>
+                {
+                    stuck.Wait();
+                    return Task.CompletedTask;
+                }),
+                ("last", () => Step("last")))
+                .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+            Assert.Equal(["engine", "last"], done);
+            Assert.Equal(1, reports);       // not tried again: each try could take the whole limit
+        }
+        finally
+        {
+            stuck.Set();
+        }
+    }
+
+    [Theory]
+    [InlineData(96u, 2560, 1400, 1320, 880, 640, 480)]
+    [InlineData(144u, 2560, 1400, 1980, 1320, 960, 720)]
+    [InlineData(192u, 1920, 1040, 1920, 1040, 1280, 960)]     // a small screen at 200 percent: what there is room for
+    [InlineData(0u, 1000, 400, 1000, 400, 640, 400)]
+    public void The_window_opens_at_its_size_or_what_the_screen_has_room_for(uint dpi, int roomWidth, int roomHeight, int width, int height, int leastWidth, int leastHeight)
+    {
+        Assert.Equal((width, height), WindowSizes.Opening(dpi, roomWidth, roomHeight));
+        Assert.Equal((leastWidth, leastHeight), WindowSizes.Smallest(dpi, roomWidth, roomHeight));
+    }
 
     private static VolumeInfo Volume(Guid id, bool online) =>
         new(id, "Trips", "exFAT", IsRemovable: true, online, online ? @"E:\" : null, DateTimeOffset.UnixEpoch);

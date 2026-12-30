@@ -1,0 +1,14 @@
+<!-- Stands where the photos will be (issue 190). It says what engine is behind the window. -->
+<UserControl x:Class="NeonSift.WindowsApp.LibraryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel MaxWidth="560" Padding="24" Spacing="12" VerticalAlignment="Center">
+            <TextBlock Text="Photos are not here yet" Style="{ThemeResource TitleTextBlockStyle}" Foreground="{ThemeResource TextBrush}"
+                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock Text="This is the native NeonSift for Windows while it is being built. It starts the engine and follows it; browsing, search and settings come next. The installed NeonSift has them all."
+                       Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+            <TextBlock x:Name="Engine" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

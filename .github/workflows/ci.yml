@@ -99,7 +99,14 @@ jobs:
           foreach ($file in 'NeonSift.exe', 'engine/NeonSift.Engine.exe', 'wwwroot/index.html') {
             if (-not (Test-Path "$folder/$file")) { throw "$file is missing from the app folder." }
           }
-      # The installer made from that folder, kept with the run for a week so a pull request
+      # The native Windows app that is being built to take that one's place (design 11.14). It
+      # is opened for real: a publish that leaves something out can succeed and open no window.
+      - name: Publish the native app and check that it opens
+        shell: pwsh
+        run: |
+          ./scripts/publish-app.ps1 -Native -Rid ${{ matrix.rid }}
+          ./scripts/check-app-opens.ps1 -Folder artifacts/app-native/${{ matrix.rid }}
+      # The installer made from the first folder, kept with the run for a week so a pull request
       # can be tried by hand. Nothing is published from here; a release is made by
       # release.yml, and only from a tag.
       - name: Build the installer
