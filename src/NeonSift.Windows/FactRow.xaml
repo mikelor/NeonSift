@@ -1,0 +1,14 @@
+<!-- One of the engine's details: its name, its value, and what more there is to say about it. -->
+<UserControl x:Class="NeonSift.WindowsApp.FactRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}">
+    <Grid ColumnDefinitions="180,*" ColumnSpacing="12">
+        <TextBlock x:Name="Called" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+        <StackPanel Grid.Column="1" Spacing="2">
+            <TextBlock x:Name="Value" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            <TextBlock x:Name="Note" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+            <TextBlock x:Name="Problem" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+        </StackPanel>
+    </Grid>
+</UserControl>

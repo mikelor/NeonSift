@@ -45,7 +45,27 @@
         </TitleBar>
 
         <!-- Over the screens while the engine is being started again -->
-        <InfoBar x:Name="Restarting" Grid.Row="1" Severity="Warning" IsClosable="False" IsOpen="False" />
+        <StackPanel Grid.Row="1">
+            <InfoBar x:Name="Restarting" Severity="Warning" IsClosable="False" IsOpen="False" />
+
+            <!-- Brought up once each, over the photos, until the person answers. Nothing is downloaded and
+                 nothing is asked of Windows from here: the first button goes to Settings, Engine, which says
+                 whose it is and under what license before anything happens. -->
+            <StackPanel x:Name="Offers" Visibility="Collapsed">
+                <InfoBar x:Name="ModelOffer" Severity="Informational" IsClosable="False" IsOpen="False">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                        <Button x:Name="ModelAccept" Style="{ThemeResource AccentButtonStyle}" Click="OnModelOffer" />
+                        <Button x:Name="ModelNotNow" Content="Not now" Click="OnModelNotNow" AutomationProperties.Name="Not now, for the search model" />
+                    </StackPanel>
+                </InfoBar>
+                <InfoBar x:Name="NpuOffer" Severity="Informational" IsClosable="False" IsOpen="False">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                        <Button x:Name="NpuAccept" Style="{ThemeResource AccentButtonStyle}" Click="OnNpuOffer" />
+                        <Button x:Name="NpuNotNow" Content="Not now" Click="OnNpuNotNow" AutomationProperties.Name="Not now, for the Snapdragon NPU" />
+                    </StackPanel>
+                </InfoBar>
+            </StackPanel>
+        </StackPanel>
 
         <!-- The library. Made anew for each engine, so that every screen asks again. -->
         <ContentControl x:Name="Screens" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"

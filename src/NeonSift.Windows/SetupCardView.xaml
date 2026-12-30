@@ -1,0 +1,23 @@
+<!-- One thing the Engine screen sets up: what it is and whose, how far it is, and what there is to press. -->
+<UserControl x:Class="NeonSift.WindowsApp.SetupCardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}" Visibility="Collapsed">
+    <Border Background="{ThemeResource SurfaceBrush}" BorderBrush="{ThemeResource RuleBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
+        <StackPanel Spacing="10">
+            <TextBlock x:Name="Heading" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <StackPanel x:Name="Says" Spacing="8" />
+            <StackPanel x:Name="Links" Spacing="0" />
+            <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" HorizontalAlignment="Stretch" />
+            <TextBlock x:Name="Problem" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                       AutomationProperties.LiveSetting="Assertive" />
+            <StackPanel x:Name="Buttons" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="Lead" Style="{ThemeResource AccentButtonStyle}" Click="OnMain" />
+                <Button x:Name="Plain" Click="OnMain" />
+                <Button x:Name="Quiet" Click="OnQuiet" />
+            </StackPanel>
+            <TextBlock x:Name="Aside" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+    </Border>
+</UserControl>

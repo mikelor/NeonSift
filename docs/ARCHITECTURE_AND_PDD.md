@@ -1680,7 +1680,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and the first of the settings):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, search and filters, and of the settings Folders and Engine):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1765,8 +1765,23 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   saying that the files stay; scans for changes; and adds a folder with Windows' own folder
   picker. The words are `FoldersText`, which today's app uses too. Seen on the 100,000
   synthetic photos, with the two steps taken as far as *Keep*. **Not tried yet:** the
-  picker, adding and removing for real, and a scan started from the button. The search
-  model, the NPU, Devices and About are not built yet (#192).
+  picker, adding and removing for real, and a scan started from the button.
+* **Settings, Engine** shows the engine's details, with the backend in use and, under it, why
+  a better one is not. Below are two cards, each shown only while there is something to
+  decide. *Search model* says whose model it is, its license and where it is fetched from
+  before the button that downloads it; then how far the download is, with a way to stop it.
+  *Snapdragon NPU* says whose software it is and where its license is before the button that
+  accepts it and has Windows install it. When what was asked for from the card has arrived,
+  the app starts the engine again by itself; what is found ready when the screen opens waits
+  for a button. The settings come back on the Engine part afterwards. What the cards say is
+  `EngineText`, and the asking again and the starting again are `SetupWatch`; both are tested.
+* **The offers.** While the person has not answered, the search model and the NPU are each
+  brought up once in a strip over the photos, as in today's app. The first button goes to the
+  card in Settings, Engine, with the keyboard on its button; *Not now* is remembered by the
+  engine. Nothing is downloaded and nothing is asked of Windows from the strip. Seen on a
+  Snapdragon PC with the model installed: the NPU's strip and card, *Set it up* and *Not now*.
+  **Not tried yet:** a download of the model, accepting the NPU's license, and the engine
+  starting again after either. Devices and About are not built yet (#192).
 * **An error nothing expects** is put in the app's log and said in place of what could not be
   shown, with *Try again* where asking again can help. The words on screen are the app's own
   and name the log; an exception's text is not shown.

@@ -6,6 +6,7 @@
     <Grid ColumnDefinitions="220,*">
         <ListView x:Name="Parts" Margin="0,6,0,0" SelectionMode="Single" AutomationProperties.Name="Settings" SelectionChanged="OnPart">
             <ListViewItem x:Name="PartFolders" Content="Folders" />
+            <ListViewItem x:Name="PartEngine" Content="Engine" />
         </ListView>
         <ContentControl x:Name="Part" Grid.Column="1" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>

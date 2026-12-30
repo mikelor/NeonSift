@@ -91,6 +91,21 @@ internal sealed partial class Backend
         return backend;
     }
 
+    /// <summary>Whether this app started the engine, and so can start it again. An engine the AppHost started is the AppHost's.</summary>
+    public bool CanRestartEngine => _supervisor is not null;
+
+    /// <summary>Starts the engine again, for a screen that set up something the engine reads only as it starts. Says why not when it cannot.</summary>
+    public string? RestartEngine()
+    {
+        if (_supervisor is null)
+        {
+            return "NeonSift was started by another program here, and that program starts the engine.";
+        }
+
+        _supervisor.Restart();
+        return null;
+    }
+
     /// <summary>What a screen says after something went wrong that it cannot put in plain words: the log has it.</summary>
     public static string SeeLog => $"What went wrong is in the log: {Path.Combine(AppPaths.DataDirectory, "logs", "app.log")}";
 
