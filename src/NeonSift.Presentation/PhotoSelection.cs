@@ -31,6 +31,30 @@ public sealed class PhotoSelection
 
     public bool IsSelected(int index) => Find(index) >= 0;
 
+    /// <summary>
+    /// What a click on a photo does, or Enter on it: it opens the photo; with Ctrl it selects
+    /// or unselects it; with Shift it selects from the photo last ticked to it, and with both,
+    /// keeps what was selected before.
+    /// </summary>
+    public static PhotoClick Click(bool ctrl, bool shift) =>
+        shift ? ctrl ? PhotoClick.ExtendKeeping : PhotoClick.Extend : ctrl ? PhotoClick.Toggle : PhotoClick.Open;
+
+    /// <summary>
+    /// The photos a command is for: the one it was asked on when that one is not selected
+    /// (a right-click beside the selection means that photo), and otherwise the selection, the
+    /// first <paramref name="most"/> of it.
+    /// </summary>
+    /// <param name="at">The photo the command was asked on, or null when it was asked for the selection.</param>
+    public IReadOnlyList<int> Targets(int? at, int most)
+    {
+        if (at is { } index && !IsSelected(index))
+        {
+            return [index];
+        }
+
+        return Indexes().Take(most).ToArray();
+    }
+
     /// <summary>The selected photos in order. Take only as many as are needed: there may be very many.</summary>
     public IEnumerable<int> Indexes()
     {
@@ -160,4 +184,20 @@ public sealed class PhotoSelection
         _stretches.Insert(at, (from, to));
         Count += to - from + 1;
     }
+}
+
+/// <summary>What a click on a photo does (<see cref="PhotoSelection.Click"/>).</summary>
+public enum PhotoClick
+{
+    /// <summary>Opens the photo large.</summary>
+    Open,
+
+    /// <summary>Selects it, or unselects it.</summary>
+    Toggle,
+
+    /// <summary>Selects from the photo last ticked to this one, in place of what was selected.</summary>
+    Extend,
+
+    /// <summary>The same, keeping what was selected.</summary>
+    ExtendKeeping,
 }

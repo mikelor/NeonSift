@@ -66,9 +66,8 @@ internal sealed partial class Backend
             };
         }
 
-        Http = http;
         Client = new NeonSiftHttpClient(http);
-        Pictures = new Pictures(this);
+        Pictures = new Pictures(new EnginePictures(http, Client));
         Library = new LibraryWatcher(Client, TimeProvider.System, new FileLogger<LibraryWatcher>(_appLog));
         _drives = new DriveNotifier(Client, TimeProvider.System, new FileLogger<DriveNotifier>(_appLog));
     }
@@ -76,9 +75,6 @@ internal sealed partial class Backend
     public IEngineWatch Engine { get; }
 
     public INeonSiftClient Client { get; }
-
-    /// <summary>For the pictures themselves, which come as bytes and not through <see cref="Client"/>.</summary>
-    public HttpClient Http { get; }
 
     public Pictures Pictures { get; }
 
@@ -94,6 +90,9 @@ internal sealed partial class Backend
         backend._drives.Start();
         return backend;
     }
+
+    /// <summary>What a screen says after something went wrong that it cannot put in plain words: the log has it.</summary>
+    public static string SeeLog => $"What went wrong is in the log: {Path.Combine(AppPaths.DataDirectory, "logs", "app.log")}";
 
     /// <summary>Puts an error nobody else will hear of in the app's log.</summary>
     public void Report(string what, Exception ex) => LogTrouble(what, ex);

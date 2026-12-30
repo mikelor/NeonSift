@@ -53,6 +53,7 @@ public sealed class SearchHistory
         {
             _steps.RemoveAt(_at);
             _at--;
+            _typing = false;        // the step that was being typed is gone: what is typed next is a new one
         }
 
         return true;

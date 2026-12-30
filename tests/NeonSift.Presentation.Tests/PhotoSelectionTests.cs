@@ -131,6 +131,39 @@ public sealed class PhotoSelectionTests
     }
 
     [Fact]
+    public void A_click_opens_and_Ctrl_or_Shift_with_it_selects()
+    {
+        Assert.Equal(PhotoClick.Open, PhotoSelection.Click(ctrl: false, shift: false));
+        Assert.Equal(PhotoClick.Toggle, PhotoSelection.Click(ctrl: true, shift: false));
+        Assert.Equal(PhotoClick.Extend, PhotoSelection.Click(ctrl: false, shift: true));
+        Assert.Equal(PhotoClick.ExtendKeeping, PhotoSelection.Click(ctrl: true, shift: true));
+    }
+
+    [Fact]
+    public void A_command_is_for_the_photo_it_was_asked_on_unless_that_one_is_selected()
+    {
+        var selection = new PhotoSelection();
+        selection.ExtendTo(9, from: 5);
+
+        Assert.Equal([2], selection.Targets(at: 2, most: 200));                 // a right-click beside the selection
+        Assert.Equal([5, 6, 7, 8, 9], selection.Targets(at: 7, most: 200));     // on it: all of it
+        Assert.Equal([5, 6, 7, 8, 9], selection.Targets(at: null, most: 200));  // the buttons over the grid
+        Assert.Equal([5, 6], selection.Targets(at: null, most: 2));             // no more than can be copied at once
+    }
+
+    [Fact]
+    public void A_command_for_the_selection_is_for_nothing_when_nothing_is_selected()
+    {
+        var selection = new PhotoSelection();
+        Assert.Empty(selection.Targets(at: null, most: 200));
+        Assert.Equal([3], selection.Targets(at: 3, most: 200));
+
+        // All of 100,000 selected: only as many as asked for are counted out.
+        selection.All(100_000);
+        Assert.Equal(200, selection.Targets(at: 50_000, most: 200).Count);
+    }
+
+    [Fact]
     public void Unselecting_a_photo_with_Ctrl_makes_it_where_the_next_stretch_begins()
     {
         var selection = new PhotoSelection();

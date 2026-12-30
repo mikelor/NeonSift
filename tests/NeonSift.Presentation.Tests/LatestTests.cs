@@ -74,6 +74,12 @@ public sealed class LatestTests
     {
         using var asked = new CancellationTokenSource();
         Assert.True(Retries.IsPassing(new HttpRequestException("refused"), Token));
+        Assert.True(Retries.IsPassing(new HttpRequestException("starting", null, System.Net.HttpStatusCode.ServiceUnavailable), Token));
+        Assert.True(Retries.IsPassing(new HttpRequestException("busy", null, System.Net.HttpStatusCode.TooManyRequests), Token));
+
+        // The engine answered, and said no: a picture that is not there is not asked for again.
+        Assert.False(Retries.IsPassing(new HttpRequestException("gone", null, System.Net.HttpStatusCode.NotFound), Token));
+        Assert.False(Retries.IsPassing(new HttpRequestException("not yours", null, System.Net.HttpStatusCode.Unauthorized), Token));
         Assert.True(Retries.IsPassing(new IOException("cut off"), Token));
         Assert.True(Retries.IsPassing(new System.Text.Json.JsonException("half an answer"), Token));
         Assert.True(Retries.IsPassing(new TaskCanceledException("timed out"), asked.Token));

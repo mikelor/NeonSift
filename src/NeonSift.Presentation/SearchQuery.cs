@@ -68,4 +68,15 @@ public sealed record SearchQuery(string Text = "", LikePhoto? SimilarTo = null, 
 /// Sent because typing paused, so more may follow. The searches of one stretch of typing are
 /// one step for Back; false ends the stretch, even when the query is the same.
 /// </param>
-public sealed record SearchChange(SearchQuery Query, bool Typing = false);
+/// <param name="Again">
+/// The person pressed Enter. When the query is the one on screen, a search is run anew: what
+/// a search found does not change with the library, so this is how it is brought up to date.
+/// </param>
+public sealed record SearchChange(SearchQuery Query, bool Typing = false, bool Again = false)
+{
+    /// <summary>
+    /// Whether to ask the engine again although the query is the one on screen. Only for a
+    /// search: photos listed without one follow the library by themselves.
+    /// </summary>
+    public bool Reruns => Again && Query.IsActive;
+}

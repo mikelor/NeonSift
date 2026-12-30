@@ -12,6 +12,60 @@ public sealed class LibraryTextTests : IDisposable
 
     public void Dispose() => CultureInfo.CurrentCulture = _before;
 
+    private static SearchResponse Found(int hits, long searched) =>
+        new([.. Enumerable.Range(1, hits).Select(i => new SearchHit(LibraryClient.Photo(i, new DateTime(2026, 1, 1)), 0.5f))], searched, 45, "model");
+
+    [Fact]
+    public void Photos_on_screen_say_how_many_and_nothing_takes_their_place()
+    {
+        Assert.Equal(new GridNote("1,200 photos"), LibraryText.Note(SearchQuery.None, 1200, found: null));
+
+        var note = LibraryText.Note(new SearchQuery("dog"), 12, Found(12, 30000));
+        Assert.Equal(SearchText.Summary(Found(12, 30000)), note.Count);
+        Assert.Null(note.Heading);
+    }
+
+    [Fact]
+    public void No_photos_at_all_no_photos_in_a_folder_and_none_matching_are_said_apart()
+    {
+        var none = LibraryText.Note(SearchQuery.None, 0, found: null);
+        Assert.Equal("No photos yet", none.Heading);
+        Assert.False(none.OffersClearing);
+
+        var folder = LibraryText.Note(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_volume], Folder: "2024")), 0, found: null);
+        Assert.Equal("No photos here", folder.Heading);
+        Assert.False(folder.OffersClearing);                    // a folder is not a filter to clear
+
+        var filtered = LibraryText.Note(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_volume], Cameras: ["X"])), 0, found: null);
+        Assert.Equal("No photos match", filtered.Heading);
+        Assert.True(filtered.OffersClearing);
+        Assert.Equal("0 photos", filtered.Count);
+    }
+
+    [Fact]
+    public void A_search_that_found_nothing_says_so_and_offers_clearing_only_when_filters_may_be_why()
+    {
+        var words = new SearchQuery("dog");
+        var within = words with { Filter = new PhotoFilter(Cameras: ["X"]) };
+
+        var plain = LibraryText.Note(words, 0, Found(0, 5000));
+        Assert.Equal(SearchText.NothingFound(words), plain.Heading);
+        Assert.Equal(SearchText.NothingFoundAdvice(words, Found(0, 5000)), plain.Text);
+        Assert.False(plain.OffersClearing);
+        Assert.Equal("", plain.Count);
+
+        Assert.True(LibraryText.Note(within, 0, Found(0, 5000)).OffersClearing);
+    }
+
+    [Fact]
+    public void While_a_search_is_waited_for_the_count_says_so_whatever_the_library_does()
+    {
+        // The photos of the folder before are still on screen, and a scan changes how many there are.
+        var note = LibraryText.Note(SearchQuery.None, 1201, found: null, searching: "Searching for “dog”…");
+        Assert.Equal("Searching for “dog”…", note.Count);
+        Assert.Null(note.Heading);
+    }
+
     [Fact]
     public void Counts_are_worded_for_one_and_for_many()
     {

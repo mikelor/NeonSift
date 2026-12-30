@@ -99,6 +99,43 @@ public sealed class SearchHistoryTests
     }
 
     [Fact]
+    public void Typing_on_after_typing_back_is_a_new_step_and_what_was_there_before_is_kept()
+    {
+        // From all photos: "dog", erased, then "cat", without leaving the box.
+        var history = new SearchHistory();
+        history.Show(Typed("dog"));
+        history.Show(Typed(""));
+        history.Show(Typed("cat"));
+
+        Assert.Equal("cat", history.Current.Text);
+        Assert.Same(SearchQuery.None, history.Back());         // "cat" did not take its place
+
+        // And after a search that was sent.
+        history = new SearchHistory();
+        history.Show(Sent("dog"));
+        history.Show(Typed("dogs"));
+        history.Show(Typed("dog"));
+        history.Show(Typed("dog on a beach"));
+
+        Assert.Equal("dog", history.Back()!.Text);
+        Assert.Same(SearchQuery.None, history.Back());
+    }
+
+    [Fact]
+    public void Enter_on_the_search_on_screen_runs_it_anew_and_is_no_step()
+    {
+        var history = new SearchHistory();
+        history.Show(Sent("cat"));
+        history.Show(Sent("dog"));
+
+        var again = new SearchChange(new SearchQuery("dog"), Again: true);
+        Assert.False(history.Show(again));                      // not another search
+        Assert.True(again.Reruns);                              // but the engine is asked again
+        Assert.False(history.CanGoForward);
+        Assert.Equal("cat", history.Back()!.Text);              // Back still leads to the search before
+    }
+
+    [Fact]
     public void Only_so_many_steps_are_kept()
     {
         var history = new SearchHistory();

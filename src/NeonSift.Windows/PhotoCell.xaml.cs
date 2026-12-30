@@ -155,7 +155,7 @@ public sealed partial class PhotoCell : UserControl
         {
             Picture.Source = null;
         }
-        else if (grid.Backend.Pictures.Ready(key) is { } ready)
+        else if (grid.Backend.Pictures.Ready(key, Side()) is { } ready)
         {
             Picture.Source = ready;
         }
@@ -164,6 +164,13 @@ public sealed partial class PhotoCell : UserControl
             Picture.Source = null;
             _ = LoadAsync(grid.Backend, key);
         }
+    }
+
+    // The side of the cell in pixels of the screen, a little up, so that cells a pixel apart share a picture.
+    private int Side()
+    {
+        var side = Math.Max(176, Math.Max(ActualWidth, ActualHeight)) * (XamlRoot?.RasterizationScale ?? 1);
+        return (int)Math.Ceiling(side / 16) * 16;
     }
 
     private async Task LoadAsync(Services.Backend backend, string key)
@@ -175,7 +182,7 @@ public sealed partial class PhotoCell : UserControl
             {
                 try
                 {
-                    var picture = await backend.Pictures.LoadAsync(key, keep: true, loading.Token);
+                    var picture = await backend.Pictures.LoadAsync(key, Side(), keep: true, loading.Token);
                     if (!loading.IsCancellationRequested)
                     {
                         Picture.Source = picture;

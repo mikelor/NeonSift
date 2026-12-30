@@ -27,7 +27,9 @@ public sealed partial class SearchBar : UserControl
     private SearchQuery _query = SearchQuery.None;
     private IReadOnlyList<VolumeInfo> _volumes = [];
     private FilterChoices _choices = new([], []);
-    private bool _setting;      // the bar itself is changing a control, not the person
+    private bool _setting;      // the bar itself is ticking boxes and setting days, not the person
+    private string? _set;       // the words the bar itself put in the box, until the box has said so
+    private string? _likeKey;   // the picture shown of the photo being compared with
 
     public SearchBar() => InitializeComponent();
 
@@ -44,7 +46,7 @@ public sealed partial class SearchBar : UserControl
         _pause = DispatcherQueue.CreateTimer();
         _pause.Interval = s_pause;
         _pause.IsRepeating = false;
-        _pause.Tick += (_, _) => Send(typing: true);
+        _pause.Tick += (_, _) => Send(paused: true);
         Unloaded += (_, _) =>
         {
             _pause.Stop();
@@ -57,17 +59,12 @@ public sealed partial class SearchBar : UserControl
     /// <summary>Shows a search: the one just asked for, or the one Back led to.</summary>
     internal void Show(SearchQuery query, bool canGoBack, bool canGoForward)
     {
+        var follows = SearchBox.Follows(_query, query, Box.Text);
         _query = query;
         (BackButton.IsEnabled, ForwardButton.IsEnabled) = (canGoBack, canGoForward);
-
-        // The box follows the search when someone else changed it (find similar, cleared,
-        // Back), not while the person is typing ahead of the pause.
-        if (!string.Equals(Box.Text.Trim(), query.Text.Trim(), StringComparison.Ordinal))
+        if (follows)
         {
-            _pause?.Stop();
-            _setting = true;
-            Box.Text = query.Text;
-            _setting = false;
+            Put(query.Text);
         }
 
         Box.PlaceholderText = query.SimilarTo is null ? "Describe a photo: dog on a beach, red car at night" : "Or describe a photo in words";
@@ -91,20 +88,36 @@ public sealed partial class SearchBar : UserControl
 
     // ---- the words ----
 
+    // The box says that its words changed a moment after they did, so a flag raised around
+    // the change would be down again by then. The words themselves say whose change it was.
+    private void Put(string words)
+    {
+        _pause?.Stop();
+        if (!string.Equals(Box.Text, words, StringComparison.Ordinal))
+        {
+            _set = words;
+            Box.Text = words;
+        }
+    }
+
     private void OnTyped(object sender, TextChangedEventArgs e)
     {
-        if (!_setting)
+        if (_set is { } set && string.Equals(Box.Text, set, StringComparison.Ordinal))
         {
-            _pause?.Stop();
-            _pause?.Start();
+            _set = null;        // the bar's own change
+            return;
         }
+
+        _set = null;
+        _pause?.Stop();
+        _pause?.Start();
     }
 
     private void OnBoxKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Enter)
         {
-            Settle();
+            Settle(enter: true);
             e.Handled = true;
         }
         else if (e.Key == VirtualKey.Escape && (_query.IsActive || Box.Text.Length > 0))
@@ -114,38 +127,31 @@ public sealed partial class SearchBar : UserControl
         }
     }
 
-    private void OnBoxLeft(object sender, RoutedEventArgs e) => Settle();
+    private void OnBoxLeft(object sender, RoutedEventArgs e) => Settle(enter: false);
 
-    /// <summary>Enter, or the person leaving the box: what is typed is sent now, and what is typed next is another search.</summary>
-    private void Settle()
+    /// <summary>
+    /// Enter, or the person leaving the box: what is typed is sent now, and what is typed next
+    /// is another search. Enter also runs the search on screen anew; leaving the box does not.
+    /// </summary>
+    private void Settle(bool enter)
     {
         _pause?.Stop();
-        Send(typing: false);
+        Send(paused: false, enter);
     }
 
-    // Words replace a photo being compared against: a search is one or the other.
-    private void Send(bool typing)
+    // What is sent when is SearchBox's to say, where it is tested.
+    private void Send(bool paused, bool enter = false)
     {
-        var typed = Box.Text;
-        var sent = _query.SimilarTo is null
-            ? string.Equals(typed.Trim(), _query.Text.Trim(), StringComparison.Ordinal)
-            : string.IsNullOrWhiteSpace(typed);
-        if (!sent)
+        if (SearchBox.Typed(_query, Box.Text, paused, enter) is { } change)
         {
-            Changed?.Invoke(new SearchChange(_query with { Text = typed, SimilarTo = null }, typing));
-        }
-        else if (!typing)
-        {
-            Changed?.Invoke(new SearchChange(_query));      // ends the stretch of typing
+            Changed?.Invoke(change);
         }
     }
 
+    // Everything goes, the filters too, as in today's app: this is "Show all photos".
     private void Clear()
     {
-        _pause?.Stop();
-        _setting = true;
-        Box.Text = "";
-        _setting = false;
+        Put("");
         Changed?.Invoke(new SearchChange(SearchQuery.None));
     }
 
@@ -166,7 +172,12 @@ public sealed partial class SearchBar : UserControl
         var turn = _picturing.Begin(_backend?.Closing ?? CancellationToken.None);
         Like.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
         LikeName.Text = photo is null ? "" : $"Like {photo.FileName ?? "this photo"}";
-        LikePicture.Source = null;
+        if (photo?.ThumbnailKey is { } same && same == _likeKey && LikePicture.Source is not null)
+        {
+            return;     // the same photo, within other filters: its picture stays as it is
+        }
+
+        (LikePicture.Source, _likeKey) = (null, null);
         if (photo?.ThumbnailKey is not { } key || _backend is not { } backend)
         {
             return;
@@ -174,10 +185,12 @@ public sealed partial class SearchBar : UserControl
 
         try
         {
-            var picture = backend.Pictures.Ready(key) ?? await backend.Pictures.LoadAsync(key, keep: false, turn.Token);
+            // As small as it is drawn. What the grid holds of it will do as well.
+            var side = (int)Math.Ceiling(LikePicture.Width * (XamlRoot?.RasterizationScale ?? 1));
+            var picture = backend.Pictures.Ready(key, side) ?? await backend.Pictures.LoadAsync(key, side, keep: false, turn.Token);
             if (turn.IsLatest)
             {
-                LikePicture.Source = picture;
+                (LikePicture.Source, _likeKey) = (picture, key);
             }
         }
         catch (OperationCanceledException)
@@ -187,6 +200,10 @@ public sealed partial class SearchBar : UserControl
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
             backend.Note("The picture of the photo being compared with could not be fetched", ex);     // its name says which it is
+        }
+        catch (Exception ex)
+        {
+            backend.Report("The picture of the photo being compared with could not be shown", ex);
         }
     }
 
@@ -258,9 +275,19 @@ public sealed partial class SearchBar : UserControl
                 FiltersNote.Visibility = Visibility.Visible;
             }
         }
+        catch (Exception ex)
+        {
+            backend.Report("What there is to filter by could not be shown", ex);
+            if (turn.IsLatest)
+            {
+                FiltersNote.Text = $"These may not be all there is. {Backend.SeeLog}";
+                FiltersNote.Visibility = Visibility.Visible;
+            }
+        }
     }
 
-    // The drives' names, for the filters in use, before the filters are ever opened.
+    // The drives' names, for the filters in use, before the filters are ever opened. Asked
+    // until there is an answer: without it a drive chosen has no name to be shown by.
     private async Task NameDrivesAsync()
     {
         if (_backend is not { } backend)
@@ -270,16 +297,34 @@ public sealed partial class SearchBar : UserControl
 
         try
         {
-            _volumes = await backend.Client.GetVolumesAsync(backend.Closing);
-            ShowChips();
+            for (var failures = 1; ; failures++)
+            {
+                try
+                {
+                    var volumes = await backend.Client.GetVolumesAsync(backend.Closing);
+                    if (_volumes.Count == 0)        // unless the filters were opened meanwhile, and asked themselves
+                    {
+                        _volumes = volumes;
+                        ShowChips();
+                    }
+
+                    return;
+                }
+                catch (Exception ex) when (Retries.IsPassing(ex, backend.Closing))
+                {
+                    backend.Note($"The drives could not be listed for the filters (try {failures})", ex);
+                }
+
+                await Task.Delay(Retries.PauseAfter(failures), backend.Closing);
+            }
         }
         catch (OperationCanceledException)
         {
             // The window is closing.
         }
-        catch (Exception ex) when (Retries.IsPassing(ex))
+        catch (Exception ex)
         {
-            backend.Note("The drives could not be listed for the filters", ex);     // asked again when the filters are opened
+            backend.Report("The drives could not be listed for the filters", ex);     // asked again when the filters are opened
         }
     }
 
@@ -292,7 +337,6 @@ public sealed partial class SearchBar : UserControl
         var unknown = filter.Volumes.Where(id => _volumes.All(volume => volume.VolumeId != id)).Select(id => (id, FilterText.Volume(null))).ToArray();
         var known = _volumes.Select(volume => (volume.VolumeId, FilterText.Volume(volume) + (volume.IsOnline ? null : " (not connected)")));
         Fill(Drives, unknown.Concat(known).ToArray(), _volumes.Count > 1 || unknown.Length > 0,      // with one drive there is nothing to choose
-           
             now => now.Volumes, (now, chosen) => now with { Volumes = chosen, Folder = null });
 
         Fill(Cameras, With(_choices.Cameras, filter.Cameras).Select(camera => (camera, camera)).ToArray(), true,
@@ -331,15 +375,8 @@ public sealed partial class SearchBar : UserControl
                     return;
                 }
 
-                // In the order of the list, so that the same things chosen are the same filter.
                 var filter = _query.Filter;
-                var now = chosen(filter).Where(other => !other.Equals(value)).ToList();
-                if (box.IsChecked == true)
-                {
-                    now.Add(value);
-                }
-
-                Filter(with(filter, choices.Select(choice => choice.Value).Where(now.Contains).ToArray()));
+                Filter(with(filter, SearchBox.Ticked(choices.Select(choice => choice.Value).ToArray(), chosen(filter), value, box.IsChecked == true)));
             }
 
             box.Checked += Ticked;

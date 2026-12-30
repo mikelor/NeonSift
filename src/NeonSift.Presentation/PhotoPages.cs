@@ -107,6 +107,9 @@ public sealed class PhotoPages
     /// start: nothing is fetched, nothing changes when the library does, and no month is
     /// marked, since the photos are in order of likeness and not of time.
     /// </summary>
+    // shortcut: a photo that leaves the catalog while its search is on screen stays in the list
+    // until the search is run again (Enter). A search is asked for whole and is not paged, so
+    // there is no page to ask for anew when the library changes.
     public static PhotoPages Found(IReadOnlyList<AssetInfo> photos, PhotoFilter? within = null)
     {
         ArgumentNullException.ThrowIfNull(photos);
@@ -129,6 +132,9 @@ public sealed class PhotoPages
         {
             if (!_slots.TryGetValue(index, out var slot))
             {
+                // shortcut: a place once asked for is kept until the list is let go of, so a
+                // scroll through all of 100,000 photos keeps 100,000 small objects. A refresh
+                // empties the ones nobody looks at (Forget), which is what holds the photos.
                 _slots[index] = slot = new PhotoSlot(this, index);
             }
 
@@ -220,8 +226,10 @@ public sealed class PhotoPages
                 Fill(got, lead);
                 return;
             }
-            catch (Exception ex) when (Retries.IsPassing(ex, _closing))
+            catch (Exception ex) when (Retries.IsPassing(ex, _closing) || ex is HttpRequestException)
             {
+                // A page the engine refuses is asked for again like one it did not answer: whoever
+                // waits for the page waits here, and giving up would have them ask at once, over and over.
                 _report?.Invoke($"Page {page} of the photos could not be fetched (try {failures})", ex);
             }
             catch (OperationCanceledException)

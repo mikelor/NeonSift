@@ -6,10 +6,8 @@
              IsTabStop="False" Foreground="{ThemeResource TextBrush}">
     <UserControl.KeyboardAccelerators>
         <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchKey" />
-        <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="OnBackKey" />
-        <KeyboardAccelerator Key="Right" Modifiers="Menu" Invoked="OnForwardKey" />
     </UserControl.KeyboardAccelerators>
-    <Grid x:Name="Root" Background="Transparent" PreviewKeyDown="OnAnyKey" PointerPressed="OnAnyPress">
+    <Grid x:Name="Root" Background="Transparent" PreviewKeyDown="OnAnyKey">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
