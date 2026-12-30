@@ -28,6 +28,9 @@ public sealed partial class PhotoView : UserControl
     /// <summary>Closed, with the place of the photo that was last shown.</summary>
     internal event Action<int>? Closed;
 
+    /// <summary>The person asked for photos that look like the one shown.</summary>
+    internal event Action<AssetInfo>? SimilarAsked;
+
     internal bool IsOpen => Visibility == Visibility.Visible;
 
     internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
@@ -119,7 +122,7 @@ public sealed partial class PhotoView : UserControl
             var detail = PersistAsync(token => backend.Client.GetAssetAsync(asset.AssetId, token), turn, "A photo's details could not be fetched");
             if (asset.PreviewKey is { } key)
             {
-                var picture = await PersistAsync(token => backend.Pictures.LoadAsync(key, keep: false, token), turn, "A preview could not be fetched");
+                var picture = await PersistAsync(token => backend.Pictures.LoadAsync(key, side: 0, keep: false, token), turn, "A preview could not be fetched");
                 if (turn.IsLatest)
                 {
                     Large.Source = picture;
@@ -141,7 +144,7 @@ public sealed partial class PhotoView : UserControl
             backend.Report("A photo could not be shown", ex);
             if (turn.IsLatest)
             {
-                Say("This photo could not be shown", ex.Message, again: true);
+                Say("This photo could not be shown", Backend.SeeLog, again: true);
             }
         }
         finally
@@ -164,7 +167,7 @@ public sealed partial class PhotoView : UserControl
                 _backend?.Note($"{what} (try {failures})", ex);
                 if (turn.IsLatest && Large.Source is null)
                 {
-                    Say("The engine is not answering", $"{ex.Message} It is being tried again.", again: true);
+                    Say("The engine is not answering", "It is being tried again.", again: true);
                 }
             }
 
@@ -238,6 +241,8 @@ public sealed partial class PhotoView : UserControl
             case VirtualKey.Escape:
                 Close();
                 break;
+            case VirtualKey.Left or VirtualKey.Right when Zoom.ZoomFactor > 1.01f:
+                return;     // zoomed in, the arrows move over the photo, as Up and Down do
             case VirtualKey.Left:
                 Step(-1);
                 break;
@@ -273,6 +278,14 @@ public sealed partial class PhotoView : UserControl
 
     private void OnAgain(object sender, RoutedEventArgs e) => _ = LoadAsync();
 
+    private void OnSimilar(object sender, RoutedEventArgs e)
+    {
+        if (_asset is { } asset)
+        {
+            SimilarAsked?.Invoke(asset);
+        }
+    }
+
     private async void OnReveal(object sender, RoutedEventArgs e) => await DoAsync((files, asset, token) => files.RevealAsync(asset, token));
 
     private async void OnOpenFile(object sender, RoutedEventArgs e) => await DoAsync((files, asset, token) => files.OpenAsync(asset, token));
@@ -304,7 +317,7 @@ public sealed partial class PhotoView : UserControl
         catch (Exception ex)
         {
             backend.Report("Something could not be done with a photo's file", ex);
-            Said.Text = ex.Message;
+            Said.Text = $"That did not work. {Backend.SeeLog}";
         }
     }
 }

@@ -213,4 +213,27 @@ public sealed class PhotoPagesTests : IDisposable
         Assert.Equal(100, pages.Count);
         Assert.NotSame(last, pages.At(240));                    // that place is no more
     }
+
+    [Fact]
+    public async Task What_a_search_found_is_a_list_that_is_whole_and_asks_for_nothing()
+    {
+        var found = Enumerable.Range(1, 3).Select(i => LibraryClient.Photo(i * 10, new DateTime(2026, 12 - i, 15))).ToList();
+        var jpeg = new PhotoFilter(FileTypes: ["image/jpeg"]);
+        var pages = PhotoPages.Found(found, jpeg);
+        Assert.True(pages.IsFound);
+        Assert.Equal(3, pages.Count);
+        Assert.Equal(jpeg, pages.Filter);
+        Assert.Equal([10, 20, 30], Enumerable.Range(0, 3).Select(i => pages.At(i).Asset!.AssetId));
+        Assert.All(Enumerable.Range(0, 3), i => Assert.Null(pages.At(i).Month));      // in order of likeness, not of time
+
+        var counts = 0;
+        pages.CountChanged += () => counts++;
+        await pages.NeedAsync(2);
+        await pages.RefreshAsync();
+        Assert.Equal(20, pages.At(1).Asset!.AssetId);          // nothing was emptied
+        Assert.Equal(0, counts);
+
+        Assert.Equal(0, PhotoPages.Found([]).Count);
+        Assert.False((await OpenAsync(Library(5))).IsFound);
+    }
 }

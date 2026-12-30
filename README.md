@@ -218,7 +218,7 @@ first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put i
 `%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
 
 Publish the native Windows app that is being built to take its place, and check that it opens
-(it starts the engine and shows the folders and the photos; search and settings are not in it yet):
+(it starts the engine, shows the folders and the photos, and searches and filters them; settings are not in it yet):
 
 ```powershell
 ./scripts/publish-app.ps1 -Native

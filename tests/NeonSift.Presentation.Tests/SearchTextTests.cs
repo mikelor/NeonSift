@@ -1,0 +1,73 @@
+using System.Globalization;
+using NeonSift.Contracts;
+using NeonSift.Presentation;
+
+namespace NeonSift.Presentation.Tests;
+
+public sealed class SearchTextTests : IDisposable
+{
+    private readonly CultureInfo _before = CultureInfo.CurrentCulture;
+
+    public SearchTextTests() => CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+    public void Dispose() => CultureInfo.CurrentCulture = _before;
+
+    private static SearchResponse Found(int hits, long searched, double ms = 45) =>
+        new([.. Enumerable.Range(1, hits).Select(i => new SearchHit(LibraryClient.Photo(i, new DateTime(2026, 1, 1)), 0.5f))], searched, ms, "model");
+
+    [Fact]
+    public void A_search_says_how_many_it_found_among_how_many_and_how_fast()
+    {
+        Assert.Equal("1 photo found among 30,000, in 45 ms", SearchText.Summary(Found(1, 30000)));
+        Assert.Equal("12 photos found among 30,000, closest first, in 45 ms", SearchText.Summary(Found(12, 30000)));
+        Assert.Equal("The 120 closest of 30,000 photos, closest first, in 1.5 s", SearchText.Summary(Found(SearchQuery.TopK, 30000, 1500)));
+        Assert.Equal("1 ms", SearchText.Elapsed(Found(1, 1, 0.2)));
+    }
+
+    [Fact]
+    public void Nothing_found_says_what_to_do_in_each_case()
+    {
+        var words = new SearchQuery("dog");
+        var within = words with { Filter = new PhotoFilter(Cameras: ["X"]) };
+        Assert.Equal("Nothing found for “dog”", SearchText.NothingFound(words));
+        Assert.StartsWith("No photos are ready to search yet.", SearchText.NothingFoundAdvice(words, Found(0, 0)));
+        Assert.Equal("None of the 5,000 searchable photos matches within the filters above.", SearchText.NothingFoundAdvice(within, Found(0, 5000)));
+        Assert.StartsWith("None of the 5,000 searchable photos is close enough.", SearchText.NothingFoundAdvice(words, Found(0, 5000)));
+
+        Assert.True(SearchText.OffersClearingFilters(within, Found(0, 5000)));
+        Assert.False(SearchText.OffersClearingFilters(within, Found(0, 0)));        // nothing to find without them either
+        Assert.False(SearchText.OffersClearingFilters(words, Found(0, 5000)));
+    }
+
+    [Theory]
+    [InlineData("search_unavailable", "Search is not ready")]
+    [InlineData("not_searchable", "This photo cannot be compared yet")]
+    [InlineData("asset_not_found", "That photo is no longer in the catalog")]
+    [InlineData("something_new", "This search could not be run")]
+    public void A_refusal_has_a_heading(string code, string heading) =>
+        Assert.Equal(heading, SearchText.RefusalHeading(new ApiError(code, "why")));
+
+    [Fact]
+    public void Filters_that_let_nothing_through_say_so_and_mention_dates_only_when_chosen()
+    {
+        Assert.Equal("Nothing in your library gets through all of the filters above.", SearchText.NoneMatch(new PhotoFilter(Cameras: ["X"])));
+        Assert.EndsWith("Photos with no date recorded are left out while dates are chosen.", SearchText.NoneMatch(new PhotoFilter(CapturedFrom: new DateOnly(2026, 1, 1))));
+    }
+
+    [Fact]
+    public void The_same_search_is_told_from_another()
+    {
+        var jpeg = new PhotoFilter(FileTypes: ["image/jpeg"]);
+        Assert.True(new SearchQuery(" dog ").IsSameAs(new SearchQuery("dog")));
+        Assert.False(new SearchQuery("dog").IsSameAs(new SearchQuery("dogs")));
+        Assert.False(new SearchQuery("dog").IsSameAs(new SearchQuery("dog", Filter: jpeg)));
+        Assert.True(new SearchQuery(SimilarTo: new LikePhoto(3)).IsSameAs(new SearchQuery(SimilarTo: new LikePhoto(3, "a.jpg"))));
+        Assert.False(new SearchQuery(SimilarTo: new LikePhoto(3)).IsSameAs(new SearchQuery(SimilarTo: new LikePhoto(4))));
+        Assert.False(new SearchQuery(SimilarTo: new LikePhoto(3)).IsSameAs(SearchQuery.None));
+
+        // A date range typed backwards is the same range.
+        var forwards = new PhotoFilter(CapturedFrom: new DateOnly(2026, 1, 1), CapturedTo: new DateOnly(2026, 2, 1));
+        var backwards = new PhotoFilter(CapturedFrom: new DateOnly(2026, 2, 1), CapturedTo: new DateOnly(2026, 1, 1));
+        Assert.True(new SearchQuery(Filter: forwards).IsSameAs(new SearchQuery(Filter: backwards)));
+    }
+}

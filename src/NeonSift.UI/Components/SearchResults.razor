@@ -14,7 +14,7 @@
     else if (_refusal is { } refusal)
     {
         <div class="ns-empty">
-            <h2>@RefusalHeading(refusal)</h2>
+            <h2>@SearchText.RefusalHeading(refusal)</h2>
             <p class="ns-muted">@refusal.Message</p>
             @if (refusal.Code == "search_unavailable")
             {
@@ -24,14 +24,14 @@
     }
     else if (_response is null)
     {
-        <p class="ns-found-count" role="status">Searching for @Query.Describe()…</p>
+        <p class="ns-found-count" role="status">@SearchText.Searching(Query)</p>
     }
     else if (_response.Hits.Count == 0)
     {
         <div class="ns-empty">
-            <h2>Nothing found for @Query.Describe()</h2>
-            <p class="ns-muted">@NothingFoundAdvice(_response)</p>
-            @if (Query.HasFilters && _response.Searched > 0)
+            <h2>@SearchText.NothingFound(Query)</h2>
+            <p class="ns-muted">@SearchText.NothingFoundAdvice(Query, _response)</p>
+            @if (SearchText.OffersClearingFilters(Query, _response))
             {
                 <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
             }
@@ -40,7 +40,7 @@
     else
     {
         <p class="ns-found-count @(_searching ? "ns-found-stale" : null)" role="status">
-            @(_searching ? $"Searching for {Query.Describe()}…" : Summary(_response))
+            @(_searching ? SearchText.Searching(Query) : SearchText.Summary(_response))
         </p>
         <div class="ns-found-grid" role="list" aria-label="Photos found, closest first">
             @for (var i = 0; i < _response.Hits.Count; i++)
@@ -164,31 +164,6 @@
 
         _searching = false;
     }
-
-    private static string Summary(SearchResponse response) =>
-        response.Hits.Count == 1
-            ? $"1 photo found among {response.Searched:N0}, in {Elapsed(response)}"
-            : response.Hits.Count >= SearchQuery.TopK
-                ? $"The {response.Hits.Count:N0} closest of {response.Searched:N0} photos, closest first, in {Elapsed(response)}"
-                : $"{response.Hits.Count:N0} photos found among {response.Searched:N0}, closest first, in {Elapsed(response)}";
-
-    private static string Elapsed(SearchResponse response) =>
-        response.ElapsedMs < 1000 ? $"{Math.Max(1, response.ElapsedMs):N0} ms" : $"{response.ElapsedMs / 1000:N1} s";
-
-    private string NothingFoundAdvice(SearchResponse response) =>
-        response.Searched == 0
-            ? "No photos are ready to search yet. They become searchable a little after they appear in the grid; the strip at the bottom shows how far that has got."
-            : Query.HasFilters
-                ? $"None of the {response.Searched:N0} searchable photos matches within the filters above."
-                : $"None of the {response.Searched:N0} searchable photos is close enough. Try describing what is in the picture: things, places, colors, weather.";
-
-    private static string RefusalHeading(ApiError refusal) => refusal.Code switch
-    {
-        "search_unavailable" => "Search is not ready",
-        "not_searchable" => "This photo cannot be compared yet",
-        "asset_not_found" => "That photo is no longer in the catalog",
-        _ => "This search could not be run",
-    };
 
     private async Task OnKeyAsync(int index, string key)
     {

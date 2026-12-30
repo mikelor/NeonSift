@@ -1,0 +1,83 @@
+using System.Globalization;
+using NeonSift.Contracts;
+
+namespace NeonSift.Presentation;
+
+/// <summary>What a search says about itself, and every way it can come to nothing, in one place for every screen.</summary>
+public static class SearchText
+{
+    public static string Searching(SearchQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return $"Searching for {query.Describe()}…";
+    }
+
+    /// <summary>"12 photos found among 30,000, closest first, in 45 ms".</summary>
+    public static string Summary(SearchResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        var culture = CultureInfo.CurrentCulture;
+        return response.Hits.Count == 1
+            ? string.Create(culture, $"1 photo found among {response.Searched:N0}, in {Elapsed(response)}")
+            : response.Hits.Count >= SearchQuery.TopK
+                ? string.Create(culture, $"The {response.Hits.Count:N0} closest of {response.Searched:N0} photos, closest first, in {Elapsed(response)}")
+                : string.Create(culture, $"{response.Hits.Count:N0} photos found among {response.Searched:N0}, closest first, in {Elapsed(response)}");
+    }
+
+    public static string Elapsed(SearchResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        var culture = CultureInfo.CurrentCulture;
+        return response.ElapsedMs < 1000
+            ? string.Create(culture, $"{Math.Max(1, response.ElapsedMs):N0} ms")
+            : string.Create(culture, $"{response.ElapsedMs / 1000:N1} s");
+    }
+
+    public static string NothingFound(SearchQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return $"Nothing found for {query.Describe()}";
+    }
+
+    /// <summary>What to do about a search that found nothing.</summary>
+    public static string NothingFoundAdvice(SearchQuery query, SearchResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(response);
+        var culture = CultureInfo.CurrentCulture;
+        return response.Searched == 0
+            ? "No photos are ready to search yet. They become searchable a little after they appear in the grid; the strip at the bottom shows how far that has got."
+            : query.HasFilters
+                ? string.Create(culture, $"None of the {response.Searched:N0} searchable photos matches within the filters above.")
+                : string.Create(culture, $"None of the {response.Searched:N0} searchable photos is close enough. Try describing what is in the picture: things, places, colors, weather.");
+    }
+
+    /// <summary>Whether taking the filters off could find something.</summary>
+    public static bool OffersClearingFilters(SearchQuery query, SearchResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(response);
+        return query.HasFilters && response.Searched > 0;
+    }
+
+    /// <summary>The heading over the engine's own words for why it would not search.</summary>
+    public static string RefusalHeading(ApiError refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return refusal.Code switch
+        {
+            "search_unavailable" => "Search is not ready",
+            "not_searchable" => "This photo cannot be compared yet",
+            "asset_not_found" => "That photo is no longer in the catalog",
+            _ => "This search could not be run",
+        };
+    }
+
+    /// <summary>What a list narrowed by filters says when nothing gets through them.</summary>
+    public static string NoneMatch(PhotoFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return "Nothing in your library gets through all of the filters above."
+            + (filter.CapturedFrom is null && filter.CapturedTo is null ? null : " Photos with no date recorded are left out while dates are chosen.");
+    }
+}

@@ -301,7 +301,7 @@ stays: browsers and phones need the engine all the same.)
   Native AOT.
 * **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
   `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
-  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell and the photos, section 9), with WinUI screens of its own in place
+  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell, the photos and the search, section 9), with WinUI screens of its own in place
   of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
   the screens (`NeonSift.Presentation`) is shared by both.
 
@@ -1680,7 +1680,7 @@ As built for v0.2 (filters and the search header):
 * Checked in a browser at 1280 and 375 pixels wide and in the Windows app, with 400
   **synthetic** photos. **Not yet seen** in the phone app.
 
-As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell and browsing):
+As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell, browsing, and search and filters):
 
 * **The window behaves as today's does.** It says that the engine is starting; keeps the
   screens, under a strip, while the engine is started again; and gives way to the reason, *Try
@@ -1704,7 +1704,9 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell 
 * **`scripts/check-app-opens.ps1`** opens the published app and reads its window as a screen
   reader would: it opens, a second copy ends and brings back the window on its own data folder, an ended engine comes back, closing leaves nothing
   running, a missing engine is said, and with photos cataloged it lists them and their folder,
-  opens one and still ends when closed. CI runs it on ARM64 and x64.
+  opens one and still ends when closed. A folder chosen is a filter in use, a search with no
+  model says that search is not ready, and *Show all photos* brings them back. CI runs it on
+  ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
@@ -1714,8 +1716,12 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell 
   loses what is gone, and a closed one asks again when it is opened (`FolderChanges`).
 * **The photos** are a grid that makes only the cells in view (`ItemsView`). Photos come from
   the engine 100 at a time as they are scrolled to (`PhotoPages` in `NeonSift.Presentation`),
-  and at most 300 pictures are kept. A page or picture that fails is tried again, after 1, 2,
-  4, 8 and then every 15 s, for as long as it is in view and the window is open (`Retries`). A
+  and at most 300 pictures are kept. Pictures come through `IPictureSource`, and each is
+  decoded no larger than the cell it is drawn in (`PictureFit` reads its size from its first
+  bytes): a thumbnail is 384 pixels and a cell 176 wide. What that saves has not been measured.
+  A page or picture that fails is tried again, after 1, 2,
+  4, 8 and then every 15 s, for as long as it is in view and the window is open (`Retries`).
+  A picture the engine says it does not have (404) is not asked for again. A
   cell says *offline*, *missing* or *waiting* in words, not by color alone. The first photo of
   a month carries the month's name. Scan progress is the status strip's, and photos that arrive
   while looking are added as the engine reports them.
@@ -1731,11 +1737,40 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell 
   Explorer*, *Open*, *Copy*. The folders and the grid are taken away while it is open, so
   neither Tab nor a screen reader reaches photos behind it, and closing it puts the keyboard
   back on the photo that was open.
-* **Not tried yet:** everything above by mouse, by keyboard and by eye: it was built while the
-  computer's screen was locked, and checked only by reading the window as a screen reader does.
-  Also high contrast, a real screen reader, a drive notice, dragging out, the grid's frame
-  times and the measurements at 100,000 photos against 11.14. Dragging a box around photos is
-  not built.
+* **The search** is a bar over the folders and the photos: the words, sent 280 ms after typing
+  pauses or at Enter; *Filters*, for days, drives, cameras and file types, several of each; and
+  under it each filter in use, which a click takes off. `/` or Ctrl+F puts the cursor in the
+  box, the `/` by its character, so on any keyboard. Enter on the search already on screen
+  runs it anew, as no step for Back: what a search found does not follow the library by
+  itself. Escape in the box shows all photos, filters cleared too, as in today's app. What
+  the bar sends when, and what a tick or a folder chosen makes the search, is `SearchBox`;
+  what is said about the photos on screen is `LibraryText.Note`. What a search is (`SearchQuery`), how filters are worded (`FilterText`) and what a
+  search says about itself and every way it comes to nothing (`SearchText`) are shared with
+  today's app, so both ask the engine the same and get the same photos.
+* **What a search found is a list like any other** (`PhotoPages.Found`): the same grid, viewer,
+  selection, Copy and drag as when browsing, closest first, with no month labels.
+* **A folder chosen in the tree is the search's place**, one of its filters: the words and the
+  other filters stay, and it shows as a filter in use. The tree follows the search too, after
+  Back, after a filter is taken off, opening the folders on the way (`LibraryText.PlaceOf`).
+  With several drives chosen nothing in the tree is chosen.
+* **Back and Forward** are buttons, Alt+Left and Alt+Right, and the mouse's own buttons. No
+  browser keeps the history here, so `SearchHistory` does, with a browser's rule: one stretch
+  of typing is one step. Back closes an open photo and does nothing more; the search bar is taken away with the rest while a photo
+  is open. The keys are heard on their way down to whatever has the keyboard, since the
+  photos, the tree and the viewer each take the arrows for themselves.
+* **An error nothing expects** is put in the app's log and said in place of what could not be
+  shown, with *Try again* where asking again can help. The words on screen are the app's own
+  and name the log; an exception's text is not shown.
+* **Find similar photos** is in the viewer and in a photo's menu, within the filters in use.
+* **Without a model** filters and folders work, and a search says *Search is not ready* with
+  the engine's own reason.
+* **Seen and tried:** the search, the filters, Back and Forward, the tree following them and
+  Find similar, on the 100,000 synthetic photos, by reading the window as a screen reader does
+  and by pictures of it; `/`, Enter, Escape, Alt+Left and Alt+Right by keys sent to the window.
+  **Not tried yet:** the mouse's Back button, the arrows over a zoomed photo,
+  the day pickers, several drives, a watched folder inside another, high contrast, a real screen reader, a drive
+  notice, dragging out, the grid's frame times and the measurements at 100,000 photos against
+  11.14. Dragging a box around photos is not built.
 
 As built in sprint 9 (the Windows app):
 

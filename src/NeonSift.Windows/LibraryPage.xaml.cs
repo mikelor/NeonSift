@@ -14,7 +14,8 @@ using Windows.UI.Core;
 namespace NeonSift.WindowsApp;
 
 /// <summary>
-/// Browsing: a folder chosen in the tree, its photos in the grid, one of them opened large.
+/// The library: a search or a folder chosen, its photos in the grid, one of them opened large.
+/// A folder chosen in the tree is one of the search's filters, so the two always agree.
 /// What is fetched when, what is tried again, how things are worded and what is selected are
 /// in <c>NeonSift.Presentation</c>, where they are tested; this draws them and takes the
 /// mouse and the keyboard.
@@ -35,7 +36,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private readonly Dictionary<long, TreeViewNode> _roots = [];
     private readonly Action _onContent;
     private PhotoList? _list;
-    private (PhotoFilter Filter, string Name) _asked = (PhotoFilter.None, LibraryText.AllPhotos);
+    private readonly SearchHistory _history = new();
+    private readonly Latest _placing = new();
+    private readonly TreeViewNode _all;
+    private IReadOnlyList<RootInfo> _rootInfos = [];
+    private SearchQuery _query = SearchQuery.None;
+    private SearchQuery _shown = SearchQuery.None;      // what the photos on screen are of; _query is ahead of it while an answer is waited for
+    private SearchResponse? _found;         // what the search on screen came back with
+    private string? _searching;             // what to say while a search is waited for
     private int? _current;          // the photo the keyboard is on
     private int? _from;             // where a stretch made with Shift begins when nothing was ticked
     private int? _menuAt;
@@ -44,7 +52,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private bool _refreshAgain;
     private bool _listingRoots;
     private bool _listAgain;
-    private readonly HashSet<TreeViewNode> _opening = [];
+    private readonly Dictionary<TreeViewNode, Task> _opening = [];
 
     internal LibraryPage(Backend backend)
     {
@@ -61,6 +69,17 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             _ = FocusAsync(index);
         };
 
+        // Look-alikes of a photo, within whatever filters are already chosen.
+        Viewer.SimilarAsked += FindSimilar;
+        Bar.Start(backend);
+        Bar.Changed += Go;
+        Bar.BackAsked += Back;
+        Bar.ForwardAsked += Forward;
+
+        // Also when a control under the mouse took the press for itself, as the photos and the tree do.
+        Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnAnyPress), handledEventsToo: true);
+        Root.AddHandler(CharacterReceivedEvent, new Windows.Foundation.TypedEventHandler<UIElement, CharacterReceivedRoutedEventArgs>(OnAnyCharacter), handledEventsToo: false);
+
         // Raised on another thread, and for as long as the app runs: this screen listens only while it is shown.
         _onContent = () => DispatcherQueue.TryEnqueue(OnContent);
         Loaded += (_, _) =>
@@ -72,11 +91,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         {
             backend.Library.ContentChanged -= _onContent;
             _showing.End();
+            _placing.End();
             Viewer.Close();
         };
 
-        Folders.RootNodes.Add(Node(LibraryText.AllPhotos, PhotoFilter.None, mayHoldMore: false));
-        _ = ShowAsync(PhotoFilter.None, LibraryText.AllPhotos);
+        Folders.RootNodes.Add(_all = Node(LibraryText.AllPhotos, PhotoFilter.None, mayHoldMore: false));
+        Folders.SelectedNode = _all;
+        Bar.Show(_query, canGoBack: false, canGoForward: false);
+        _ = ShowAsync(_query);
         _ = ListRootsAsync();
     }
 
@@ -136,6 +158,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 await Task.Delay(Retries.PauseAfter(failures), _backend.Closing);
             }
 
+            var first = _rootInfos.Count == 0;
+            _rootInfos = roots;
             foreach (var root in roots)
             {
                 var name = LibraryText.Root(root);
@@ -162,10 +186,22 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             {
                 await RenewAsync(node);
             }
+
+            if (first && roots.Count > 0)
+            {
+                // The search may name a place that the tree could not show until now.
+                Place.Text = LibraryText.Heading(_shown, roots);
+                _ = PlaceInTreeAsync(_query.Filter);
+            }
         }
         catch (OperationCanceledException)
         {
             // The window is closing.
+        }
+        catch (Exception ex)
+        {
+            // The tree stays as it was; the next change in the library lists it again.
+            _backend.Report("The folders could not be listed", ex);
         }
         finally
         {
@@ -187,9 +223,12 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// is open and selected inside it. A closed one forgets what it held and asks when it is
     /// opened again. The changes themselves are <see cref="FolderChanges"/>, which is tested.
     /// </summary>
+    // shortcut: one folder after the other, and the whole tree before anything that changed
+    // meanwhile is looked at (_listAgain). With many folders open on a slow drive the tree
+    // follows a scan late. Asking for all of them at once would be quicker and harder to follow.
     private async Task RenewAsync(TreeViewNode node)
     {
-        if (node.HasUnrealizedChildren || _opening.Contains(node) || !_folders.TryGetValue(node, out var folder))
+        if (node.HasUnrealizedChildren || _opening.ContainsKey(node) || !_folders.TryGetValue(node, out var folder))
         {
             return;     // never opened, or being opened now: it gets the folders of now anyway
         }
@@ -218,9 +257,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        if (!_folders.ContainsKey(node))
+        if (!_folders.ContainsKey(node) || node.HasUnrealizedChildren || _opening.ContainsKey(node))
         {
-            return;     // taken away while the answer was on its way
+            return;     // taken away while the answer was on its way, or closed and opened again, which lists it itself
         }
 
         var (gone, added) = FolderChanges.Between(node.Children.Select(inside => inside.Content as string ?? "").ToArray(), now);
@@ -271,89 +310,334 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     }
 
     // A level at a time: a library can have thousands of folders.
-    private async void OnExpanding(TreeView sender, TreeViewExpandingEventArgs args)
+    private void OnExpanding(TreeView sender, TreeViewExpandingEventArgs args)
     {
-        var node = args.Node;
+        if (args.Node.HasUnrealizedChildren)
+        {
+            _ = ListInsideAsync(args.Node);
+        }
+    }
+
+    /// <summary>Lists the folders inside one, once however many ask at the same time: the person opening it, and a search that names a folder below it.</summary>
+    private Task ListInsideAsync(TreeViewNode node)
+    {
+        if (_opening.TryGetValue(node, out var listing))
+        {
+            return listing;
+        }
+
         if (!node.HasUnrealizedChildren || !_folders.TryGetValue(node, out var folder))
+        {
+            return Task.CompletedTask;
+        }
+
+        node.HasUnrealizedChildren = false;
+        return _opening[node] = ListAsync();
+
+        async Task ListAsync()
+        {
+            try
+            {
+                foreach (var name in await _backend.Client.GetSubfoldersAsync(folder.Volumes[0], folder.Folder, _backend.Closing))
+                {
+                    node.Children.Add(Node(name, LibraryText.Inside(folder, name), mayHoldMore: true));
+                }
+            }
+            catch (Exception ex) when (Retries.IsPassing(ex, _backend.Closing))
+            {
+                // Opening it again asks again.
+                _backend.Note("The folders inside a folder could not be listed", ex);
+                node.HasUnrealizedChildren = true;
+                node.IsExpanded = false;
+            }
+            catch (OperationCanceledException)
+            {
+                // The window is closing.
+            }
+            catch (Exception ex)
+            {
+                // Closed again, so that it does not look like a folder with nothing inside.
+                _backend.Report("The folders inside a folder could not be shown", ex);
+                node.HasUnrealizedChildren = true;
+                node.IsExpanded = false;
+            }
+            finally
+            {
+                _opening.Remove(node);
+            }
+        }
+    }
+
+    // A folder chosen in the tree is the search's place: its words and its other filters stay.
+    private void OnFolderChosen(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    {
+        if (sender.SelectedNode is { } node && _folders.TryGetValue(node, out var folder) && SearchBox.InFolder(_query, folder) is { } there)
+        {
+            Go(new SearchChange(there));
+        }
+    }
+
+    /// <summary>
+    /// Makes the tree show the place a search is narrowed to, opening the folders on the way
+    /// to it: after Back, after a filter was taken off, after a drive was ticked. With several
+    /// drives chosen, or a place under no watched folder, nothing in the tree is chosen.
+    /// </summary>
+    private async Task PlaceInTreeAsync(PhotoFilter filter)
+    {
+        var turn = _placing.Begin(_backend.Closing);
+
+        // The line chosen may be the place already. A watched folder inside another is in the
+        // tree twice, and the line the person chose is the one to stay on.
+        if (Folders.SelectedNode is { } chosen && _folders.TryGetValue(chosen, out var at) && SearchBox.IsSamePlace(at, filter))
         {
             return;
         }
 
-        node.HasUnrealizedChildren = false;
-        _opening.Add(node);
-        try
+        TreeViewNode? node = null;
+        if (filter.Volumes.Count == 0)
         {
-            foreach (var name in await _backend.Client.GetSubfoldersAsync(folder.Volumes[0], folder.Folder, _backend.Closing))
+            node = _all;
+        }
+        else if (LibraryText.PlaceOf(filter, _rootInfos) is { } place && _roots.TryGetValue(place.Root.RootId, out node))
+        {
+            foreach (var name in place.Inside)
             {
-                node.Children.Add(Node(name, LibraryText.Inside(folder, name), mayHoldMore: true));
+                await ListInsideAsync(node);
+                if (!turn.IsLatest)
+                {
+                    return;     // another search by now
+                }
+
+                node.IsExpanded = true;
+                if (node.Children.FirstOrDefault(inside => inside.Content as string == name) is not { } next)
+                {
+                    node = null;        // gone since, or its folders could not be listed
+                    break;
+                }
+
+                node = next;
             }
         }
-        catch (Exception ex) when (Retries.IsPassing(ex, _backend.Closing))
+
+        if (!ReferenceEquals(Folders.SelectedNode, node))
         {
-            // Opening it again asks again.
-            _backend.Note("The folders inside a folder could not be listed", ex);
-            node.HasUnrealizedChildren = true;
-            node.IsExpanded = false;
-        }
-        catch (OperationCanceledException)
-        {
-            // The window is closing.
-        }
-        finally
-        {
-            _opening.Remove(node);
+            Folders.SelectedNode = node;
         }
     }
 
-    private void OnFolderChosen(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    // ---- the search ----
+
+    // From the search bar, the tree, or a photo to find look-alikes of.
+    private void Go(SearchChange change)
     {
-        if (sender.SelectedNode is { } node && _folders.TryGetValue(node, out var folder))
+        if (_history.Show(change))
         {
-            _ = ShowAsync(folder, node.Content as string ?? "");
+            Apply(_history.Current);
+        }
+        else
+        {
+            _query = _history.Current;      // the same photos; it may know its photo's name now
+            if (change.Reruns)
+            {
+                _ = ShowAsync(_query);      // Enter: what a search found does not follow the library by itself
+            }
+        }
+    }
+
+    // An open photo is closed, and that is all: the search stays the one the photo was found in.
+    private void Back() => Step(Viewer.IsOpen ? null : _history.Back());
+
+    private void Forward()
+    {
+        if (!Viewer.IsOpen)
+        {
+            Step(_history.Forward());
+        }
+    }
+
+    // Back or Forward. An open photo is closed first, as Back does in today's app.
+    private void Step(SearchQuery? to)
+    {
+        if (Viewer.IsOpen)
+        {
+            Viewer.Close();
+        }
+
+        if (to is not null)
+        {
+            Apply(to);
+        }
+    }
+
+    private void Apply(SearchQuery query)
+    {
+        _query = query;
+        Bar.Show(query, _history.CanGoBack, _history.CanGoForward);
+        _ = ShowAsync(query);
+        _ = PlaceInTreeAsync(query.Filter);
+    }
+
+    private void FindSimilar(AssetInfo photo)
+    {
+        Viewer.Close();
+        Go(new SearchChange(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }));
+    }
+
+    private void OnClearFilters(object sender, RoutedEventArgs e)
+    {
+        Go(new SearchChange(_query with { Filter = PhotoFilter.None }));
+        Bar.FocusFilters();     // the button that was pressed goes with the message it was in
+    }
+
+    private void OnSearchKey(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!Viewer.IsOpen)
+        {
+            Bar.FocusBox();
+        }
+
+        args.Handled = true;
+    }
+
+    // Alt+Left and Alt+Right, heard here on the way down to whatever has the keyboard: the
+    // viewer, the photos and the tree each take the arrows for themselves.
+    private void OnAnyKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is not (VirtualKey.Left or VirtualKey.Right) || !Down(VirtualKey.Menu) || Down(VirtualKey.Control) || Down(VirtualKey.Shift))
+        {
+            return;
+        }
+
+        if (e.Key == VirtualKey.Left)
+        {
+            Back();
+        }
+        else
+        {
+            Forward();
+        }
+
+        e.Handled = true;
+    }
+
+    // "/" puts the cursor in the search box, as in today's app, unless something is being
+    // typed. By the character and not the key, which is another key on other keyboards.
+    private void OnAnyCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
+    {
+        if (e.Character == '/' && !Viewer.IsOpen
+            && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or CalendarDatePicker or CalendarView))
+        {
+            Bar.FocusBox();
+            e.Handled = true;
+        }
+    }
+
+    // The mouse's own Back and Forward buttons.
+    private void OnAnyPress(object sender, PointerRoutedEventArgs e)
+    {
+        var buttons = e.GetCurrentPoint(null).Properties;
+        if (buttons.IsXButton1Pressed)
+        {
+            Back();
+            e.Handled = true;
+        }
+        else if (buttons.IsXButton2Pressed)
+        {
+            Forward();
+            e.Handled = true;
         }
     }
 
     // ---- the photos ----
 
-    private async Task ShowAsync(PhotoFilter filter, string name)
+    private async Task ShowAsync(SearchQuery query)
     {
         var turn = _showing.Begin(_backend.Closing);
-        _asked = (filter, name);
+        var heading = LibraryText.Heading(query, _rootInfos);
+        _searching = null;
         try
         {
-            var pages = await PhotoPages.OpenAsync(_backend.Client, filter, TimeProvider.System, _backend.Closing, _backend.Note, cancellationToken: turn.Token);
-            if (!turn.IsLatest)
+            PhotoPages pages;
+            SearchResponse? found = null;
+            if (query.IsActive)
             {
-                return;     // another folder was chosen meanwhile
+                // What is on screen stays until the answer is in, heading and all, and says
+                // that it is being replaced, whatever the library does meanwhile.
+                Count.Text = _searching = SearchText.Searching(query);
+                found = await _backend.Client.SearchAsync(query.ToRequest(), turn.Token);
+                pages = PhotoPages.Found(found.Hits.Select(hit => hit.Asset).ToArray(), query.Narrowed);
+            }
+            else
+            {
+                pages = await PhotoPages.OpenAsync(_backend.Client, query.Narrowed, TimeProvider.System, _backend.Closing, _backend.Note, cancellationToken: turn.Token);
             }
 
-            var list = _list = new PhotoList(pages, name);
+            if (!turn.IsLatest)
+            {
+                return;     // another search or folder was chosen meanwhile
+            }
+
+            Place.Text = heading;
+            var list = _list = new PhotoList(pages, heading);
+            (_shown, _found, _searching) = (query, found, null);
             pages.CountChanged += () => OnCount(list);
             Selection.Clear();
-            (_current, _from) = (null, null);
+            (_current, _from, _menuAt) = (null, null, null);       // places in the list before
             Photos.ItemsSource = list;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Photos, found is null ? "Photos, newest first" : "Photos found, closest first");
             Photos.ScrollView?.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
             Said.Text = "";
             ShowCount();
         }
         catch (OperationCanceledException)
         {
-            // Another folder was chosen, or the window is closing.
+            // Another search or folder was chosen, or the window is closing.
+        }
+        catch (NeonSift.Client.NeonSiftApiException ex)
+        {
+            // The engine answered, and would not search: no model yet, or a photo that cannot be compared.
+            if (turn.IsLatest)
+            {
+                Empty();
+                Tell(
+                    SearchText.RefusalHeading(ex.Error),
+                    ex.Error.Code == "search_unavailable"
+                        ? $"{ex.Error.Message} Filters and folders work without it. The Engine screen of the installed NeonSift shows what search needs, until this app has its settings."
+                        : ex.Error.Message);
+            }
         }
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
-            _backend.Note("The photos could not be listed", ex);
+            _backend.Note(query.IsActive ? "The search could not be run" : "The photos could not be listed", ex);
             if (turn.IsLatest)
             {
-                _list = null;
-                Photos.ItemsSource = null;
-                Place.Text = name;
-                Count.Text = "";
-                Tell("The engine is not answering", ex.Message, again: true);
+                Empty();
+                Tell("The engine is not answering", "NeonSift could not reach its engine. It may be starting.", again: true);
             }
+        }
+        catch (Exception ex)
+        {
+            // Nothing above expects it. It is in the log, and the person can ask again.
+            _backend.Report(query.IsActive ? "The search could not be shown" : "The photos could not be shown", ex);
+            if (turn.IsLatest)
+            {
+                Empty();
+                Tell("The photos could not be shown", Backend.SeeLog, again: true);
+            }
+        }
+
+        void Empty()
+        {
+            (_list, _found, _searching, _shown) = (null, null, null, query);
+            (_current, _from, _menuAt) = (null, null, null);
+            Place.Text = heading;
+            Photos.ItemsSource = null;
+            Selection.Clear();
+            Count.Text = "";
         }
     }
 
+    // What is said is LibraryText.Note's to choose, where it is tested.
     private void ShowCount()
     {
         if (_list is not { } list)
@@ -361,24 +645,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        Place.Text = list.Name;
-        Count.Text = LibraryText.Photos(list.Count);
-        if (list.Count > 0)
-        {
-            Tell(null, null);
-        }
-        else if (list.Pages.Filter == PhotoFilter.None)
-        {
-            Tell("No photos yet", "Tell NeonSift which folder holds your photos. It only reads them: nothing in the folder is changed, moved or uploaded. Folders are added in the installed NeonSift until this app has its settings.");
-        }
-        else
-        {
-            Tell("No photos here", "This folder holds no photos that NeonSift has scanned.");
-        }
+        var note = LibraryText.Note(_shown, list.Count, _found, _searching);
+        Count.Text = note.Count;
+        Tell(note.Heading, note.Text, clear: note.OffersClearing);
     }
 
-    private void Tell(string? heading, string? text, bool again = false)
+    private void Tell(string? heading, string? text, bool again = false, bool clear = false)
     {
+        ClearFilters.Visibility = clear ? Visibility.Visible : Visibility.Collapsed;
         Message.Visibility = heading is null ? Visibility.Collapsed : Visibility.Visible;
         Photos.Visibility = heading is null ? Visibility.Visible : Visibility.Collapsed;
         MessageHeading.Text = heading ?? "";
@@ -386,7 +660,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         Again.Visibility = again ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnAgain(object sender, RoutedEventArgs e) => _ = ShowAsync(_asked.Filter, _asked.Name);
+    private void OnAgain(object sender, RoutedEventArgs e) => _ = ShowAsync(_query);
 
     // More photos, or fewer: every place may hold another photo now, so what was selected by place no longer is.
     private void OnCount(PhotoList list)
@@ -418,7 +692,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         {
             if (Again.Visibility == Visibility.Visible)
             {
-                _ = ShowAsync(_asked.Filter, _asked.Name);      // the engine is back
+                _ = ShowAsync(_query);      // the engine is back
             }
 
             return;
@@ -439,6 +713,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 await list.Pages.RefreshAsync();
             }
             while (_refreshAgain && list == _list);
+        }
+        catch (Exception ex)
+        {
+            // Nobody awaits this. The photos stay as they were, and the next change asks again.
+            _backend.Report("The photos could not be brought up to date", ex);
         }
         finally
         {
@@ -464,11 +743,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
     }
 
-    private static (bool Ctrl, bool Shift) Held()
-    {
-        static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
-        return (Down(VirtualKey.Control), Down(VirtualKey.Shift));
-    }
+    private static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+    private static (bool Ctrl, bool Shift) Held() => (Down(VirtualKey.Control), Down(VirtualKey.Shift));
 
     private static PhotoSlot? SlotAt(object? source)
     {
@@ -494,19 +771,20 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
+        // Which of them is PhotoSelection's to say, where it is tested.
         var (ctrl, shift) = Held();
-        if (shift)
+        switch (PhotoSelection.Click(ctrl, shift))
         {
-            Selection.ExtendTo(slot.Index, _from ?? slot.Index, keep: ctrl);
-        }
-        else if (ctrl)
-        {
-            Selection.Toggle(slot.Index);
-            _from = slot.Index;
-        }
-        else
-        {
-            Open(slot.Index);
+            case PhotoClick.Extend or PhotoClick.ExtendKeeping:
+                Selection.ExtendTo(slot.Index, _from ?? slot.Index, keep: ctrl);
+                break;
+            case PhotoClick.Toggle:
+                Selection.Toggle(slot.Index);
+                _from = slot.Index;
+                break;
+            default:
+                Open(slot.Index);
+                break;
         }
     }
 
@@ -579,21 +857,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private void OnRightTapped(object sender, RightTappedRoutedEventArgs e) => _menuAt = SlotAt(e.OriginalSource)?.Index;
 
     /// <summary>The photos a command is for: what is selected, or the photo it was asked on when that one is not.</summary>
-    private List<int> Targets(int? at)
-    {
-        if (at is { } index && !Selection.IsSelected(index))
-        {
-            return [index];
-        }
-
-        return Selection.Count > 0 ? [.. Selection.Indexes().Take(PhotoFiles.Most)] : [];
-    }
+    private IReadOnlyList<int> Targets(int? at) => Selection.Targets(at, PhotoFiles.Most);
 
     private void OnMenuOpening(object? sender, object e)
     {
         _menuAt ??= _current;       // opened from the keyboard
         var any = Targets(_menuAt).Count > 0;
         MenuOpen.IsEnabled = MenuReveal.IsEnabled = MenuCopy.IsEnabled = any;
+        MenuSimilar.IsEnabled = _menuAt is { } on && _list?.Pages.At(on).Asset is not null;
         MenuSelect.Visibility = _menuAt is null ? Visibility.Collapsed : Visibility.Visible;
         MenuSelect.Text = _menuAt is { } at && Selection.IsSelected(at) ? "Unselect" : "Select";
         MenuNone.IsEnabled = Selection.Count > 0;
@@ -607,6 +878,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         if (Targets(_menuAt) is [var first, ..])
         {
             Open(first);
+        }
+    }
+
+    private void OnMenuSimilar(object sender, RoutedEventArgs e)
+    {
+        if (_menuAt is { } at && _list is { } list && at < list.Count && list.Pages.At(at).Asset is { } photo)
+        {
+            FindSimilar(photo);
         }
     }
 
@@ -651,7 +930,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         return assets;
     }
 
-    private async Task RevealAsync(List<int> targets)
+    private async Task RevealAsync(IReadOnlyList<int> targets)
     {
         try
         {
@@ -665,9 +944,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         {
             // The window is closing.
         }
+        catch (Exception ex)
+        {
+            _backend.Report("A photo could not be shown in Explorer", ex);
+            Said.Text = $"That did not work. {Backend.SeeLog}";
+        }
     }
 
-    private async Task CopyAsync(List<int> targets, int asked)
+    private async Task CopyAsync(IReadOnlyList<int> targets, int asked)
     {
         try
         {
@@ -681,7 +965,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         catch (Exception ex)
         {
             _backend.Report("Photos could not be copied", ex);
-            Said.Text = ex.Message;
+            Said.Text = $"The photos could not be copied. {Backend.SeeLog}";
         }
     }
 
@@ -732,10 +1016,10 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
     }
 
-    // What the viewer covers is taken away while it is open, so neither Tab nor a screen reader
+    // What the viewer covers, the search bar too, is taken away while it is open, so neither Tab nor a screen reader
     // wanders into photos nobody can see. The grid keeps its place: it is shown again as it was.
     private void Behind(Visibility visibility) =>
-        (Folders.Visibility, Split.Visibility, Shown.Visibility) = (visibility, visibility, visibility);
+        (Bar.Visibility, Folders.Visibility, Split.Visibility, Shown.Visibility) = (visibility, visibility, visibility, visibility);
 
     /// <summary>Puts the keyboard on a photo, bringing it into view first: back from the viewer to where the person is now.</summary>
     private async Task FocusAsync(int index)

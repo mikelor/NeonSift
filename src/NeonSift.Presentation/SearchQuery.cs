@@ -44,6 +44,18 @@ public sealed record SearchQuery(string Text = "", LikePhoto? SimilarTo = null, 
             : new SearchRequest(Text.Trim(), TopK: TopK, Filter: filter);
     }
 
+    /// <summary>
+    /// Whether another query shows the same photos: the same words or photo, within the same
+    /// filters. The name of a photo being compared with does not count; it arrives later.
+    /// </summary>
+    public bool IsSameAs(SearchQuery other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return SimilarTo?.AssetId == other.SimilarTo?.AssetId
+            && (SimilarTo is not null || string.Equals(Text.Trim(), other.Text.Trim(), StringComparison.Ordinal))
+            && Narrowed == other.Narrowed;
+    }
+
     /// <summary>What is being searched for, in words, for headings and messages.</summary>
     public string Describe() => SimilarTo is { } photo
         ? photo.FileName is { } name ? $"photos like {name}" : "photos like this one"
@@ -56,4 +68,15 @@ public sealed record SearchQuery(string Text = "", LikePhoto? SimilarTo = null, 
 /// Sent because typing paused, so more may follow. The searches of one stretch of typing are
 /// one step for Back; false ends the stretch, even when the query is the same.
 /// </param>
-public sealed record SearchChange(SearchQuery Query, bool Typing = false);
+/// <param name="Again">
+/// The person pressed Enter. When the query is the one on screen, a search is run anew: what
+/// a search found does not change with the library, so this is how it is brought up to date.
+/// </param>
+public sealed record SearchChange(SearchQuery Query, bool Typing = false, bool Again = false)
+{
+    /// <summary>
+    /// Whether to ask the engine again although the query is the one on screen. Only for a
+    /// search: photos listed without one follow the library by themselves.
+    /// </summary>
+    public bool Reruns => Again && Query.IsActive;
+}
