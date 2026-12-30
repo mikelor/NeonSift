@@ -19,6 +19,12 @@ internal sealed class PhotoFiles(Backend backend)
     /// </summary>
     public const int Most = 200;
 
+    private const string NotAnswering = "The drive this file is on is not answering. If it is a network drive, check the connection.";
+
+    // A network drive that has just gone away answers nothing for half a minute or more, and
+    // the engine has not marked it as away yet. The window must not wait that long.
+    private static readonly TimeSpan s_longestLook = TimeSpan.FromSeconds(5);
+
     /// <summary>Where a photo's file is, or why that cannot be said, in words for a person.</summary>
     public async Task<(string? Path, string? Problem)> FindAsync(AssetInfo asset, CancellationToken cancellationToken)
     {
@@ -41,7 +47,13 @@ internal sealed class PhotoFiles(Backend backend)
                 return (null, "That is not a path Windows can be shown.");
             }
 
-            return File.Exists(full) ? (full, null) : (null, "The file is not there any more. It may have been moved or renamed since the last scan.");
+            // Never on the window's own thread: this is the one place the app itself touches the drive.
+            var there = await Task.Run(() => File.Exists(full), cancellationToken).WaitAsync(s_longestLook, cancellationToken);
+            return there ? (full, null) : (null, "The file is not there any more. It may have been moved or renamed since the last scan.");
+        }
+        catch (TimeoutException)
+        {
+            return (null, NotAnswering);
         }
         catch (Exception ex) when (Retries.IsPassing(ex, cancellationToken))
         {
@@ -81,7 +93,8 @@ internal sealed class PhotoFiles(Backend backend)
 
         try
         {
-            using var opened = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            // Windows looks at the file to find its program, which can take long on a network drive.
+            await Task.Run(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(), cancellationToken);
             return null;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -97,7 +110,13 @@ internal sealed class PhotoFiles(Backend backend)
         var files = new List<IStorageItem>();
         foreach (var asset in assets.Take(Most))
         {
-            if ((await FindAsync(asset, cancellationToken)).Path is { } path)
+            var (path, problem) = await FindAsync(asset, cancellationToken);
+            if (problem == NotAnswering)
+            {
+                break;      // the others are on the same drive, as a rule: not five seconds for each
+            }
+
+            if (path is not null)
             {
                 files.Add(await StorageFile.GetFileFromPathAsync(path));
             }

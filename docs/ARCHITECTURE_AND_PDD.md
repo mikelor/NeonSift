@@ -687,6 +687,12 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   `WM_DEVICECHANGE` / `CM_Register_Notification` because the engine has no window and those
   report devices, not volumes: a card reader keeps its device and drive letter when the card
   is pulled, and a network share raises neither.
+* **A drive that does not answer is away.** Windows can take most of a minute to say that a
+  network share's server is gone, and every list of photos needs to know which drives are
+  there. So each drive is asked on its own, all at once, and one that has not said what it is
+  within 4 s counts as away until it does (`VolumeCatalog.LongestLook`). While its answer is
+  out it is not asked again. Before this, browsing stood still for as long as Windows waited,
+  and the share was not shown as away. The scan itself still waits on such a drive.
 * **Metadata + Thumbnail** (`ThumbnailStage`) decodes each original once, at preview size,
   and from that one decode stores the metadata, the preview and the grid thumbnail, then
   marks the asset thumbnailed. Content that already has thumbnails (a duplicate, a moved

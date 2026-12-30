@@ -148,4 +148,40 @@ public sealed class VolumeCatalogTests
 
         Assert.Contains(volume.VolumeId, (await volumes.GetMountsAsync(token)).Keys);
     }
+
+    [Fact]
+    public async Task A_drive_that_does_not_answer_is_away_and_nobody_waits_for_it()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var data = new NeonSift.Engine.Tests.Support.TempFolder("neonsift-data");
+        using var photos = new NeonSift.Engine.Tests.Support.TempFolder("neonsift-photos");
+        await using var database = new NeonSift.Engine.Data.CatalogDatabase(
+            new NeonSift.Engine.Data.CatalogOptions(data.Path),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<NeonSift.Engine.Data.CatalogDatabase>.Instance);
+        var probe = new NeonSift.Engine.Tests.Support.SwitchableProbe();
+        var volumes = new VolumeCatalog(database, probe, TimeProvider.System);
+        var (volume, _) = (await volumes.ResolveAsync(RootPath.Canonicalize(photos.Path, out _)!, token))!.Value;
+        Assert.Contains(volume.VolumeId, (await volumes.RefreshMountsAsync(token)).Keys);
+
+        // The share's server goes away: Windows answers nothing about it for most of a minute.
+        using var stuck = new ManualResetEventSlim();
+        probe.Stuck = stuck;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotContain(volume.VolumeId, (await volumes.RefreshMountsAsync(token)).Keys);
+        Assert.InRange(watch.Elapsed, VolumeCatalog.LongestLook - TimeSpan.FromSeconds(1), VolumeCatalog.LongestLook + TimeSpan.FromSeconds(10));
+
+        // While that look is still out, the drive is away at once, and is not asked again.
+        watch.Restart();
+        Assert.DoesNotContain(volume.VolumeId, (await volumes.RefreshMountsAsync(token)).Keys);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"A look took {watch.Elapsed}.");
+
+        // It answers again: the next look finds it.
+        probe.Stuck = null;
+        stuck.Set();
+        for (var tries = 0; !(await volumes.RefreshMountsAsync(token)).ContainsKey(volume.VolumeId); tries++)
+        {
+            Assert.True(tries < 100, "The drive did not come back.");
+            await Task.Delay(50, token);
+        }
+    }
 }

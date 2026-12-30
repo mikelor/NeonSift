@@ -48,6 +48,8 @@ internal sealed class WindowsVolumeProbe : IVolumeProbe
             driveType is DriveRemovable or DriveCdRom);
     }
 
+    public IReadOnlyList<string> GetDrives() => Environment.GetLogicalDrives();
+
     public IReadOnlyList<VolumeIdentity> GetMounted()
     {
         var mounted = new List<VolumeIdentity>();
