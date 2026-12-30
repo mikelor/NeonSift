@@ -54,7 +54,7 @@ Start NeonSift from the Start menu. To remove it, use **Settings > Apps > Instal
 Removing the app leaves your catalog where it is; see [Removing everything](#removing-everything).
 
 If you have NeonSift 0.1, close it and open the new installer: it takes the old version's
-place. Your catalog, the small copies, the search model, the NPU setup, the paired devices
+place. (If NeonSift is still open, the installer closes it.) Your catalog, the small copies, the search model, the NPU setup, the paired devices
 and the Start menu entry stay as they are. NeonSift 0.2 is a new Windows app that draws its
 own screens; the first time it starts it removes one folder the old app's built-in browser
 left behind (`webview`, in the data folder), which held nothing of yours.

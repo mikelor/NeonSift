@@ -2201,7 +2201,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      * how the Windows App SDK is carried and kept patched, and who follows its releases. The
        trial carries it in the app's folder;
      * the upgrade. The installer is an MSI that replaces the version before it, and the plan
-       is to keep it, not to move to MSIX. That v0.1 upgrades with nothing lost is still to be tried.
+       is to keep it, not to move to MSIX. That v0.1 upgrades with nothing lost was tried at
+       the switch (below).
    * *Learned from the trial, for the app itself:*
      * `NeonSift.EngineHost` and `NeonSift.Client` served a second front end unchanged;
      * a page or a picture that fails to load is tried again for as long as something on screen
@@ -2244,8 +2245,23 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
          said on the Folders part;
        * some of what the screens decide is still in code-behind and is not tested: which
          page takes a search up after an engine restart, and going to Settings from a message.
-     * *Not tried yet:* installing the new installer over an installed v0.1; Narrator, high
-       contrast, text size and keyboard only by a person; x64. The questions above under
+     * *The upgrade, tried 2026-12-30* on the X2 Elite (ARM64): the v0.1 installer from the
+       release page, a catalog of 145 photos made by v0.1's own engine with a device paired
+       through its API, then a 0.2.0 installer built from this branch, installed silently
+       (`msiexec /qn /norestart`), once with v0.1 running and once with it closed. Both
+       times: exit code 0, one entry under Installed apps and one Start menu shortcut, both
+       0.2.0; nothing of v0.1 left in the program folder (247 files where v0.1 had 631); the
+       folder, its 145 photos and the paired device still there, asked of the new engine and
+       seen in the new window; `webview` removed at the first start and said in `app.log`.
+       With v0.1 running, Windows Installer closed the app and its engine by itself and
+       asked for no restart. Installing v0.1 over 0.2.0 is refused, and uninstalling 0.2.0
+       leaves the data folder. The data folder was a test folder named by
+       `Engine__DataDirectory`, not the default one: v0.1 refuses a catalog a newer engine
+       has opened, as the owner's had been.
+     * *Not tried yet:* the installer opened by hand over a running v0.1, and what it asks
+       then; a phone connecting again after the upgrade with the token it had; an upgrade
+       with access from other devices turned on; the installer CI builds; x64. Narrator,
+       high contrast, text size and keyboard only by a person. The questions above under
        "to be settled before the switch" are still the owner's.
    * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map
      control as well.
