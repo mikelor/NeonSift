@@ -29,6 +29,8 @@
                     <SolidColorBrush x:Key="ReadyBrush" Color="#8FBF9A" />
                     <SolidColorBrush x:Key="BusyBrush" Color="#5FD8E8" />
                     <SolidColorBrush x:Key="AttentionBrush" Color="#E2A93B" />
+                    <SolidColorBrush x:Key="GoneBrush" Color="#FF6B5A" />
+                    <SolidColorBrush x:Key="StageBrush" Color="#111112" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="GroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -42,6 +44,8 @@
                     <SolidColorBrush x:Key="ReadyBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="BusyBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="AttentionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="GoneBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="StageBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

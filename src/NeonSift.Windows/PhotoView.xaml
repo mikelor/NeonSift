@@ -1,0 +1,70 @@
+<!-- One photo, large, with what is known about it. Laid over the folders and the grid. -->
+<UserControl x:Class="NeonSift.WindowsApp.PhotoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Foreground="{ThemeResource TextBrush}">
+    <Grid x:Name="Root" Background="{ThemeResource StageBrush}" ColumnDefinitions="*,340" PreviewKeyDown="OnKey">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="Notices">
+                <VisualState x:Name="NoNotice" />
+                <VisualState x:Name="Away">
+                    <VisualState.Setters>
+                        <Setter Target="NoticeBar.Visibility" Value="Visible" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Gone">
+                    <VisualState.Setters>
+                        <Setter Target="NoticeBar.Visibility" Value="Visible" />
+                        <Setter Target="NoticeBar.BorderBrush" Value="{ThemeResource GoneBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <ScrollViewer x:Name="Zoom" ZoomMode="Enabled" MinZoomFactor="1" MaxZoomFactor="8" IsTabStop="True"
+                      HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                      SizeChanged="OnStageSized" DoubleTapped="OnZoomToggle"
+                      AutomationProperties.Name="The photo. Plus and minus zoom, zero shows all of it, the arrows go to the next and the previous.">
+            <Image x:Name="Large" Stretch="Uniform" />
+        </ScrollViewer>
+
+        <StackPanel x:Name="Note" MaxWidth="480" Padding="32" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+            <TextBlock x:Name="NoteHeading" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"
+                       HorizontalTextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="NoteText" Foreground="{ThemeResource MutedBrush}" HorizontalAlignment="Center"
+                       HorizontalTextAlignment="Center" TextWrapping="Wrap" />
+            <Button x:Name="Again" Content="Try again" HorizontalAlignment="Center" Margin="0,8,0,0" Click="OnAgain" Visibility="Collapsed" />
+        </StackPanel>
+
+        <Button x:Name="Previous" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12" Padding="10,18"
+                AutomationProperties.Name="Previous photo" ToolTipService.ToolTip="Previous photo (Left arrow)" Click="OnPrevious">
+            <FontIcon Glyph="&#xE76B;" FontSize="16" />
+        </Button>
+        <Button x:Name="Next" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12" Padding="10,18"
+                AutomationProperties.Name="Next photo" ToolTipService.ToolTip="Next photo (Right arrow)" Click="OnNext">
+            <FontIcon Glyph="&#xE76C;" FontSize="16" />
+        </Button>
+
+        <ScrollViewer Grid.Column="1" Background="{ThemeResource GroundBrush}" BorderBrush="{ThemeResource RuleBrush}" BorderThickness="1,0,0,0"
+                      VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Details" AutomationProperties.LandmarkType="Custom"
+                      AutomationProperties.LocalizedLandmarkType="Details">
+            <StackPanel Padding="20" Spacing="12">
+                <Button x:Name="CloseButton" Content="Close" AutomationProperties.Name="Close the photo" HorizontalAlignment="Right" ToolTipService.ToolTip="Close (Escape)" Click="OnClose" />
+                <TextBlock x:Name="FileName" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                           AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="Position" Foreground="{ThemeResource MutedBrush}" />
+                <Border x:Name="NoticeBar" BorderBrush="{ThemeResource AttentionBrush}" BorderThickness="3,0,0,0" Padding="12,2,0,2" Visibility="Collapsed">
+                    <TextBlock x:Name="Notice" TextWrapping="Wrap" />
+                </Border>
+                <Grid x:Name="Facts" ColumnDefinitions="Auto,*" ColumnSpacing="20" RowSpacing="6" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                    <Button x:Name="Reveal" Content="Show in Explorer" Click="OnReveal" />
+                    <Button x:Name="OpenFile" Content="Open" ToolTipService.ToolTip="Open the original in its own program" Click="OnOpenFile" />
+                    <Button x:Name="CopyFile" Content="Copy" ToolTipService.ToolTip="Copy the file, to paste in Explorer or another program" Click="OnCopy" />
+                </StackPanel>
+                <TextBlock x:Name="Said" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

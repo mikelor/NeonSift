@@ -1,4 +1,5 @@
 using System.Globalization;
+using NeonSift.Contracts;
 
 namespace NeonSift.Presentation.Tests;
 
@@ -71,5 +72,47 @@ public sealed class PhotoTextTests : IDisposable
         var label = PhotoText.Label(LibraryClient.Photo(7, new DateTime(2024, 2, 12, 14, 15, 0), online: false));
 
         Assert.Equal("IMG_0007.jpg, taken 12 February 2024, offline", label);
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("Maker", null, "Maker")]
+    [InlineData(null, "Model 7", "Model 7")]
+    [InlineData("Maker", "Maker Model 7", "Maker Model 7")]
+    [InlineData("MAKER", "Maker Model 7", "Maker Model 7")]
+    [InlineData("Maker", "Model 7", "Maker Model 7")]
+    public void The_camera_is_one_name_without_the_maker_twice(string? make, string? model, string? expected) =>
+        Assert.Equal(expected, PhotoText.Camera(LibraryClient.Photo(1) with { CameraMake = make, CameraModel = model }));
+
+    [Fact]
+    public void The_facts_beside_a_photo_come_in_one_order_and_those_of_the_file_follow_its_detail()
+    {
+        var photo = LibraryClient.Photo(7, new DateTime(2024, 2, 12, 14, 15, 0), offsetMinutes: 60) with { LensModel = "35mm F2", Latitude = 41.9, Longitude = 12.5 };
+        Assert.Equal(
+            [
+                ("Taken", "12 February 2024, 14:15 (UTC+01:00)"),
+                ("Size", "4,000 × 3,000 (12.0 MP)"),
+                ("Camera", "Maker Model 7"),
+                ("Lens", "35mm F2"),
+                ("Location", "41.90000, 12.50000"),
+                ("Format", "JPEG"),
+            ],
+            PhotoText.Facts(photo, null));
+
+        var bare = LibraryClient.Photo(8) with { Width = null, CameraMake = null, CameraModel = null };
+        Assert.Equal(
+            [("Taken", "Not recorded"), ("Format", "JPEG"), ("File size", "2.0 MB"), ("Volume", "Unnamed volume"), ("Folder", "Top level")],
+            PhotoText.Facts(bare, new AssetDetail(bare, "", "", 2 * 1024 * 1024)));
+    }
+
+    [Fact]
+    public void A_photo_whose_original_cannot_be_reached_says_why_above_its_facts()
+    {
+        var detail = new AssetDetail(LibraryClient.Photo(7), "Trips", "2024", 1);
+        Assert.Null(PhotoText.Notice(LibraryClient.Photo(7), detail));
+        Assert.StartsWith("The file is missing. The volume “Trips” is connected,", PhotoText.Notice(LibraryClient.Photo(7, missing: true), detail), StringComparison.Ordinal);
+        Assert.Equal(
+            "This photo is on its volume, which is not connected. Connect it to scan or open the original.",
+            PhotoText.Notice(LibraryClient.Photo(7, online: false), null));
     }
 }

@@ -1,0 +1,55 @@
+using System.Globalization;
+using NeonSift.Contracts;
+
+namespace NeonSift.Presentation.Tests;
+
+public sealed class LibraryTextTests : IDisposable
+{
+    private static readonly Guid s_volume = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private readonly CultureInfo _before = CultureInfo.CurrentCulture;
+
+    public LibraryTextTests() => CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+    public void Dispose() => CultureInfo.CurrentCulture = _before;
+
+    [Fact]
+    public void Counts_are_worded_for_one_and_for_many()
+    {
+        Assert.Equal("1 photo", LibraryText.Photos(1));
+        Assert.Equal("0 photos", LibraryText.Photos(0));
+        Assert.Equal("100,000 photos", LibraryText.Photos(100_000));
+        Assert.Equal("1,234 selected", LibraryText.Selected(1234));
+    }
+
+    [Theory]
+    [InlineData("", "Pictures", true, "Pictures")]
+    [InlineData("", "", true, "Unnamed volume")]
+    [InlineData(@"2024\Trips", "Pictures", true, "Trips (Pictures)")]
+    [InlineData(@"2024\Trips", "Card", false, "Trips (Card), not connected")]
+    [InlineData("", "Card", false, "Card, not connected")]
+    public void A_watched_folder_is_named_with_its_volume_and_says_when_its_drive_is_away(string path, string volume, bool online, string expected) =>
+        Assert.Equal(expected, LibraryText.Root(new RootInfo(1, s_volume, volume, path, online)));
+
+    [Fact]
+    public void A_folder_of_the_tree_shows_the_photos_in_it_and_below()
+    {
+        var whole = LibraryText.In(new RootInfo(1, s_volume, "Pictures", "", true));
+        Assert.Equal(new PhotoFilter([s_volume]), whole);
+
+        var trips = LibraryText.In(new RootInfo(2, s_volume, "Pictures", @"2024\Trips", true));
+        Assert.Equal(new PhotoFilter([s_volume], @"2024\Trips"), trips);
+        Assert.Equal(new PhotoFilter([s_volume], @"2024\Trips\Rome"), LibraryText.Inside(trips, "Rome"));
+        Assert.Equal(new PhotoFilter([s_volume], "2024"), LibraryText.Inside(whole, "2024"));
+    }
+
+    [Fact]
+    public void A_file_is_found_where_its_volume_is_mounted_and_not_at_all_while_it_is_away()
+    {
+        var detail = new AssetDetail(LibraryClient.Photo(7), "Pictures", @"2024\Trips", 1000);
+        var online = LibraryClient.Volume(online: true, DateTimeOffset.UtcNow);
+        Assert.Equal(@"E:\2024\Trips\IMG_0007.jpg", LibraryText.PathOf(detail, [online]));
+        Assert.Equal(@"E:\IMG_0007.jpg", LibraryText.PathOf(detail with { Folder = "" }, [online]));
+        Assert.Null(LibraryText.PathOf(detail, [online with { IsOnline = false }]));
+        Assert.Null(LibraryText.PathOf(detail, []));
+    }
+}

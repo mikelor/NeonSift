@@ -53,7 +53,11 @@ internal sealed partial class Backend
                 new FileLogger<EngineSupervisor>(_appLog),
                 logPath: _engineLog.Path);
             Engine = _supervisor;
-            http = new HttpClient(new EngineConnectionHandler(_supervisor, s_patience) { InnerHandler = new SocketsHttpHandler() })
+            HttpMessageHandler sockets = new SocketsHttpHandler();
+#if DEBUG
+            sockets = DebugHooks.Failing(sockets);
+#endif
+            http = new HttpClient(new EngineConnectionHandler(_supervisor, s_patience) { InnerHandler = sockets })
             {
                 BaseAddress = EngineConnectionHandler.Placeholder,
 
@@ -62,7 +66,9 @@ internal sealed partial class Backend
             };
         }
 
+        Http = http;
         Client = new NeonSiftHttpClient(http);
+        Pictures = new Pictures(this);
         Library = new LibraryWatcher(Client, TimeProvider.System, new FileLogger<LibraryWatcher>(_appLog));
         _drives = new DriveNotifier(Client, TimeProvider.System, new FileLogger<DriveNotifier>(_appLog));
     }
@@ -70,6 +76,11 @@ internal sealed partial class Backend
     public IEngineWatch Engine { get; }
 
     public INeonSiftClient Client { get; }
+
+    /// <summary>For the pictures themselves, which come as bytes and not through <see cref="Client"/>.</summary>
+    public HttpClient Http { get; }
+
+    public Pictures Pictures { get; }
 
     public LibraryWatcher Library { get; }
 
@@ -123,6 +134,12 @@ internal sealed partial class Backend
                 return Task.CompletedTask;
             })).ConfigureAwait(false);
     }
+
+    /// <summary>Puts in the log what went wrong and is being tried again.</summary>
+    public void Note(string what, Exception ex) => LogPassing(what, ex.Message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{What}: {Why}")]
+    private partial void LogPassing(string what, string why);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{What}")]
     private partial void LogTrouble(string what, Exception exception);

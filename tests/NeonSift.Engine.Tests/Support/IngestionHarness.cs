@@ -272,8 +272,17 @@ internal sealed class SwitchableProbe : IVolumeProbe
     /// <summary>Every look fails, as a drive or share in a bad state can make it.</summary>
     public bool Throws { get; set; }
 
-    public VolumeIdentity? Probe(string path) =>
-        Throws ? throw new IOException("The device is not ready.") : Online && !GoneAfterListing ? _inner.Probe(path) : null;
+    /// <summary>While set, every look waits here, as a share does whose server is gone. Set it free to end the test.</summary>
+    public ManualResetEventSlim? Stuck { get; set; }
+
+    public VolumeIdentity? Probe(string path)
+    {
+        Stuck?.Wait(TimeSpan.FromMinutes(1));
+        return Throws ? throw new IOException("The device is not ready.") : Online && !GoneAfterListing ? _inner.Probe(path) : null;
+    }
+
+    public IReadOnlyList<string> GetDrives() =>
+        Throws ? throw new IOException("The device is not ready.") : Online ? _inner.GetDrives() : [];
 
     public IReadOnlyList<VolumeIdentity> GetMounted() =>
         Throws ? throw new IOException("The device is not ready.") : Online ? _inner.GetMounted() : [];

@@ -5,6 +5,13 @@ namespace NeonSift.Engine.Volumes;
 /// <summary>Maps folders to catalog volumes, and catalog volumes to where they are mounted now.</summary>
 internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe, TimeProvider time)
 {
+    /// <summary>
+    /// How long a drive gets to say what it is. A network share whose server is gone answers
+    /// nothing for most of a minute, and every list of photos would wait behind it.
+    /// </summary>
+    internal static readonly TimeSpan LongestLook = TimeSpan.FromSeconds(4);
+
+    private readonly Dictionary<string, (Task<VolumeIdentity?> Look, long Began)> _looking = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan s_sightingInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan s_mountsMaxAge = TimeSpan.FromSeconds(10);
     private readonly Lock _mountsGate = new();
@@ -79,21 +86,24 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
         var known = database.Read(connection => VolumeStore.ListVolumes(connection));
         var online = new Dictionary<Guid, VolumeIdentity>();
 
-        foreach (var mounted in probe.GetMounted())
+        // All at once, each with its own limit: one drive that does not answer costs the
+        // others nothing, and is away for as long as it does not.
+        foreach (var mounted in await Task.WhenAll(probe.GetDrives().Select(drive => LookAsync(drive, cancellationToken))).ConfigureAwait(false))
         {
-            if (VolumeMatcher.Match(mounted, known) is { } match)
+            if (mounted is not null && VolumeMatcher.Match(mounted, known) is { } match)
             {
                 online.TryAdd(match.VolumeId, mounted);
             }
         }
 
         // Network shares and volumes mounted in a folder have no drive letter of their own.
-        foreach (var volume in known)
+        var away = known.Where(volume => !online.ContainsKey(volume.VolumeId) && volume.LastMountPath is not null).ToList();
+        var looks = await Task.WhenAll(away.Select(volume => LookAsync(volume.LastMountPath!, cancellationToken))).ConfigureAwait(false);
+        for (var i = 0; i < away.Count; i++)
         {
-            if (!online.ContainsKey(volume.VolumeId) && volume.LastMountPath is { } lastMount &&
-                probe.Probe(lastMount) is { } mounted && VolumeMatcher.Match(mounted, [volume]) is not null)
+            if (looks[i] is { } mounted && VolumeMatcher.Match(mounted, [away[i]]) is not null)
             {
-                online.Add(volume.VolumeId, mounted);
+                online.TryAdd(away[i].VolumeId, mounted);
             }
         }
 
@@ -144,6 +154,48 @@ internal sealed class VolumeCatalog(CatalogDatabase database, IVolumeProbe probe
     {
         var volume = database.Read(connection => VolumeStore.ListVolumes(connection)).FirstOrDefault(v => v.VolumeId == volumeId);
         return volume is not null && probe.Probe(mountPath) is { } mounted && VolumeMatcher.Match(mounted, [volume]) is not null;
+    }
+
+    /// <summary>
+    /// What is mounted at a path, or null when it cannot be read or has not said within
+    /// <see cref="LongestLook"/> of being asked. Whoever asks while a look is out waits for that
+    /// one, for what is left of its time: a dead share holds one waiting thread, not one for
+    /// every request, and once its time is up everybody is told at once that it is away.
+    /// </summary>
+    private async Task<VolumeIdentity?> LookAsync(string path, CancellationToken cancellationToken)
+    {
+        Task<VolumeIdentity?> look;
+        TimeSpan left;
+        lock (_looking)
+        {
+            if (_looking.TryGetValue(path, out var earlier) && !earlier.Look.IsCompleted)
+            {
+                (look, left) = (earlier.Look, LongestLook - time.GetElapsedTime(earlier.Began));
+            }
+            else
+            {
+                look = Task.Run(() => probe.Probe(path), CancellationToken.None);
+                _looking[path] = (look, time.GetTimestamp());
+                left = LongestLook;
+
+                // Whatever a look says after its time is up is for nobody, a failure too.
+                _ = look.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+        }
+
+        if (left <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await look.WaitAsync(left, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
     }
 
     private sealed record MountSnapshot(IReadOnlyDictionary<Guid, string> Mounts, DateTimeOffset Taken);

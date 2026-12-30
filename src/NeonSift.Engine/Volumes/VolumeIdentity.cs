@@ -21,6 +21,9 @@ internal interface IVolumeProbe
 
     /// <summary>Every volume mounted with a drive letter.</summary>
     IReadOnlyList<VolumeIdentity> GetMounted();
+
+    /// <summary>The root of every drive letter in use (<c>C:\</c>), whether or not it can be read. Asks no drive anything.</summary>
+    IReadOnlyList<string> GetDrives();
 }
 
 /// <summary>A row of the <c>Volumes</c> table.</summary>
