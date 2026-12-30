@@ -1,0 +1,80 @@
+<Window x:Class="NeonSift.WinUiTrial.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:NeonSift.WinUiTrial"
+        Title="NeonSift (WinUI trial)">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="TreeColumn" Width="260" MinWidth="140" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" MinWidth="200" />
+        </Grid.ColumnDefinitions>
+
+        <TitleBar x:Name="Bar" Grid.ColumnSpan="3" Title="NeonSift" Subtitle="WinUI trial" />
+
+        <TreeView x:Name="Folders" Grid.Row="1" SelectionMode="Single" CanDragItems="False" AllowDrop="False"
+                  AutomationProperties.Name="Folders" Expanding="OnExpanding" SelectionChanged="OnFolderChosen" />
+
+        <local:Divider x:Name="Split" Grid.Row="1" Grid.Column="1" Dragged="OnDivider" />
+
+        <Grid Grid.Row="1" Grid.Column="2">
+            <ItemsView x:Name="Photos" SelectionMode="Extended" IsItemInvokedEnabled="True" ItemInvoked="OnOpen"
+                       SelectionChanged="OnSelectionChanged" RightTapped="OnRightTapped" AutomationProperties.Name="Photos, newest first">
+                <ItemsView.Layout>
+                    <UniformGridLayout MinItemWidth="176" MinItemHeight="176" MinRowSpacing="3" MinColumnSpacing="3" ItemsStretch="Uniform" />
+                </ItemsView.Layout>
+                <ItemsView.ItemTemplate>
+                    <DataTemplate x:DataType="local:PhotoItem">
+                        <ItemContainer CanDrag="True" DragStarting="OnDragStarting">
+                            <local:PhotoCell Item="{x:Bind}" />
+                        </ItemContainer>
+                    </DataTemplate>
+                </ItemsView.ItemTemplate>
+                <ItemsView.ContextFlyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem Text="Open" Click="OnOpenSelected" />
+                        <MenuFlyoutItem Text="Show in Explorer" Click="OnReveal" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Text="Select none" Click="OnSelectNone" />
+                    </MenuFlyout>
+                </ItemsView.ContextFlyout>
+            </ItemsView>
+            <TextBlock x:Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480" TextWrapping="Wrap" />
+        </Grid>
+
+        <Grid Grid.Row="2" Grid.ColumnSpan="3" Padding="12,6" ColumnSpacing="16" ColumnDefinitions="Auto,Auto,*">
+            <TextBlock x:Name="Status" Text="Starting the engine" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="Chosen" Grid.Column="1" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+        </Grid>
+
+        <!-- One photo, over the tree and the grid -->
+        <Grid x:Name="Viewer" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" ColumnDefinitions="*,320"
+              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <ScrollViewer x:Name="Zoom" ZoomMode="Enabled" MinZoomFactor="1" MaxZoomFactor="8" IsTabStop="True"
+                          HorizontalScrollMode="Enabled" VerticalScrollMode="Enabled"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <Image x:Name="Large" Stretch="Uniform" MaxWidth="{Binding ElementName=Zoom, Path=ViewportWidth}"
+                       MaxHeight="{Binding ElementName=Zoom, Path=ViewportHeight}" />
+            </ScrollViewer>
+            <StackPanel Grid.Column="1" Padding="20" Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="Previous" Content="&#x2190;" AutomationProperties.Name="Previous photo" Click="OnPrevious" />
+                    <Button x:Name="Next" Content="&#x2192;" AutomationProperties.Name="Next photo" Click="OnNext" />
+                    <Button Content="Close" Click="OnCloseViewer" />
+                </StackPanel>
+                <TextBlock x:Name="FileName" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <TextBlock x:Name="Facts" TextWrapping="Wrap" IsTextSelectionEnabled="True" LineHeight="24" />
+                <Button Content="Show in Explorer" Click="OnReveal" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

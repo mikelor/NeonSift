@@ -26,26 +26,6 @@ public sealed class AboutTests : BunitContext
     private static PackageLicense AWindowsPackage => s_inventory.Packages.First(p => p.Windows && p.License == "MIT");
 
     [Fact]
-    public void The_inventory_in_the_build_names_a_license_and_holds_its_text_for_every_package()
-    {
-        Assert.NotEmpty(s_inventory.Packages);
-        Assert.NotEmpty(s_inventory.BuildOnly);
-        Assert.All(s_inventory.Packages, package =>
-        {
-            Assert.False(string.IsNullOrWhiteSpace(package.License), package.Id);
-            Assert.False(string.IsNullOrWhiteSpace(s_inventory.TextOf(package.Text)), package.Id);
-            Assert.True(package.Windows || package.Android, package.Id);
-        });
-        Assert.All(s_inventory.Carried, carried => Assert.False(string.IsNullOrWhiteSpace(s_inventory.TextOf(carried.Text)), carried.Name));
-    }
-
-    [Fact]
-    public void Nothing_of_qualcomms_is_in_the_inventory_of_what_is_shipped()
-    {
-        Assert.DoesNotContain(s_inventory.Packages, p => p.Id.Contains("QNN", StringComparison.OrdinalIgnoreCase) || p.Id.Contains("Qualcomm", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
     public void The_page_says_what_neonsift_is_its_version_and_what_stays_on_the_computer()
     {
         Use();

@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | v0.1 released 2026-12-29. Section 5.3 is the plan for what follows; nothing in it is built yet |
+| **Status** | v0.1 released 2026-12-29. Section 5.3 is the plan for what follows, and says what of it is built |
 | **Primary target** | Windows 11 on ARM64 (Snapdragon X Elite / X2 Elite) |
 | **Also builds on** | Windows x64 (CPU inference backend) so anyone can develop and CI can run |
-| **Stack** | .NET 11, C# 15, Aspire (dev orchestration), .NET MAUI Blazor Hybrid, Blazor Web |
-| **Clients** | Windows desktop (MAUI), Android / iOS (MAUI), any LAN browser (Blazor Web) |
+| **Stack** | .NET 11, C# 15, Aspire (dev orchestration), .NET MAUI Blazor Hybrid, Blazor Web; WinUI 3 for Windows in v0.2 (11.14) |
+| **Clients** | Windows desktop (MAUI in v0.1, WinUI 3 from v0.2), Android / iOS (MAUI), any LAN browser (Blazor Web) |
 
 > **Reading guide.** Part I is the product view, Part II the architecture. Section 12 lists
 > what changed from the v1.0 draft and why. Section 11 lists the decisions, the few still
@@ -219,11 +219,12 @@ come first.
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
 | F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. |
-| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. A paired device sees albums and cannot change them. |
-| F2.13 | **Tags** | Add words of your own to one photo or to a selection, and find or filter by them. |
+| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. |
+| F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
+| F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**; Albums joins with F2.12 |
 
 Order of work:
@@ -232,10 +233,13 @@ Order of work:
    that F2.1 can be judged; a model's identity covering its files (built,
    11.7); the schema for albums and tags (F2.14; built, 8.5).
 2. **Filters and the header** (F2.9, F2.10, F2.16). Built.
-3. **Names and duplicates** (F2.1, F2.11).
-4. **Selecting, albums and tags** (F2.12, F2.13, F2.14).
-5. **Stacking and live folders** (F2.2, F2.15).
-6. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
+3. **The native Windows app** (F2.19), before any new screen, so that none is built twice: the
+   shared logic, the shell, browsing with selection, search and filters, settings, then the
+   switch-over. The engine's part of 4 to 6 can go on alongside.
+4. **Names and duplicates** (F2.1, F2.11).
+5. **Albums and tags** (F2.12, F2.13, F2.14).
+6. **Stacking and live folders** (F2.2, F2.15).
+7. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
    which face model (11.13).
 
 F2.14 comes early because it changes what the catalog is. Until now everything in it could
@@ -288,13 +292,18 @@ again is settled in 8.5, before the first album is stored.
 
 MAUI does not support Native AOT on Windows in .NET 11 (it builds, then crashes at run time),
 a browser cannot touch local volumes or the NPU, and a phone is a different machine entirely.
-So the split is forced by the clients, not chosen for elegance:
+So the split is forced by the clients, not chosen for elegance. (WinUI 3 without MAUI does
+compile ahead of time, which is part of why the Windows app becomes one: 11.14. The split
+stays: browsers and phones need the engine all the same.)
 
 * **`NeonSift.Engine`** — a headless process that owns everything stateful and
   hardware-specific: catalog, scanning, thumbnails, inference, vector index. Published as
   Native AOT.
 * **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
   `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
+  In v0.2 the Windows app will become `NeonSift.Windows` (not built yet), with WinUI screens of its own in place
+  of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
+  the screens (`NeonSift.Presentation`) is shared by both.
 
 ```text
                       ┌───────────────────────────────┐
@@ -591,19 +600,25 @@ NeonSift/
 │   │   │   └── Backends/         #   tokenizer; Qnn/ and Cpu/ implementations
 │   │   └── Search/               # In-memory vector index
 │   ├── NeonSift.EngineHost/      # Starts and looks after the engine process (used by Maui)
+│   ├── NeonSift.Presentation/    # Wording, paging, live updates: what every client's screens share
 │   ├── NeonSift.UI/              # Razor class library (was "NeonSift.Shared")
 │   ├── NeonSift.Maui/            # The app: Windows (with its engine) and Android (paired)
 │   └── NeonSift.Web/             # Blazor Server host for LAN browsers
 └── tests/
     ├── NeonSift.Engine.Tests/    # Unit + integration (CPU backend, temp SQLite)
+    ├── NeonSift.Presentation.Tests/  # What the screens share, with no browser
     ├── NeonSift.UI.Tests/        # bUnit component tests
     └── NeonSift.Benchmarks/      # BenchmarkDotNet: vector scan, hashing, decode
 ```
 
 Notes:
 
-* `NeonSift.UI` depends only on `NeonSift.Client` and `NeonSift.Contracts`. It never knows
-  whether the engine is local or remote.
+* `NeonSift.UI` depends only on `NeonSift.Presentation`, `NeonSift.Client` and
+  `NeonSift.Contracts`. It never knows whether the engine is local or remote.
+* `NeonSift.Presentation` knows no UI framework, neither Blazor nor WinUI, and is held to the
+  ahead-of-time compiler's rules, since the native Windows app is compiled with it. What
+  belongs to a page in a browser stays in `NeonSift.UI`: the search in the address
+  (`SearchAddress`) and what the page may ask of its host (`HostContext`, `IHostShell`).
 * Native AOT is a goal for the engine, not a gate on progress. CI builds and tests it under
   the JIT on every push and runs an AOT publish with zero trim/AOT warnings as a separate job.
 * Backends are compiled in and selected at run time. Native AOT cannot load managed plugin
@@ -1598,7 +1613,8 @@ one row would not fit a phone.
 * **`NeonSift.UI`** — all pages and components. Virtualized justified grid; search-as-you-type
   with debounce and cancellation of superseded requests; filter chips; inspector with EXIF
   and "find similar"; status bar driven by the SSE stream; a clear "offline volume" treatment.
-* **`NeonSift.Maui` on Windows** — `BlazorWebView` host plus the engine supervisor. Native
+* **`NeonSift.Maui` on Windows** (until `NeonSift.Windows` takes its place in v0.2, 11.14) —
+  `BlazorWebView` host plus the engine supervisor. Native
   touches: folder picker, drive-arrival notifications, "reveal in Explorer", tray presence
   while indexing.
 * **`NeonSift.Maui` on Android** (iOS after v0.1) — the same UI as a companion. Pairs by scanning the QR
@@ -1644,6 +1660,10 @@ As built for v0.2 (filters and the search header):
   leaving the box, ends the stretch. *Find similar photos* takes the open photo's step, so
   Back returns to where the photo was opened. `like=` is an `AssetId`: after its folder is
   removed and added again such a bookmark finds nothing, or in the worst case another photo.
+* **A request's first line may be 32 KB**, not the server's usual 8, since several cameras and
+  a folder make a long address. This is wanted on the LAN listener too, where the line is read
+  before the token is checked: a paired phone filters as well. The most a filter allows of
+  everything at once can still be longer, and is answered with 414.
 * **No log holds what was searched for.** The engine and the web host do not log a request's
   address, by a rule in `AddServiceDefaults` and not only in `appsettings.json`, which is not
   read when a host is started from another folder. A test for each holds it to that. In a
@@ -1756,11 +1776,11 @@ wrong within a sprint. The list is now written from the build.
   package (the .NET runtime, and the ONNX Runtime inside the Windows ML package, which is
   tied to that package's version so that an update makes the script stop and ask).
   A package whose license cannot be identified stops the script; nothing is guessed.
-* It writes two things from the same data: `src/NeonSift.UI/Licenses/inventory.json`
+* It writes two things from the same data: `src/NeonSift.Presentation/Licenses/inventory.json`
   (packages, license names, and each distinct text once) and the tables between two markers
   in `THIRD-PARTY-NOTICES.md`. `-Check` writes nothing and fails when either differs; CI
   runs that in the x64 build job, the one that builds the Android app.
-* The inventory and the repository's `LICENSE` are resources inside `NeonSift.UI` (about
+* The inventory and the repository's `LICENSE` are resources inside `NeonSift.Presentation` (about
   1.3 MB, most of it the notices of the Windows App SDK and Windows ML). **About**
   (`/about`) reads them through `LicenseInventory`: the mark, the name, the version, what
   stays on the machine, three links, NeonSift's license, the packages, and what is built
@@ -1986,6 +2006,53 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    redistribution and any use; many published face models are for research only. It must run
    on the CPU and, where there is one, the NPU, and be measured on photos of people who agreed
    to it. Such photos, and any face data, never go in the repository.
+14. **What the Windows app is built with. Decided 2026-12-29** (the owner), after a trial
+   (`spikes/WinUi`): WinUI 3 without MAUI, compiled ahead of time, in v0.2 and before the
+   screens for duplicates, albums and tags.
+   * *Who gets what.* Windows is the full app, and the only place where photos are organized.
+     Phones and browsers keep `NeonSift.UI` as it is, filters included, and gain only viewing
+     albums and tags. MAUI stays for Android (iOS later).
+   * *Why.* On the X2 Elite, on battery, with 100,000 **synthetic** photos and the same engine:
+     photos on screen 24 to 30 ms after a jump, against 78 to 99 in today's app; 2 to 3% of the
+     view blank in a fast scroll, against 54 to 56%; about 110 MB of private memory after
+     scrolling, against about 1,180. Dragging photos to Explorer and a folder tree come with
+     Windows' own controls.
+   * *What it costs.* A second set of screens to keep. In a slow scroll today's app is as good
+     or a little better, and its frames are steadier. Select all took over 4 s with the
+     control's own way of doing it. The filters (F2.9), the search header (F2.10) and Settings
+     (F2.16), already built for `NeonSift.UI`, are the first to be built a second time, and the
+     map (F2.4) will be built twice too.
+   * *What the numbers do not show.* The scroll was set by code, not by a wheel, a touch pad or
+     the scroll bar. Today's grid was not tuned first (more rows ahead of the view, a limit on
+     the pictures kept). Part of the memory gap is how many pictures each keeps: the trial
+     keeps 300, and the web view keeps more on a machine with 64 GB. Compiling ahead of time
+     and WinUI were tried together, so what each brings is not known, nor what trimming would
+     do for today's app. After launch the trial used more graphics memory (193 to 201 MB,
+     against 128 to 129).
+   * *Not tried:* a real screen reader, keyboard only, text size and display scaling, high
+     contrast, x64, installing it.
+   * *Open, to be settled before the switch:*
+     * who tests it with Narrator and with the keyboard only;
+     * the same measurements with scrolling by hand, and on an x64 laptop;
+     * whether the switch needs a speed target of its own, beside doing all that today's app does;
+     * how the Windows App SDK is carried and kept patched, and who follows its releases. The
+       trial carries it in the app's folder;
+     * the upgrade. The installer is an MSI that replaces the version before it, and the plan
+       is to keep it, not to move to MSIX. That v0.1 upgrades with nothing lost is still to be tried.
+   * *Learned from the trial, for the app itself:*
+     * `NeonSift.EngineHost` and `NeonSift.Client` served a second front end unchanged;
+     * a page or a picture that fails to load is tried again for as long as something on screen
+       waits for it, and no longer once the window closes;
+     * publishing needs `EnableMsixTooling` even without a package, or no window opens and the
+       build says nothing;
+     * the app references the WinUI package and not the whole Windows App SDK, which leaves out
+       its AI libraries;
+     * the engine does not say yet which folders have folders in them, nor give the paths of
+       many photos in one request. The tree wants the first, dragging and albums the second.
+   * *Until the switch.* Today's app stays, and is what is built and installed, until the new
+     one does all that it does. v0.2 does not ship before that.
+   * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map
+     control as well.
 
 ### 12. What changed from v1.0 and why
 
@@ -2005,6 +2072,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 | Schema | Embedding BLOB inside `Assets`; hardware serial as volume key | `Embeddings` keyed by (content hash, model); own volume GUID; pipeline state; size+mtime | Faster browse queries, no re-embedding of duplicates, model upgrades without downtime, resumable ingestion. |
 | Hashing | BLAKE3 or XxHash128 | XxHash128 | In-box, fast, no native dependency; cryptographic strength not needed. |
 | Similarity threshold | `MinSimilarity = 0.22` in the request | Default comes from the model manifest | The right value depends on the model. |
+| Windows app | MAUI Blazor Hybrid | WinUI 3 from v0.2; MAUI for phones | Trial with 100,000 photos: quicker jumps, far less memory, few blanks in a fast scroll. The price is a second set of screens (11.14). |
 | Projects | `NeonSift.Shared` | `NeonSift.UI` + `NeonSift.Client`; unit-test projects added | Clearer names; UI is isolated from transport; tests were missing. |
 | Milestones | NPU in sprint 3, UI in sprint 4 | Browse first, CPU search second, NPU third | A usable slice sooner; hardware risk off the critical path. |
 | Hardware specs | Detailed X2 Elite spec sheet | Capability tiers | Spec numbers were not design inputs and included details we could not verify. |

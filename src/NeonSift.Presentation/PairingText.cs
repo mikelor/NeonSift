@@ -2,10 +2,10 @@ using System.Globalization;
 using NeonSift.Contracts;
 using Net.Codecrete.QrCodeGenerator;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
-/// <summary>The words and the picture the Devices screen shows; kept apart from the screen so they can be tested.</summary>
-internal static class PairingText
+/// <summary>The words and the picture a Devices screen shows; kept apart from any screen so they can be tested.</summary>
+public static class PairingText
 {
     /// <summary>"123456" as "123 456": easier to read across a room and to type.</summary>
     public static string Spaced(string code) =>

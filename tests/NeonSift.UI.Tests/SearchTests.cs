@@ -11,35 +11,6 @@ using NeonSift.UI.Services;
 
 namespace NeonSift.UI.Tests;
 
-public sealed class SearchQueryTests
-{
-    [Fact]
-    public void Words_or_a_photo_make_a_search_and_filters_alone_do_not()
-    {
-        Assert.False(SearchQuery.None.IsActive);
-        Assert.False(new SearchQuery("   ").IsActive);
-        Assert.False(new SearchQuery(Filter: new PhotoFilter(CapturedFrom: new DateOnly(2024, 1, 1))).IsActive);
-        Assert.True(new SearchQuery(Filter: new PhotoFilter(CapturedFrom: new DateOnly(2024, 1, 1))).HasFilters);
-        Assert.True(new SearchQuery("dog").IsActive);
-        Assert.True(new SearchQuery(SimilarTo: LikePhoto.Of(LibraryClient.Photo(7))).IsActive);
-    }
-
-    [Fact]
-    public void The_request_carries_trimmed_words_or_the_photo_and_a_backwards_date_range_is_turned_round()
-    {
-        var volume = Guid.NewGuid();
-        var words = new SearchQuery("  dog on a beach ", Filter: new PhotoFilter([volume], CapturedFrom: new DateOnly(2024, 12, 31), CapturedTo: new DateOnly(2024, 1, 1))).ToRequest();
-        var like = new SearchQuery("ignored", SimilarTo: LikePhoto.Of(LibraryClient.Photo(7)), Filter: new PhotoFilter(CapturedFrom: new DateOnly(2020, 5, 5))).ToRequest();
-
-        Assert.Equal(
-            new SearchRequest("dog on a beach", TopK: SearchQuery.TopK, Filter: new PhotoFilter([volume], CapturedFrom: new DateOnly(2024, 1, 1), CapturedTo: new DateOnly(2024, 12, 31))),
-            words);
-        Assert.Equal(new SearchRequest(SimilarToAssetId: 7, TopK: SearchQuery.TopK, Filter: new PhotoFilter(CapturedFrom: new DateOnly(2020, 5, 5))), like);
-        Assert.Equal("“dog”", new SearchQuery(" dog ").Describe());
-        Assert.Equal("photos like IMG_0007.jpg", new SearchQuery(SimilarTo: LikePhoto.Of(LibraryClient.Photo(7))).Describe());
-    }
-}
-
 public sealed class SearchBarTests : UiTestContext
 {
     private static readonly TimeSpan s_pause = TimeSpan.FromMilliseconds(40);
@@ -676,37 +647,5 @@ public sealed class SearchAddressTests
         Assert.Equal(new PhotoFilter(Cameras: ["a"]), SearchAddress.Read($"?camera=a&camera=a&camera={new string('x', 201)}").Filter);
         Assert.Equal(new PhotoFilter([one]), SearchAddress.Read($"?volume={one}&folder={new string('x', 2001)}").Filter);
         Assert.Equal(new PhotoFilter([one, two]), SearchAddress.Read($"?volume={one}&volume={two}&folder=x").Filter);
-    }
-}
-
-public sealed class FolderStepsTests
-{
-    private static readonly RootInfo s_photos = LibraryClient.Root(1, @"me\Photos");
-    private static readonly RootInfo s_whole = new(2, Guid.Parse("22222222-2222-2222-2222-222222222222"), "Card", "", true);
-
-    private static (string?, string)[] Steps(PhotoFilter filter, params string[] inside) =>
-        [.. FolderSteps.From(filter, [s_photos, s_whole], inside).Select(step => (step.Folder, step.Label.Trim('\u2003')))];
-
-    [Fact]
-    public void It_starts_at_the_watched_folders_and_a_whole_volume_opens_at_its_top_level()
-    {
-        Assert.Equal([(@"me\Photos", @"me\Photos (Pictures)"), (null, "All of Card")], Steps(PhotoFilter.None));
-        Assert.Equal([(@"me\Photos", @"me\Photos")], Steps(new PhotoFilter([s_photos.VolumeId])));
-        Assert.Equal([(@"me\Photos", @"me\Photos (Pictures)"), (null, "All of Card")], Steps(new PhotoFilter([s_photos.VolumeId, s_whole.VolumeId])));
-        Assert.Equal([("DCIM", "DCIM")], Steps(new PhotoFilter([s_whole.VolumeId]), "DCIM"));
-        Assert.True(FolderSteps.NeedsInside(new PhotoFilter([s_whole.VolumeId]), [s_photos, s_whole]));
-        Assert.False(FolderSteps.NeedsInside(new PhotoFilter([s_photos.VolumeId]), [s_photos, s_whole]));
-    }
-
-    [Fact]
-    public void Further_down_it_has_the_way_back_up_and_what_is_inside()
-    {
-        Assert.Equal(
-            [(@"me\Photos", "Photos"), (@"me\Photos\2024", "2024"), (@"me\Photos\2024\Trip", "Trip"), (@"me\Photos\2024\Trip\Day 1", "Day 1")],
-            Steps(new PhotoFilter([s_photos.VolumeId], @"me\Photos\2024\Trip"), "Day 1"));
-        Assert.Equal([("DCIM", "DCIM"), (@"DCIM\100", "100")], Steps(new PhotoFilter([s_whole.VolumeId], @"DCIM\100")));
-
-        // Named by a bookmark, and watched no longer.
-        Assert.Equal([(@"old\Place", "Place")], Steps(new PhotoFilter([s_photos.VolumeId], @"old\Place")));
     }
 }

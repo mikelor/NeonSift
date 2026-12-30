@@ -1,7 +1,7 @@
 using NeonSift.Client;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Tests;
+namespace NeonSift.Presentation.Tests;
 
 /// <summary>An engine client that does nothing; tests override the calls they care about.</summary>
 internal class FakeNeonSiftClient : INeonSiftClient

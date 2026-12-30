@@ -1,6 +1,6 @@
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>The photo others are compared with.</summary>
 /// <param name="AssetId">Which one. This is all a search needs, and all its address holds.</param>

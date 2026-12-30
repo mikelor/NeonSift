@@ -11,7 +11,7 @@
     (dotnet restore, without -p:NeonSiftAndroid=false).
 
     It writes two files from the same data:
-      src/NeonSift.UI/Licenses/inventory.json   embedded in the UI; the About page reads it
+      src/NeonSift.Presentation/Licenses/inventory.json   embedded in the app; the About page reads it
       THIRD-PARTY-NOTICES.md                    the part between the inventory markers
 
     What cannot be read from a package is said by hand in eng/licenses/config.json: which
@@ -37,7 +37,7 @@ Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $licenses = Join-Path $root 'eng/licenses'
 $config = Get-Content (Join-Path $licenses 'config.json') -Raw | ConvertFrom-Json
-$inventoryPath = Join-Path $root 'src/NeonSift.UI/Licenses/inventory.json'
+$inventoryPath = Join-Path $root 'src/NeonSift.Presentation/Licenses/inventory.json'
 $noticesPath = Join-Path $root 'THIRD-PARTY-NOTICES.md'
 $startMarker = '<!-- inventory:start (written by scripts/license-inventory.ps1; do not edit by hand) -->'
 $endMarker = '<!-- inventory:end -->'
@@ -327,7 +327,7 @@ if ($Check) {
     # Compared as data, so that how a version of PowerShell escapes a character does not matter.
     $current = if (Test-Path $inventoryPath) { Get-Content $inventoryPath -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 6 -Compress } else { '' }
     $wanted = $json | ConvertFrom-Json | ConvertTo-Json -Depth 6 -Compress
-    if ($current -cne $wanted) { $stale.Add('src/NeonSift.UI/Licenses/inventory.json') }
+    if ($current -cne $wanted) { $stale.Add('src/NeonSift.Presentation/Licenses/inventory.json') }
     if ($notices -cne $newNotices) { $stale.Add('THIRD-PARTY-NOTICES.md') }
 
     if ($stale.Count -gt 0) {

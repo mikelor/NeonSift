@@ -1,7 +1,7 @@
 using System.Globalization;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>One filter in use, as the search bar shows it.</summary>
 /// <param name="Text">What it lets through, in a few words.</param>

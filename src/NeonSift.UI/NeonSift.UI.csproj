@@ -7,23 +7,15 @@
   <ItemGroup>
     <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
     <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
+    <ProjectReference Include="..\NeonSift.Presentation\NeonSift.Presentation.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="NeonSift.UI.Tests" />
   </ItemGroup>
 
-  <!-- What NeonSift is built from, for the About page. inventory.json is written by
-       scripts/license-inventory.ps1 from the packages the build resolves; CI checks it. -->
-  <ItemGroup>
-    <Content Remove="Licenses\inventory.json" />
-    <EmbeddedResource Include="Licenses\inventory.json" LogicalName="NeonSift.UI.Licenses.inventory.json" />
-    <EmbeddedResource Include="..\..\LICENSE" LogicalName="NeonSift.UI.Licenses.LICENSE.txt" Link="Licenses\LICENSE.txt" />
-  </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
-    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
   </ItemGroup>
 
 </Project>

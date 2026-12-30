@@ -1,7 +1,7 @@
 using System.Globalization;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>How facts about a photo are worded, in one place so the grid and the viewer agree.</summary>
 public static class PhotoText

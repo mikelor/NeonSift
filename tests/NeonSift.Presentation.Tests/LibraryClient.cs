@@ -3,7 +3,7 @@ using System.Threading.Channels;
 using NeonSift.Client;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Tests;
+namespace NeonSift.Presentation.Tests;
 
 /// <summary>An engine client over a small library held in memory, with a status stream tests feed by hand.</summary>
 internal sealed class LibraryClient : FakeNeonSiftClient
