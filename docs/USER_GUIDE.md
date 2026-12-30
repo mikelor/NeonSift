@@ -55,7 +55,7 @@ Removing the app leaves your catalog where it is; see [Removing everything](#rem
 
 ## Add your photo folders
 
-Open **Folders** and choose **Add a folder**. Pick a folder of photos: on the internal
+Open **Settings**, then **Folders**, and choose **Add a folder**. Pick a folder of photos: on the internal
 disk, an external drive or a network share. NeonSift starts looking through it at once,
 and you can add more while it works.
 
@@ -89,16 +89,38 @@ closes the photo.
 
 In the Windows app, **Show in Explorer** opens the photo's folder with the file selected.
 
+### Show only some of them
+
+**Filters**, beside the search box, narrows what you see by the days photos were taken, the
+folder they are in, the camera and the kind of file, and by drive when you have more than one.
+This works with or without a search, and before you have the search model.
+
+You can tick several drives, cameras or file types. Two cameras show the photos from either
+one; a camera and a file type show only the photos that match both. Choosing a second drive
+takes the folder away, because a folder is on one drive.
+
+Folders open one level at a time: choose one, and the folders inside it join the list. While
+you choose by date, photos with no date recorded are left out.
+
+Each filter in use is shown under the box; select it to take it away. **Show all photos**
+(**Clear** on a phone) removes the filters and the search together. The box and the filters
+stay at the top as you scroll.
+
 ## Search and the search model
 
 Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
-night*, *birthday cake*. NeonSift shows the photos that match best, best first. You can
-narrow a search by the dates photos were taken, and by drive when you have more than one, with the filters under the box.
+night*, *birthday cake*. NeonSift shows the photos that match best, best first. The
+filters you have chosen apply to a search too.
 
 From an open photo, **Find similar photos** searches by the picture itself.
 
+**Back** returns to your last search or filters, and closes a photo if one is open. In a
+browser you can bookmark a search. That also means a browser keeps your searches in its
+history, like any page you visit; NeonSift itself keeps no record of them, and a private window
+leaves none.
+
 Search needs a model: a 1.4 GB set of files that is not part of NeonSift. Until it is
-there, everything else works and **Engine** says "the model is not installed" and which
+there, everything else works and **Engine**, under **Settings**, says "the model is not installed" and which
 file is missing.
 
 ### Getting the model
@@ -202,7 +224,7 @@ There are two ways. Any phone, tablet or other computer can use its **browser**:
 app for Android** is not among the v0.1 downloads yet; it is built from the source (the
 README says how), and the steps below are for it.
 
-1. On the computer, open **Devices** and turn on **access from other devices**. NeonSift
+1. On the computer, open **Settings**, then **Devices**, and turn on **access from other devices**. NeonSift
    restarts its engine, which takes a few seconds. If Windows asks whether to allow
    NeonSift on your network, allow it for private networks.
 2. Choose **Show a pairing code**, then **The NeonSift app**. A square code appears.
@@ -216,12 +238,15 @@ lets you type the address, port and code shown on the computer; it then shows th
 computer's certificate fingerprint for you to compare with the one on **Devices** before
 it pairs.
 
+If **Filters** on the phone says that NeonSift on the computer is an older version, update it
+on the computer.
+
 A paired device can browse and search. It cannot add or remove folders, and it never
 receives your original files, only the small copies.
 
-To stop a device, open **Devices** on the computer and remove it. It loses access at once.
+To stop a device, open **Settings**, then **Devices** on the computer and remove it. It loses access at once.
 To stop all access, turn **access from other devices** off: nothing outside the computer
-can reach NeonSift then. On the phone, **Engine > Forget this computer** removes what the
+can reach NeonSift then. On the phone, **Settings > Engine > Forget this computer** removes what the
 phone keeps about the computer.
 
 If the phone says **Your computer is not answering**, NeonSift is not running on the
@@ -230,7 +255,7 @@ keeps trying and comes back by itself.
 
 ## About NeonSift
 
-**About**, at the end of the row of screens, says which version you have and links to the
+**About**, under **Settings**, says which version you have and links to the
 source code, this guide and the place to report a problem. It names NeonSift's own license
 (MIT) and the license of its artwork, which is separate: Creative Commons
 Attribution-NonCommercial 4.0, with a link to that license's page. Those four links open in
@@ -273,7 +298,7 @@ finds your catalog as it was. To remove everything, uninstall and then delete
 
 ## When something is wrong
 
-* **Search finds nothing, or the box says photos are not searchable yet:** open **Engine**.
+* **Search finds nothing, or the box says photos are not searchable yet:** open **Settings**, then **Engine**.
   It says whether the model is installed and how many photos are still to be made
   searchable.
 * **The NPU is set up but Engine shows the CPU:** **Engine** says why beside the backend.

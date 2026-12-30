@@ -15,6 +15,8 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(IngestionStatus))]
 [JsonSerializable(typeof(AssetPage))]
 [JsonSerializable(typeof(AssetDetail))]
+[JsonSerializable(typeof(FilterChoices))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(SearchRequest))]
 [JsonSerializable(typeof(SearchResponse))]
 [JsonSerializable(typeof(ApiError))]

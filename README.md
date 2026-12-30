@@ -144,7 +144,7 @@ $env:NeonSift__Lan = 'true'; dotnet run --project src/NeonSift.AppHost
 ```
 
 Windows may ask whether to let NeonSift through the firewall the first time; allow it on
-private networks only. Then, on the computer NeonSift runs on, open **Devices**. It shows
+private networks only. Then, on the computer NeonSift runs on, open **Settings**, then **Devices**. It shows
 the address to open on the other device (`https://<this computer>:7321/`) and, with **Show a
 pairing code**, a six-digit code and a QR code. The code works once, for five minutes.
 
@@ -157,7 +157,7 @@ takes its access away at once.
 
 Without `NeonSift__Lan` nothing listens beyond the computer itself.
 
-The Windows app has its own switch: **Devices**, **Turn on access from other devices**. It
+The Windows app has its own switch: **Settings**, **Devices**, **Turn on access from other devices**. It
 starts the app's engine again listening on your network, and **Turn off** undoes it. The
 app serves the NeonSift app on a phone (below), not browsers; for browsers on other
 devices, run from source as above.
@@ -172,7 +172,7 @@ to devices on your network; it cannot reach the computer without a yes.
 
 *Pairing, the library, and a search. Generated pictures; the phone's own clock and status icons are painted out.*
 
-1. On the computer, turn on access from other devices (above) and open **Devices**.
+1. On the computer, turn on access from other devices (above) and open **Settings**, then **Devices**.
 2. Choose **Show a pairing code**, then **The NeonSift app**.
 3. Point the phone's camera at the QR code and open the link it offers. The app asks
    whether to pair with the computer at that address; choose **Pair**.

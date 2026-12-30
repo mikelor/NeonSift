@@ -295,7 +295,7 @@ public sealed class RemoteConnection : IDisposable
                     // system has its own). The computer has already listed this device, with
                     // a token that is now held nowhere, so the person is told to remove it.
                     AddressFailed?.Invoke(host, ex);
-                    return "The computer paired this phone, but the phone could not save the connection. On the computer, remove this phone under Devices, then try again with a new code.";
+                    return "The computer paired this phone, but the phone could not save the connection. On the computer, remove this phone under Settings, Devices, then try again with a new code.";
                 }
 
                 _saved = saved;

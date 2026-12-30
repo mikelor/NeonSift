@@ -49,9 +49,11 @@ internal sealed partial class SearchService(
                 $"The search text is longer than {MaxTextLength} characters.");
         }
 
-        if (request.CapturedFrom > request.CapturedTo)
+        var photos = PhotoFilterRules.Normalize(
+            request.Filter ?? new PhotoFilter(request.VolumeId is { } volume ? [volume] : null, CapturedFrom: request.CapturedFrom, CapturedTo: request.CapturedTo));
+        if (PhotoFilterRules.Problem(photos) is { } wrong)
         {
-            return SearchOutcome.Refused(StatusCodes.Status400BadRequest, "invalid_query", "The date range ends before it starts.");
+            return SearchOutcome.Refused(StatusCodes.Status400BadRequest, "invalid_query", wrong);
         }
 
         if (request.MinScore is { } asked && !float.IsFinite(asked))
@@ -137,19 +139,12 @@ internal sealed partial class SearchService(
             except = assetId;
         }
 
-        var volume = ScanFilter.AnyVolume;
-        if (request.VolumeId is { } volumeId && (volume = snapshot.VolumeIndex(volumeId)) < 0)
+        if (snapshot.Translate(photos) is not { } filter)
         {
-            return Found([], snapshot, started);       // no searchable photo is on that volume
+            return Found([], snapshot, started);       // no searchable photo is on those volumes, or from those cameras
         }
 
-        var filter = new ScanFilter(
-            volume,
-            request.CapturedFrom?.DayNumber ?? int.MinValue,
-            request.CapturedTo?.DayNumber ?? int.MaxValue,
-            except,
-            minScore);
-
+        filter = filter with { ExceptAssetId = except, MinScore = minScore };
         var scored = snapshot.Scan(query, Math.Clamp(request.TopK, 1, MaxTopK), filter);
         if (scored.Length == 0)
         {

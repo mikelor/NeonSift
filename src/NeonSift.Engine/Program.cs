@@ -21,6 +21,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 builder.Services.AddSingleton(services => CatalogOptions.FromConfiguration(services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton<CatalogDatabase>();
+builder.Services.AddSingleton<FilteredLists>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 if (!OperatingSystem.IsWindowsVersionAtLeast(10))

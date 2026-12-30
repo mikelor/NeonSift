@@ -11,9 +11,10 @@ namespace NeonSift.Contracts;
 /// Hits scoring below this are left out. Null means the model's own threshold for a text
 /// search and no threshold for a look-alike search, where every photo is some distance away.
 /// </param>
-/// <param name="VolumeId">Only photos on this volume.</param>
-/// <param name="CapturedFrom">Only photos taken on or after this day, by the camera's clock. Photos with no capture date are left out.</param>
-/// <param name="CapturedTo">Only photos taken on or before this day.</param>
+/// <param name="VolumeId">As in <see cref="PhotoFilter"/>, for clients older than <paramref name="Filter"/>. Not read when that is given.</param>
+/// <param name="CapturedFrom">The same, for the first day.</param>
+/// <param name="CapturedTo">The same, for the last day.</param>
+/// <param name="Filter">Which photos to search, with the same meaning as when browsing.</param>
 public sealed record SearchRequest(
     string? Text = null,
     long? SimilarToAssetId = null,
@@ -21,7 +22,8 @@ public sealed record SearchRequest(
     float? MinScore = null,
     Guid? VolumeId = null,
     DateOnly? CapturedFrom = null,
-    DateOnly? CapturedTo = null);
+    DateOnly? CapturedTo = null,
+    PhotoFilter? Filter = null);
 
 /// <summary>One photo a search found.</summary>
 /// <param name="Asset">The photo, as the grid lists it.</param>

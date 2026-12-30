@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using NeonSift.Contracts;
@@ -212,11 +213,31 @@ public sealed class DevicesTests : UiTestContext
     public void The_way_to_this_screen_is_offered_only_at_the_engines_machine(bool onEngineMachine, bool offered)
     {
         RenderTree.Add<CascadingValue<HostContext>>(parameters => parameters.Add(p => p.Value, new HostContext(onEngineMachine)));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("engine#ns-model-heading");
         var layout = Render<MainLayout>();
 
         Assert.Equal(offered, layout.FindAll("nav a").Any(link => link.TextContent == "Devices"));
         Assert.Contains(layout.FindAll("nav a"), link => link.TextContent == "Folders");
         Assert.Contains(layout.FindAll("nav a"), link => link.TextContent == "About" && link.GetAttribute("href") == "about");
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("?q=settings", false)]
+    [InlineData("folders", true)]
+    [InlineData("devices", true)]
+    [InlineData("engine", true)]
+    [InlineData("about?x=1", true)]
+    public void The_menu_is_photos_and_settings_and_settings_shows_its_screens_only_on_them(string address, bool inSettings)
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo(address);
+        var layout = Render<MainLayout>();
+
+        var menu = layout.FindAll("nav[aria-label=Sections] a");
+        Assert.Equal([("Photos", ""), ("Settings", "folders")], menu.Select(link => (link.TextContent, link.GetAttribute("href")!)));
+        Assert.Equal(inSettings, menu[1].ClassList.Contains("active"));
+        Assert.Equal(inSettings ? "true" : null, menu[1].GetAttribute("aria-current"));
+        Assert.Equal(inSettings ? 1 : 0, layout.FindAll("nav[aria-label=Settings]").Count);
     }
 
     [Fact]

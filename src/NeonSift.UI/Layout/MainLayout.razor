@@ -1,10 +1,18 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Navigation
 
 <div class="ns-shell">
     <header class="ns-header">
         <a class="ns-wordmark" href="">NeonSift</a>
         <nav class="ns-nav" aria-label="Sections">
             <NavLink href="" Match="NavLinkMatch.All">Photos</NavLink>
+            @* Settings is the four screens below it; it opens at the first of them. *@
+            <a href="folders" class="@(InSettings ? "active" : null)" aria-current="@(InSettings ? "true" : null)">Settings</a>
+        </nav>
+    </header>
+    @if (InSettings)
+    {
+        <nav class="ns-nav ns-subnav" aria-label="Settings">
             <NavLink href="folders">Folders</NavLink>
             @if (HostContext is { IsOnEngineMachine: true })
             {
@@ -13,7 +21,7 @@
             <NavLink href="engine">Engine</NavLink>
             <NavLink href="about">About</NavLink>
         </nav>
-    </header>
+    }
     @Body
     <IngestionStatusBar />
 </div>
@@ -22,4 +30,8 @@
     /// <summary>Supplied by the host. Devices are looked after only at the engine's machine.</summary>
     [CascadingParameter]
     public HostContext? HostContext { get; set; }
+
+    // Read as the layout is drawn, which is every time another screen is shown in it.
+    private bool InSettings =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#', '/')[0] is "folders" or "devices" or "engine" or "about";
 }

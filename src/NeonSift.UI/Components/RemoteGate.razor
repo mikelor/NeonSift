@@ -37,7 +37,7 @@ else
                     {
                         <p>The computer at @_address presents this certificate fingerprint:</p>
                         <p class="ns-fingerprint"><code>@PairingText.Fingerprint(found)</code></p>
-                        <p>On the computer, NeonSift shows its fingerprint under Devices. Pair only if the two are the same.</p>
+                        <p>On the computer, NeonSift shows its fingerprint under Settings, Devices. Pair only if the two are the same.</p>
                         <p class="ns-gate-actions">
                             <button type="button" class="ns-button ns-button-primary" disabled="@_busy" @onclick="() => PairByHandAsync(found)">@(_busy ? "Pairing…" : "They are the same: pair")</button>
                             <button type="button" class="ns-button" disabled="@_busy" @onclick="() => _checked = null">Back</button>
@@ -45,7 +45,7 @@ else
                     }
                     else
                     {
-                        <p>On the computer, open NeonSift, go to Devices and show a pairing code. Choose “The NeonSift app”, point this phone's camera at the square, and open the link it offers.</p>
+                        <p>On the computer, open NeonSift, go to Settings, then Devices, and show a pairing code. Choose “The NeonSift app”, point this phone's camera at the square, and open the link it offers.</p>
                         <p class="ns-muted">Or type what the computer shows:</p>
                         <form @onsubmit="CheckAsync">
                             <p class="ns-field"><label for="ns-pair-address">The computer's address</label><input id="ns-pair-address" type="text" inputmode="decimal" placeholder="192.168.1.20" @bind="_address" autocomplete="off" spellcheck="false" /></p>

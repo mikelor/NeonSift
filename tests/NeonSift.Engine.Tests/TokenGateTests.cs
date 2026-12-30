@@ -118,6 +118,22 @@ public sealed class TokenGateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task What_photos_are_filtered_by_is_not_in_the_log_of_a_request()
+    {
+        var logged = new CollectingLoggerProvider();
+
+        // As when the engine is started where its appsettings.json is not found.
+        await using var factory = new EngineFactory { Settings = { ["Logging:LogLevel:Microsoft.AspNetCore"] = "Information" } };
+        using var watched = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddLogging(logging => logging.AddProvider(logged))));
+
+        using var response = await watched.CreateClient().GetAsync("/api/v1/assets?camera=secretcamera&volumeId=11111111-1111-1111-1111-111111111111&folder=secretfolder", Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(logged.Lines, line => line.Contains("/assets", StringComparison.Ordinal));      // the request was logged, by its route
+        Assert.DoesNotContain(logged.Lines, line => line.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_token_too_short_to_be_a_secret_stops_the_engine_from_starting()
     {
         using var factory = new EngineFactory { Token = "letmein" };

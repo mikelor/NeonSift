@@ -86,16 +86,39 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     public static VolumeInfo Volume(bool online, DateTimeOffset lastSeen) =>
         new(s_volume, "Pictures", "NTFS", false, online, @"E:\", lastSeen);
 
-    public override Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default)
+    public override Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default)
     {
+        LastFilter = filter;
         Pages.Add((skip, take));
         if (AssetsFailure is { } failure)
         {
             return Task.FromException<AssetPage>(failure);
         }
 
-        return Task.FromResult(new AssetPage([.. Assets.Skip(skip).Take(take)], Assets.Count, skip));
+        // Camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
+        var day = (AssetInfo asset) => asset.CapturedAt is { } taken ? DateOnly.FromDateTime(taken) : (DateOnly?)null;
+        var passing = Assets.Where(asset => (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
+            && (filter?.CapturedFrom is null || day(asset) >= filter.CapturedFrom)
+            && (filter?.CapturedTo is null || day(asset) <= filter.CapturedTo)).ToList();
+        return Task.FromResult(new AssetPage([.. passing.Skip(skip).Take(take)], passing.Count, skip));
     }
+
+    /// <summary>The filter the latest page was asked for with.</summary>
+    public PhotoFilter? LastFilter { get; private set; }
+
+    public FilterChoices Choices { get; set; } = new(["Maker Model 7", "Other 1"], ["jpeg", "raw:cr3"]);
+
+    /// <summary>The folders inside a folder, by its path; empty for a volume's top level.</summary>
+    public Dictionary<string, string[]> Subfolders { get; } = [];
+
+    public override Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) =>
+        ChoicesFailure is { } failure ? Task.FromException<FilterChoices>(failure) : Task.FromResult(Choices);
+
+    /// <summary>When set, what asking for the choices ends in.</summary>
+    public Exception? ChoicesFailure { get; set; }
+
+    public override Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>(Subfolders.GetValueOrDefault(folder ?? string.Empty) ?? []);
 
     /// <summary>Every search asked for, in order.</summary>
     public List<SearchRequest> Searches { get; } = [];

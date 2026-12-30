@@ -52,6 +52,6 @@ public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Fol
 
 /// <summary>One page of the catalog, newest first.</summary>
 /// <param name="Items">The photos on this page.</param>
-/// <param name="Total">Photos in the whole catalog.</param>
+/// <param name="Total">Photos in the whole catalog, or those the filter lets through when there is one.</param>
 /// <param name="Skip">How many photos precede this page.</param>
 public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip);

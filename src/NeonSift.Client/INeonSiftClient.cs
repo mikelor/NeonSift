@@ -61,8 +61,18 @@ public interface INeonSiftClient
     /// <summary>Stops the scan in progress. Work already stored is kept.</summary>
     Task CancelScanAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>A page of the catalog, newest first. The engine caps <paramref name="take"/> at 500.</summary>
-    Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// A page of the catalog, or of the photos <paramref name="filter"/> lets through, newest
+    /// first. The engine caps <paramref name="take"/> at 500.
+    /// </summary>
+    Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default);
+
+    /// <summary>The cameras and file types there are photos of.</summary>
+    Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The names of the folders directly inside a folder that hold photos, or have some below them.</summary>
+    /// <param name="folder">Relative to the volume; null or empty for its top level.</param>
+    Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default);
 
     /// <summary>One photo with the detail the inspector shows, or null when there is no such photo.</summary>
     Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default);

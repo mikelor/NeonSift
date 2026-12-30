@@ -16,21 +16,54 @@ internal static class AssetEndpoints
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/assets", ListAssetsAsync).WithName("ListAssets");
+        routes.MapGet("/assets/filters", GetFilterChoices).WithName("GetFilterChoices");
+        routes.MapGet("/assets/folders", GetSubfolders).WithName("GetSubfolders");
         routes.MapGet("/assets/{assetId:long}", GetAssetAsync).WithName("GetAsset");
         routes.MapGet("/thumbs/{key}", GetThumbnailAsync).WithName("GetThumbnail");
         return routes;
     }
 
-    private static async Task<Ok<AssetPage>> ListAssetsAsync(
-        CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken, int skip = 0, int take = 100)
+    private static async Task<Results<Ok<AssetPage>, JsonHttpResult<ApiError>>> ListAssetsAsync(
+        CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, CancellationToken cancellationToken,
+        int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
     {
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
+        if (PhotoFilterRules.Problem(filter) is { } problem)
+        {
+            return Refused(problem);
+        }
+
         skip = Math.Max(0, skip);
         take = Math.Clamp(take, 1, MaxPageSize);
 
         var mounts = await volumes.GetMountsAsync(cancellationToken);
-        var (rows, total) = database.Read(connection => (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection)));
+        var (rows, total) = database.Read(connection => filter == PhotoFilter.None
+            ? (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection))
+            : filtered.Page(connection, filter, skip, take));
 
         return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))], total, skip));
+    }
+
+    private static JsonHttpResult<ApiError> Refused(string problem) => TypedResults.Json(
+        new ApiError("invalid_filter", problem), NeonSiftJsonContext.Default.ApiError, statusCode: StatusCodes.Status400BadRequest);
+
+    /// <summary>The cameras and file types the library has, for a person to choose from.</summary>
+    private static Ok<FilterChoices> GetFilterChoices(CatalogDatabase database) =>
+        TypedResults.Ok(database.Read(AssetStore.ListFilterChoices));
+
+    /// <summary>
+    /// The folders directly inside a folder of a volume. Read from the catalog, never from the
+    /// disk: a path that holds no cataloged photo, whatever it names, has no folders in it.
+    /// </summary>
+    private static Results<Ok<IReadOnlyList<string>>, JsonHttpResult<ApiError>> GetSubfolders(
+        CatalogDatabase database, Guid volumeId, string? folder = null)
+    {
+        // The filter is made only to hold the folder to the same rules as one that is browsed.
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter([volumeId], folder));
+        return PhotoFilterRules.Problem(filter) is { } problem
+            ? Refused(problem)
+            : TypedResults.Ok<IReadOnlyList<string>>(database.Read(c => AssetStore.ListSubfolders(c, volumeId, filter.Folder ?? string.Empty)));
     }
 
     private static async Task<Results<Ok<AssetDetail>, NotFound>> GetAssetAsync(

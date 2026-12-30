@@ -4,7 +4,7 @@ using NeonSift.Contracts;
 namespace NeonSift.UI.Services;
 
 /// <summary>One photo's place in the grid.</summary>
-/// <param name="Index">Position in the whole catalog, newest first.</param>
+/// <param name="Index">Position in the catalog as it is filtered, newest first.</param>
 /// <param name="Asset">The photo.</param>
 /// <param name="MonthLabel">Set on the first photo of each month, so a long scroll has landmarks.</param>
 public sealed record GridCell(int Index, AssetInfo Asset, string? MonthLabel);
@@ -38,7 +38,7 @@ public static class GridPager
     /// <summary>Loads whole rows. The last row may be short.</summary>
     /// <returns>The rows, and the catalog's total as of this load.</returns>
     public static async Task<(IReadOnlyList<GridRow> Rows, long Total)> LoadRowsAsync(
-        INeonSiftClient client, int firstRow, int rowCount, int columns, CancellationToken cancellationToken)
+        INeonSiftClient client, int firstRow, int rowCount, int columns, PhotoFilter filter, CancellationToken cancellationToken)
     {
         var skip = firstRow * columns;
         var wanted = rowCount * columns;
@@ -56,7 +56,7 @@ public static class GridPager
         var remaining = Math.Max(1, wanted + lead);
         while (remaining > 0)
         {
-            var page = await client.GetAssetsAsync(position, Math.Min(remaining, MaxPage), cancellationToken).ConfigureAwait(false);
+            var page = await client.GetAssetsAsync(position, Math.Min(remaining, MaxPage), filter, cancellationToken).ConfigureAwait(false);
             total = page.Total;
             assets.AddRange(page.Items);
             if (page.Items.Count == 0)

@@ -1,4 +1,5 @@
 using System.Numerics.Tensors;
+using NeonSift.Contracts;
 
 namespace NeonSift.Engine.Search;
 
@@ -7,25 +8,40 @@ namespace NeonSift.Engine.Search;
 /// <param name="Slot">Where its content's vector is in the <see cref="VectorBlock"/>. Copies of one picture share a slot.</param>
 /// <param name="Volume">Index into <see cref="IndexSnapshot.Volumes"/>.</param>
 /// <param name="CaptureDay"><see cref="DateOnly.DayNumber"/> of the capture date, or <see cref="NoDay"/>.</param>
-internal readonly record struct IndexRow(long AssetId, int Slot, int Volume, int CaptureDay)
+/// <param name="Camera">Index into <see cref="IndexNames.Cameras"/>, or <see cref="NoCamera"/>.</param>
+/// <param name="FileType">Index into <see cref="IndexNames.FileTypes"/>.</param>
+/// <param name="Folder">Index into <see cref="IndexNames.Folders"/>.</param>
+internal readonly record struct IndexRow(
+    long AssetId, int Slot, int Volume, int CaptureDay, int Camera = IndexRow.NoCamera, int FileType = 0, int Folder = 0)
 {
     public const int NoDay = -1;
+    public const int NoCamera = -1;
+}
+
+/// <summary>What the numbers in the rows stand for. A few thousand names for any number of photos.</summary>
+/// <param name="Folders">Each folder that holds a photo itself, with its volume; the path is relative to that, empty for the top level.</param>
+internal sealed record IndexNames(string[] Cameras, string[] FileTypes, (int Volume, string Path)[] Folders)
+{
+    public static IndexNames None { get; } = new([], [], []);
 }
 
 /// <summary>A photo and how close it came.</summary>
 internal readonly record struct ScoredAsset(long AssetId, float Score);
 
 /// <summary>Which rows a scan may return.</summary>
-/// <param name="Volume">An index into <see cref="IndexSnapshot.Volumes"/>, or <see cref="AnyVolume"/>.</param>
+/// <param name="Volumes">For each of <see cref="IndexSnapshot.Volumes"/>, whether it may be returned; null for all.</param>
 /// <param name="FromDay">Earliest capture day, inclusive; <see cref="int.MinValue"/> for none.</param>
 /// <param name="ToDay">Latest capture day, inclusive; <see cref="int.MaxValue"/> for none.</param>
 /// <param name="ExceptAssetId">A photo to leave out (the one being compared against), or 0.</param>
 /// <param name="MinScore">Scores below this are left out.</param>
-internal readonly record struct ScanFilter(int Volume, int FromDay, int ToDay, long ExceptAssetId, float MinScore)
+/// <param name="Cameras">For each of <see cref="IndexNames.Cameras"/>, whether it may be returned; null for all, photos with no camera included.</param>
+/// <param name="FileTypes">For each of <see cref="IndexNames.FileTypes"/>, whether it may be returned; null for all.</param>
+/// <param name="Folders">For each of <see cref="IndexNames.Folders"/>, whether it may be returned; null for all.</param>
+internal readonly record struct ScanFilter(
+    bool[]? Volumes, int FromDay, int ToDay, long ExceptAssetId, float MinScore,
+    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null)
 {
-    public const int AnyVolume = -1;
-
-    public static ScanFilter None => new(AnyVolume, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
+    public static ScanFilter None => new(null, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
 
     public bool HasDayRange => FromDay != int.MinValue || ToDay != int.MaxValue;
 }
@@ -73,7 +89,7 @@ internal sealed class VectorBlock(int dimensions)
 /// The index as one search sees it: fixed, however much is added meanwhile. Rows are sorted
 /// by slot, so an unfiltered scan walks the vectors from start to end.
 /// </summary>
-internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[] rows, Guid[] volumes, long modelId, string model)
+internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[] rows, Guid[] volumes, long modelId, string model, IndexNames? names = null)
 {
     // Below this a scan is quicker on one thread than the hand-off to several.
     private const int RowsPerPartition = 8192;
@@ -92,7 +108,53 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     /// <summary>That model's name and version, for the response.</summary>
     public string Model => model;
 
-    public int VolumeIndex(Guid volumeId) => Array.IndexOf(volumes, volumeId);
+    public IndexNames Names { get; } = names ?? IndexNames.None;
+
+    /// <summary>
+    /// A filter in the numbers this snapshot's rows use, or null when no searchable photo can
+    /// pass it. It means exactly what <c>AssetStore.ListFiltered</c> makes of the same filter.
+    /// </summary>
+    public ScanFilter? Translate(PhotoFilter filter)
+    {
+        static bool[]? Marked<T>(T[] known, IReadOnlyList<T> chosen, Func<T, bool>? also = null)
+        {
+            if (chosen.Count == 0)
+            {
+                return null;
+            }
+
+            var wanted = chosen.ToHashSet();
+            return Array.ConvertAll(known, value => wanted.Contains(value) || also?.Invoke(value) == true);
+        }
+
+        var onVolumes = Marked(volumes, filter.Volumes);
+        var cameras = Marked(Names.Cameras, filter.Cameras);
+        var anyRaw = filter.FileTypes.Contains(PhotoFilter.AnyRaw);
+        var types = Marked(Names.FileTypes, filter.FileTypes, type => anyRaw && type.StartsWith("raw:", StringComparison.Ordinal));
+        if (((bool[]?[])[onVolumes, cameras, types]).Any(marks => marks is not null && !marks.Contains(true)))
+        {
+            return null;
+        }
+
+        bool[]? folders = null;
+        if (filter.Folder is { } folder)
+        {
+            var volume = Array.IndexOf(volumes, filter.Volumes[0]);        // the one it is on (PhotoFilterRules)
+            var below = folder + '\\';
+            folders = Array.ConvertAll(Names.Folders, known => known.Volume == volume &&
+                (string.Equals(known.Path, folder, StringComparison.Ordinal) || known.Path.StartsWith(below, StringComparison.Ordinal)));
+        }
+
+        return ScanFilter.None with
+        {
+            Volumes = onVolumes,
+            Cameras = cameras,
+            FileTypes = types,
+            Folders = folders,
+            FromDay = filter.CapturedFrom?.DayNumber ?? int.MinValue,
+            ToDay = filter.CapturedTo?.DayNumber ?? int.MaxValue,
+        };
+    }
 
     /// <summary>The stored vector of a photo, or an empty span when it is not in the index.</summary>
     public ReadOnlySpan<float> VectorOf(long assetId)
@@ -156,7 +218,8 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     private TopK ScanRange(ReadOnlySpan<float> query, int start, int end, int topK, in ScanFilter filter)
     {
         var best = new TopK(topK);
-        var filtered = filter.Volume != ScanFilter.AnyVolume || filter.HasDayRange || filter.ExceptAssetId != 0;
+        var filtered = filter.Volumes is not null || filter.HasDayRange || filter.ExceptAssetId != 0 ||
+            filter.Cameras is not null || filter.FileTypes is not null || filter.Folders is not null;
 
         // Copies of one picture sit next to each other and share a slot: one dot product serves them all.
         var lastSlot = -1;
@@ -166,8 +229,11 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
         {
             ref readonly var row = ref rows[i];
             if (filtered &&
-                ((filter.Volume != ScanFilter.AnyVolume && row.Volume != filter.Volume) ||
+                ((filter.Volumes is { } on && !on[row.Volume]) ||
                  row.AssetId == filter.ExceptAssetId ||
+                 (filter.Cameras is { } cameras && (row.Camera == IndexRow.NoCamera || !cameras[row.Camera])) ||
+                 (filter.FileTypes is { } types && !types[row.FileType]) ||
+                 (filter.Folders is { } folders && !folders[row.Folder]) ||
                  (filter.HasDayRange && (row.CaptureDay == IndexRow.NoDay || row.CaptureDay < filter.FromDay || row.CaptureDay > filter.ToDay))))
             {
                 continue;

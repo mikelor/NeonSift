@@ -53,12 +53,13 @@ public class SearchIndexBenchmarks
                     insert.Transaction = transaction;
                     insert.CommandText =
                         """
-                        INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash, CapturedAt)
-                        VALUES (@volume, @path, 1, 'then', 'jpeg', 2, 'now', @hash, @captured);
+                        INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash, CapturedAt, CameraMake, CameraModel)
+                        VALUES (@volume, @path, 1, 'then', 'jpeg', 2, 'now', @hash, @captured, 'Maker', @camera);
                         """;
                     var path = insert.Parameters.Add("@path", Microsoft.Data.Sqlite.SqliteType.Text);
                     var content = insert.Parameters.Add("@hash", Microsoft.Data.Sqlite.SqliteType.Blob);
                     var captured = insert.Parameters.Add("@captured", Microsoft.Data.Sqlite.SqliteType.Text);
+                    var camera = insert.Parameters.Add("@camera", Microsoft.Data.Sqlite.SqliteType.Text);
                     insert.Parameters.AddWithValue("@volume", volume);
 
                     for (var i = from; i < Math.Min(Count, from + 2000); i++)
@@ -69,7 +70,8 @@ public class SearchIndexBenchmarks
                             vector[d] = random.NextSingle() - 0.5f;
                         }
 
-                        path.Value = $@"photos\{i:D7}.jpg";
+                        path.Value = $@"photos\{2015 + i / 10_000}\event {i / 50:D4}\{i:D7}.jpg";
+                        camera.Value = $"Model {i % 8}";
                         content.Value = hash.ToArray();
                         captured.Value = new DateTime(2015, 1, 1).AddMinutes(i * 53).ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
                         insert.ExecuteNonQuery();
