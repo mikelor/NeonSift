@@ -103,4 +103,15 @@ public sealed class SearchBoxTests
         Assert.True(SearchBox.IsSamePlace(new PhotoFilter(Volumes: [s_drive]), new PhotoFilter(Volumes: [s_drive], Folder: "")));
         Assert.False(SearchBox.IsSamePlace(new PhotoFilter(Volumes: [s_drive]), new PhotoFilter(Volumes: [s_other])));
     }
+
+    [Fact]
+    public void A_search_taken_up_in_a_folder_or_on_a_drive_does_not_start_the_tree_on_all_photos()
+    {
+        Assert.True(SearchBox.OpensOnAllPhotos(SearchQuery.None));
+        Assert.True(SearchBox.OpensOnAllPhotos(new SearchQuery("dog", Filter: new PhotoFilter(Cameras: ["X"]))));      // narrowed, and still everywhere
+
+        Assert.False(SearchBox.OpensOnAllPhotos(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_drive], Folder: "2024"))));
+        Assert.False(SearchBox.OpensOnAllPhotos(new SearchQuery("dog", Filter: new PhotoFilter(Volumes: [s_drive]))));
+        Assert.False(SearchBox.OpensOnAllPhotos(new SearchQuery(Filter: new PhotoFilter(Volumes: [s_drive, s_other]))));  // two drives: no line of the tree is the place
+    }
 }

@@ -299,11 +299,11 @@ stays: browsers and phones need the engine all the same.)
 * **`NeonSift.Engine`** — a headless process that owns everything stateful and
   hardware-specific: catalog, scanning, thumbnails, inference, vector index. Published as
   Native AOT.
-* **Clients** — the MAUI app (Windows, Android, iOS) and the Blazor Web host. They render
-  `NeonSift.UI` components and talk to the engine through one interface, `INeonSiftClient`.
-  In v0.2 the Windows app will become `NeonSift.Windows` (so far its shell, the photos and the search, section 9), with WinUI screens of its own in place
-  of `NeonSift.UI`. It uses the same `INeonSiftClient`, and what is worded or worked out for
-  the screens (`NeonSift.Presentation`) is shared by both.
+* **Clients** — the Windows app, the MAUI app (Android, iOS later) and the Blazor Web host.
+  The MAUI app and the web host render `NeonSift.UI` components. The Windows app is
+  `NeonSift.Windows` since v0.2 (11.14), with WinUI screens of its own in place of
+  `NeonSift.UI`. All talk to the engine through one interface, `INeonSiftClient`, and what is
+  worded or worked out for the screens (`NeonSift.Presentation`) is shared by all.
 
 ```text
                       ┌───────────────────────────────┐
@@ -2231,6 +2231,19 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        from about 150 MB to 34 MB (X2 Elite).
      * The data folder is used as it was: the same catalog, settings file, certificate and
        pairings, read by the same engine. The old web view's profile is removed (6.4).
+     * *Known and left for after the switch* (from the reviews of #197, #198, #200 and #201):
+       * the thumbnails are not behind an interface, and pictures are decoded at their full
+         size, not at the size they are drawn (`Pictures`);
+       * `LibraryPage` has `async void` handlers with no catch-all (`OnContent`);
+       * a request the engine answers with "not found" is tried again like one it did not
+         answer (`Retries.IsPassing`);
+       * a folder or device whose removal finds nothing to remove: the list is asked for
+         again, and the row is not said to be gone;
+       * a folder added twice is the folder that was there; a folder inside a watched one is
+         an entry of its own, and removing one keeps the photos the other covers. Neither is
+         said on the Folders part;
+       * some of what the screens decide is still in code-behind and is not tested: which
+         page takes a search up after an engine restart, and going to Settings from a message.
      * *Not tried yet:* installing the new installer over an installed v0.1; Narrator, high
        contrast, text size and keyboard only by a person; x64. The questions above under
        "to be settled before the switch" are still the owner's.

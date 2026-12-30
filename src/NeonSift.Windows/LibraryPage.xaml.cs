@@ -104,7 +104,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         };
 
         Folders.RootNodes.Add(_all = Node(LibraryText.AllPhotos, PhotoFilter.None, mayHoldMore: false));
-        if (_query.Filter.Volumes.Count == 0)
+        if (SearchBox.OpensOnAllPhotos(_query))
         {
             Folders.SelectedNode = _all;
         }

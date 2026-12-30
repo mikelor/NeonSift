@@ -61,8 +61,8 @@ The dashboard also lists `app`, the Windows app, which is not started with the r
 its start button to open it on the same engine. Run by itself (`dotnet run --project
 src/NeonSift.Windows`, or the published folder below) the app starts an engine of its own, keeps
 it running, and stops it when the window closes; then the catalog is in
-`%LOCALAPPDATA%\NeonSift`, apart from the development one. In the app, **Settings**,
-**Folders** has a folder picker and a photo's details have **Show in Explorer**.
+`%LOCALAPPDATA%\NeonSift`, apart from the development one. In the app, **Settings**, then
+**Folders**, has a folder picker, and a photo's details have **Show in Explorer**.
 
 In the web host, open **Settings**, **Folders**, type the path of a folder that holds photos
 (for example `D:\Photos`) and choose **Add folder**. The strip along the bottom counts up as

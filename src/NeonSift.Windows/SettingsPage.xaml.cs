@@ -16,6 +16,7 @@ public sealed partial class SettingsPage : UserControl
     private EnginePage? _engine;
     private DevicesPage? _devices;
     private AboutPage? _about;
+    private bool _takesKeyboard;
 
     /// <param name="part">The part to open on: the one that was open, when the settings are made anew for an engine that started again.</param>
     internal SettingsPage(Backend backend, SettingsPart part = SettingsPart.Folders)
@@ -51,10 +52,18 @@ public sealed partial class SettingsPage : UserControl
             // Shown again a moment ago, perhaps: asked once it has been laid out.
             DispatcherQueue.TryEnqueue(() => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic));
         }
-        else
+        else if (!_takesKeyboard)
         {
-            Loaded += (_, _) => (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+            _takesKeyboard = true;      // asked twice before it is loaded, it still moves the keyboard once
+            Loaded += OnLoadedTakeKeyboard;
         }
+    }
+
+    private void OnLoadedTakeKeyboard(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnLoadedTakeKeyboard;
+        _takesKeyboard = false;
+        (Parts.SelectedItem as Control)?.Focus(FocusState.Programmatic);
     }
 
     /// <summary>
