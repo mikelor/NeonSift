@@ -1,8 +1,7 @@
 using System.Globalization;
 using NeonSift.Contracts;
-using NeonSift.UI.Services;
 
-namespace NeonSift.UI.Tests;
+namespace NeonSift.Presentation.Tests;
 
 public sealed class GridPagerTests : IDisposable
 {

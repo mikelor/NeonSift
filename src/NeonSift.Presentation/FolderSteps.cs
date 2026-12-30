@@ -1,6 +1,6 @@
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>A folder the filter can be moved to.</summary>
 /// <param name="Folder">Relative to the volume; null for the whole of it.</param>

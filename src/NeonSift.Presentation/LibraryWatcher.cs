@@ -1,7 +1,7 @@
 using NeonSift.Client;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>
 /// One live view of the engine for a whole screen session: the ingestion status stream and

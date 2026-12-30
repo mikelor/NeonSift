@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>
 /// Everything NeonSift is built from and under what license, with the texts. It is a file
@@ -19,8 +19,8 @@ public sealed record LicenseInventory(
     IReadOnlyList<BuildOnlyPackage> BuildOnly,
     IReadOnlyDictionary<string, string> Texts)
 {
-    private const string InventoryResource = "NeonSift.UI.Licenses.inventory.json";
-    private const string OwnLicenseResource = "NeonSift.UI.Licenses.LICENSE.txt";
+    private const string InventoryResource = "NeonSift.Presentation.Licenses.inventory.json";
+    private const string OwnLicenseResource = "NeonSift.Presentation.Licenses.LICENSE.txt";
 
     private static readonly Lazy<LicenseInventory> s_current = new(Read);
     private static readonly Lazy<string> s_ownLicense = new(() =>

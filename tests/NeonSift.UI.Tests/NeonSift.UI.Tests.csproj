@@ -11,6 +11,14 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="NeonSift.Presentation" />
+    <Using Include="NeonSift.Presentation.Tests" />
+  </ItemGroup>
+
+  <!-- The pretend engine, used by the tests of both projects. -->
+  <ItemGroup>
+    <Compile Include="..\NeonSift.Presentation.Tests\FakeNeonSiftClient.cs" Link="Shared\FakeNeonSiftClient.cs" />
+    <Compile Include="..\NeonSift.Presentation.Tests\LibraryClient.cs" Link="Shared\LibraryClient.cs" />
   </ItemGroup>
 
   <ItemGroup>

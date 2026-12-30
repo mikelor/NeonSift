@@ -57,9 +57,9 @@ Report as Important (fix before merging):
 
 Report a miss in this section as Important, except where it says Nit.
 
-- New or changed logic in `src/NeonSift.Engine` has a test in `tests/NeonSift.Engine.Tests`. New or changed Razor components have a test in `tests/NeonSift.UI.Tests`.
+- New or changed logic in `src/NeonSift.Engine` has a test in `tests/NeonSift.Engine.Tests`. New or changed Razor components have a test in `tests/NeonSift.UI.Tests`, and logic in `src/NeonSift.Presentation` one in `tests/NeonSift.Presentation.Tests`.
 - A change that affects speed (indexing, search, inference) says how it was measured, or adds a case to `tests/NeonSift.Benchmarks`. A performance number added to the design document or `README.md` says what hardware it was measured on.
-- Package versions live only in `Directory.Packages.props`. A new package is named in the description with its reason and license. `src/NeonSift.UI/Licenses/inventory.json` and the tables in `THIRD-PARTY-NOTICES.md` are written by `scripts/license-inventory.ps1` and are not edited by hand; a license stated in `eng/licenses/config.json` says where it was read.
+- Package versions live only in `Directory.Packages.props`. A new package is named in the description with its reason and license. `src/NeonSift.Presentation/Licenses/inventory.json` and the tables in `THIRD-PARTY-NOTICES.md` are written by `scripts/license-inventory.ps1` and are not edited by hand; a license stated in `eng/licenses/config.json` says where it was read.
 - A new or changed model names its source and license, and the license allows redistribution. When the engine downloads it, `ModelSource.BuiltIn`, the embedded manifest, the Engine screen's words and `THIRD-PARTY-NOTICES.md` change together.
 - Do not accept `#pragma warning disable`, `NoWarn` or `[UnconditionalSuppressMessage]` without a stated reason.
 - Inference changes (models, execution providers, NPU, CPU fallback) say which hardware they were tried on: ARM64 or x64, NPU or CPU. CI runs on both architectures but has no NPU.

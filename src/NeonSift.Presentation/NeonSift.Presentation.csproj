@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the screens of every client share and no UI framework is needed for: how things are
+       worded, paging, live updates, the license inventory. NeonSift.UI (Blazor) uses it, and so
+       will the native Windows app, which is compiled ahead of time (design 11.14). -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeonSift.Client\NeonSift.Client.csproj" />
+    <ProjectReference Include="..\NeonSift.Contracts\NeonSift.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NeonSift.Presentation.Tests" />
+  </ItemGroup>
+
+  <!-- What NeonSift is built from, for the About page. inventory.json is written by
+       scripts/license-inventory.ps1 from the packages the build resolves; CI checks it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Licenses\inventory.json" LogicalName="NeonSift.Presentation.Licenses.inventory.json" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="NeonSift.Presentation.Licenses.LICENSE.txt" Link="Licenses\LICENSE.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
+  </ItemGroup>
+
+</Project>

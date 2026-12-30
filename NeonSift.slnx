@@ -15,6 +15,7 @@
     <Project Path="src/NeonSift.Engine/NeonSift.Engine.csproj" />
     <Project Path="src/NeonSift.EngineHost/NeonSift.EngineHost.csproj" />
     <Project Path="src/NeonSift.Maui/NeonSift.Maui.csproj" />
+    <Project Path="src/NeonSift.Presentation/NeonSift.Presentation.csproj" />
     <Project Path="src/NeonSift.ServiceDefaults/NeonSift.ServiceDefaults.csproj" />
     <Project Path="src/NeonSift.UI/NeonSift.UI.csproj" />
     <Project Path="src/NeonSift.Web/NeonSift.Web.csproj" />
@@ -22,6 +23,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/NeonSift.Benchmarks/NeonSift.Benchmarks.csproj" />
     <Project Path="tests/NeonSift.Engine.Tests/NeonSift.Engine.Tests.csproj" />
+    <Project Path="tests/NeonSift.Presentation.Tests/NeonSift.Presentation.Tests.csproj" />
     <Project Path="tests/NeonSift.UI.Tests/NeonSift.UI.Tests.csproj" />
     <Project Path="tests/NeonSift.Web.Tests/NeonSift.Web.Tests.csproj" />
   </Folder>

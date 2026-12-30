@@ -267,7 +267,7 @@ dotnet restore src/NeonSift.Maui
 
 It reads which packages the build resolved, and each package's own license, from the
 restored packages on disk (the restore is without `-p:NeonSiftAndroid=false`, because the
-Android app's packages are listed too). It writes `src/NeonSift.UI/Licenses/inventory.json`,
+Android app's packages are listed too). It writes `src/NeonSift.Presentation/Licenses/inventory.json`,
 which the **About** screen shows, and the tables in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); neither is edited by hand. It stops when
 it cannot tell a package's license: say what it is in `eng/licenses/config.json`, with the
@@ -283,10 +283,11 @@ reason. CI runs it with `-Check` and fails when the two files are not what it wo
 | `src/NeonSift.Client` | `INeonSiftClient`, the only way UI code reaches the engine |
 | `src/NeonSift.Engine` | Headless engine: catalog, media, inference, search. Native AOT |
 | `src/NeonSift.EngineHost` | Starts the engine process and keeps it running, for the app |
+| `src/NeonSift.Presentation` | What the screens share with no UI framework: wording, paging, live updates, the license inventory |
 | `src/NeonSift.UI` | Razor components shared by every front end |
 | `src/NeonSift.Maui` | The app. On Windows: the UI in a window, with its own engine. On Android: the same UI, paired with a computer |
 | `src/NeonSift.Web` | Blazor Server host for browsers |
-| `tests/` | Engine tests, UI component tests, web host tests, benchmarks |
+| `tests/` | Engine tests, tests of what the screens share, UI component tests, web host tests, benchmarks |
 | `scripts/` | Publishing the app, building the installer, writing the license inventory |
 | `eng/licenses` | What the license inventory cannot read from a package: standard license texts, and the few licenses stated by hand |
 

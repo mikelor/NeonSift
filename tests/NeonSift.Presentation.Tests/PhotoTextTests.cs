@@ -1,7 +1,6 @@
 using System.Globalization;
-using NeonSift.UI.Services;
 
-namespace NeonSift.UI.Tests;
+namespace NeonSift.Presentation.Tests;
 
 public sealed class PhotoTextTests : IDisposable
 {

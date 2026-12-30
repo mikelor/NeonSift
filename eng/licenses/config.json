@@ -1,6 +1,6 @@
 {
   "shipped": ["NeonSift.Engine", "NeonSift.EngineHost", "NeonSift.Web", "NeonSift.Maui"],
-  "buildOnly": ["NeonSift.AppHost", "NeonSift.Engine.Tests", "NeonSift.UI.Tests", "NeonSift.Web.Tests", "NeonSift.Benchmarks"],
+  "buildOnly": ["NeonSift.AppHost", "NeonSift.Engine.Tests", "NeonSift.Presentation.Tests", "NeonSift.UI.Tests", "NeonSift.Web.Tests", "NeonSift.Benchmarks"],
 
   "buildToolPackages": [
     "Microsoft.Windows.CsWin32",

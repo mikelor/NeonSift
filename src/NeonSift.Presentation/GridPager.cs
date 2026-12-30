@@ -1,7 +1,7 @@
 using NeonSift.Client;
 using NeonSift.Contracts;
 
-namespace NeonSift.UI.Services;
+namespace NeonSift.Presentation;
 
 /// <summary>One photo's place in the grid.</summary>
 /// <param name="Index">Position in the catalog as it is filtered, newest first.</param>
