@@ -1704,7 +1704,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell 
   Resources are named in the XAML (`x:Name`), or used from a visual state.
 * **The folders** are a tree, a level at a time: *All photos*, then each watched folder with
   its drive's name, marked *not connected* while the drive is away. A level is asked for when
-  it is opened.
+  it is opened. When the library changes, an open folder gets what a scan found inside it and
+  loses what is gone, and a closed one asks again when it is opened (`FolderChanges`).
 * **The photos** are a grid that makes only the cells in view (`ItemsView`). Photos come from
   the engine 100 at a time as they are scrolled to (`PhotoPages` in `NeonSift.Presentation`),
   and at most 300 pictures are kept. A page or picture that fails is tried again, after 1, 2,

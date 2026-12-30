@@ -193,7 +193,7 @@ try {
     if ($before.Count -ne 1) { throw "The app has $($before.Count) engines." }
     $before[0].Kill()
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    [void] (Wait-Words $app $restarting 10)
+    [void] (Wait-Words $app $restarting -seconds 10)
     do { Start-Sleep -Milliseconds 200; $after = Get-Engines $app } until ($after.Count -eq 1 -or $watch.Elapsed.TotalSeconds -gt 30)
     if ($after.Count -ne 1) { throw 'The engine was not started again.' }
     while ((Get-Words $app) -contains $restarting) {
@@ -229,12 +229,12 @@ try {
         Start-Sleep -Milliseconds 150
     }
     Invoke-Named $app 'second.png'
-    [void] (Wait-Words $app 'second.png', 'Format: PNG', 'Show in Explorer', 'Close the photo' 20)
+    [void] (Wait-Words $app 'second.png', 'Format: PNG', 'Show in Explorer', 'Close the photo' -seconds 20)
     if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the opened one can still be reached.' }
     Invoke-Named $app 'Close the photo'
-    [void] (Wait-Words $app $names 20)
+    [void] (Wait-Words $app $names -seconds 20)
     Invoke-Named $app 'third.png'
-    [void] (Wait-Words $app 'third.png', 'Close the photo' 20)
+    [void] (Wait-Words $app 'third.png', 'Close the photo' -seconds 20)
     Close-App $app
     Assert-NoErrors $data
     '6. With photos: lists them and their folder, opens one, and still ends when closed'

@@ -25,8 +25,12 @@ public sealed class PhotoSlot
     /// <summary>Whether something on screen shows this place.</summary>
     public bool IsAwaited => Changed is not null;
 
+    /// <summary>What it holds may be another photo by now: it is empty again until its page is fetched anew.</summary>
+    internal void Forget() => (Asset, Month) = (null, null);
+
     internal void Fill(AssetInfo asset, string? month)
     {
+        // AssetInfo is a record: this compares what the photo is, not which object says so.
         if (asset != Asset || month != Month)
         {
             (Asset, Month) = (asset, month);
@@ -66,7 +70,7 @@ public sealed class PhotoPages
 
     public PhotoFilter Filter { get; }
 
-    /// <summary>How many photos there are, as of the latest answer.</summary>
+    /// <summary>How many photos there are, as of the latest answer. Read and written on the one thread this is used from.</summary>
     public int Count { get; private set; }
 
     /// <summary>There are more photos, or fewer: every place may hold another photo now.</summary>
@@ -129,7 +133,9 @@ public sealed class PhotoPages
 
     /// <summary>
     /// Asks again for what is on screen, after the library changed: photos were added, previews
-    /// became ready, a drive came or went. Places keep what they show until the new answer is in.
+    /// became ready, a drive came or went. Places on screen keep what they show until the new
+    /// answer is in. Places nobody looks at are emptied, since a photo added before them moves
+    /// every one: whoever comes back to them asks for their page, and gets the photos of now.
     /// </summary>
     public Task RefreshAsync()
     {
@@ -139,6 +145,11 @@ public sealed class PhotoPages
             _age++;
             var shown = _slots.Values.Where(slot => slot.IsAwaited).Select(slot => slot.Index / PageSize).Append(0).Distinct().ToList();
             _pages.Clear();
+            foreach (var slot in _slots.Values.Where(slot => !slot.IsAwaited && !shown.Contains(slot.Index / PageSize)))
+            {
+                slot.Forget();
+            }
+
             asked = [.. shown.Select(page => _pages[page] = LoadAsync(page, _age))];
         }
 

@@ -83,7 +83,10 @@ public sealed partial class PhotoView : UserControl
         {
             while (slot.Asset is null && turn.IsLatest && !turn.Token.IsCancellationRequested && index < list.Count)
             {
-                await list.Pages.NeedAsync(index);
+                // Waiting ends with the turn, so that this stops listening at once, and a page
+                // that keeps failing is no longer tried again on the viewer's account. The
+                // fetch itself goes on for whoever else waits for it.
+                await list.Pages.NeedAsync(index).WaitAsync(turn.Token);
             }
 
             if (!turn.IsLatest)

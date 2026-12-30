@@ -43,6 +43,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private bool _refreshing;
     private bool _refreshAgain;
     private bool _listingRoots;
+    private bool _listAgain;
+    private readonly HashSet<TreeViewNode> _opening = [];
 
     internal LibraryPage(Backend backend)
     {
@@ -111,6 +113,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     {
         if (_listingRoots)
         {
+            _listAgain = true;      // what changed meanwhile is not in the answer being waited for
             return;
         }
 
@@ -154,6 +157,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 Forget(node);
                 Folders.RootNodes.Remove(node);
             }
+
+            foreach (var node in _roots.Values.ToList())
+            {
+                await RenewAsync(node);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -162,7 +170,95 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         finally
         {
             _listingRoots = false;
+            if (_listAgain)
+            {
+                _listAgain = false;
+                if (!_backend.Closing.IsCancellationRequested)
+                {
+                    _ = ListRootsAsync();
+                }
+            }
         }
+    }
+
+    /// <summary>
+    /// Brings a folder that was opened before up to date with what a scan found or lost inside
+    /// it. An open one gets its new folders and loses its gone ones, and what stays keeps what
+    /// is open and selected inside it. A closed one forgets what it held and asks when it is
+    /// opened again. The changes themselves are <see cref="FolderChanges"/>, which is tested.
+    /// </summary>
+    private async Task RenewAsync(TreeViewNode node)
+    {
+        if (node.HasUnrealizedChildren || _opening.Contains(node) || !_folders.TryGetValue(node, out var folder))
+        {
+            return;     // never opened, or being opened now: it gets the folders of now anyway
+        }
+
+        if (!node.IsExpanded && !Holds(node, Folders.SelectedNode))
+        {
+            foreach (var inside in node.Children)
+            {
+                Forget(inside);
+            }
+
+            node.Children.Clear();
+            node.HasUnrealizedChildren = true;
+            return;
+        }
+
+        IReadOnlyList<string> now;
+        try
+        {
+            now = await _backend.Client.GetSubfoldersAsync(folder.Volumes[0], folder.Folder, _backend.Closing);
+        }
+        catch (Exception ex) when (Retries.IsPassing(ex, _backend.Closing))
+        {
+            // Left as it is: the next change in the library asks again.
+            _backend.Note("The folders inside a folder could not be listed", ex);
+            return;
+        }
+
+        if (!_folders.ContainsKey(node))
+        {
+            return;     // taken away while the answer was on its way
+        }
+
+        var (gone, added) = FolderChanges.Between(node.Children.Select(inside => inside.Content as string ?? "").ToArray(), now);
+        foreach (var name in gone)
+        {
+            var inside = node.Children.First(inside => inside.Content as string == name);
+            if (Holds(inside, Folders.SelectedNode))
+            {
+                Folders.SelectedNode = node;        // what was shown is gone: the folder it was in is shown
+            }
+
+            Forget(inside);
+            node.Children.Remove(inside);
+        }
+
+        foreach (var (at, name) in added)
+        {
+            node.Children.Insert(at, Node(name, LibraryText.Inside(folder, name), mayHoldMore: true));
+        }
+
+        foreach (var inside in node.Children.ToList())
+        {
+            await RenewAsync(inside);
+        }
+    }
+
+    /// <summary>Whether a folder is another one or somewhere inside it.</summary>
+    private static bool Holds(TreeViewNode node, TreeViewNode? other)
+    {
+        for (var at = other; at is not null; at = at.Parent)
+        {
+            if (at == node)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Forget(TreeViewNode node)
@@ -184,6 +280,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         node.HasUnrealizedChildren = false;
+        _opening.Add(node);
         try
         {
             foreach (var name in await _backend.Client.GetSubfoldersAsync(folder.Volumes[0], folder.Folder, _backend.Closing))
@@ -201,6 +298,10 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         catch (OperationCanceledException)
         {
             // The window is closing.
+        }
+        finally
+        {
+            _opening.Remove(node);
         }
     }
 

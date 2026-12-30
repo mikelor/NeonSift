@@ -108,4 +108,42 @@ public sealed class PhotoSelectionTests
         selection.All(0);
         Assert.Empty(selection.Stretches);
     }
+
+    [Fact]
+    public void Ctrl_and_Shift_together_add_a_stretch_from_the_photo_last_toggled()
+    {
+        var selection = new PhotoSelection();
+        selection.Toggle(5);
+        selection.ExtendTo(9, from: 0, keep: true);
+        Assert.Equal([(5, 9)], selection.Stretches);
+        Assert.Equal(5, selection.Anchor);                  // a stretch does not move where stretches begin
+
+        selection.Toggle(20);                               // Ctrl+click elsewhere: stretches begin here now
+        Assert.Equal(20, selection.Anchor);
+        selection.ExtendTo(22, from: 0, keep: true);
+        Assert.Equal([(5, 9), (20, 22)], selection.Stretches);
+        Assert.Equal(8, selection.Count);
+        Assert.Equal(20, selection.Anchor);
+
+        selection.ExtendTo(18, from: 0, keep: true);        // the other way, and what was selected stays
+        Assert.Equal([(5, 9), (18, 22)], selection.Stretches);
+        Assert.Equal(20, selection.Anchor);
+    }
+
+    [Fact]
+    public void Unselecting_a_photo_with_Ctrl_makes_it_where_the_next_stretch_begins()
+    {
+        var selection = new PhotoSelection();
+        selection.ExtendTo(10, from: 2);
+        selection.Toggle(6);                                // unselects it
+        Assert.Equal([(2, 5), (7, 10)], selection.Stretches);
+        Assert.Equal(6, selection.Anchor);
+
+        selection.ExtendTo(8, from: 0, keep: true);
+        Assert.Equal([(2, 10)], selection.Stretches);
+
+        selection.ExtendTo(4, from: 0);                     // Shift alone: only the stretch
+        Assert.Equal([(4, 6)], selection.Stretches);
+        Assert.Equal(6, selection.Anchor);
+    }
 }

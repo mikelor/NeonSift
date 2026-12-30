@@ -36,4 +36,12 @@ public sealed class CopiedTextTests : IDisposable
             "Copied 200 files. One copy takes the first 200 of the 1,500 selected.",
             CopiedText.For(copied: 200, asked: 1500, most: 200));
     }
+
+    [Fact]
+    public void Says_both_when_over_the_most_and_some_could_not_be_reached()
+    {
+        Assert.Equal(
+            "Copied 150 files. One copy takes the first 200 of the 1,500 selected, and 50 of those could not be reached: their drive is away or the file is gone.",
+            CopiedText.For(copied: 150, asked: 1500, most: 200));
+    }
 }

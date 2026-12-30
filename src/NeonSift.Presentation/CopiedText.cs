@@ -12,12 +12,14 @@ public static class CopiedText
     {
         var culture = CultureInfo.CurrentCulture;
         var files = copied == 1 ? "1 file" : string.Create(culture, $"{copied:N0} files");
+        var left = Math.Min(asked, most) - copied;
         if (asked > most)
         {
-            return string.Create(culture, $"Copied {files}. One copy takes the first {most:N0} of the {asked:N0} selected.");
+            return left <= 0
+                ? string.Create(culture, $"Copied {files}. One copy takes the first {most:N0} of the {asked:N0} selected.")
+                : string.Create(culture, $"Copied {files}. One copy takes the first {most:N0} of the {asked:N0} selected, and {left:N0} of those could not be reached: their drive is away or the file is gone.");
         }
 
-        var left = Math.Min(asked, most) - copied;
         return left <= 0
             ? $"Copied {files}. Paste them in Explorer or another program."
             : string.Create(culture, $"Copied {files}. {left:N0} could not be reached: their drive is away or the file is gone.");

@@ -181,6 +181,26 @@ public sealed class PhotoPagesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_place_nobody_looks_at_does_not_keep_a_photo_from_before_a_refresh()
+    {
+        var client = Library(300);
+        var pages = await OpenAsync(client);
+        await pages.NeedAsync(150);
+        Assert.Equal(151, pages.At(150).Asset!.AssetId);       // seen, then scrolled away from
+
+        // A photo arrives at the front: place 150 holds the photo that was at 149.
+        client.Assets.Insert(0, LibraryClient.Photo(9001, new DateTime(2027, 1, 2)));
+        await pages.RefreshAsync();
+        Assert.Null(pages.At(150).Asset);                       // emptied, so that whoever comes back asks
+        Assert.Null(pages.At(150).Month);
+
+        client.Pages.Clear();
+        await pages.NeedAsync(150);
+        Assert.Equal([(99, 101)], client.Pages);
+        Assert.Equal(150, pages.At(150).Asset!.AssetId);
+    }
+
+    [Fact]
     public async Task Photos_leaving_shorten_the_list()
     {
         var client = Library(250);
