@@ -218,7 +218,7 @@ first. Run `NeonSift.exe` in it. The embedding model is not in the folder: put i
 `%LOCALAPPDATA%\NeonSift\models`, which is also where the catalog is kept.
 
 Publish the native Windows app that is being built to take its place, and check that it opens
-(it starts the engine, shows the folders and the photos, and searches and filters them; settings are not in it yet):
+(it starts the engine, shows the folders and the photos, searches and filters them, and opens each part of Settings):
 
 ```powershell
 ./scripts/publish-app.ps1 -Native
@@ -227,6 +227,69 @@ Publish the native Windows app that is being built to take its place, and check 
 ```powershell
 ./scripts/check-app-opens.ps1
 ```
+
+### Start it as a new computer would
+
+To try a clean install (the offers over the photos, the model's download, setting up the
+NPU) nothing of yours has to be deleted. Everything NeonSift keeps is in its data folder, so
+an empty one makes it a new computer. Close NeonSift, then start the published native app on
+a folder of its own:
+
+```powershell
+$env:Engine__DataDirectory = "$env:TEMP\neonsift-fresh"; New-Item -ItemType Directory -Force "$env:Engine__DataDirectory\models" | Out-Null; .\artifacts\app-native\win-arm64\NeonSift.exe
+```
+
+The variable holds for that PowerShell window only; your own library in
+`%LOCALAPPDATA%\NeonSift` is not touched. The empty `models` folder is for a debug build
+(`dotnet run --project src/NeonSift.Windows`), which would otherwise use the repository's
+`models` folder and find the model already there; the published app has no such rule.
+
+You should see "Search needs its model." over the photos and, on a Snapdragon PC, "This
+computer has a Snapdragon NPU.", with both cards under **Settings**, **Engine**. **Download the
+search model** is a real download of 1.4 GB into that folder.
+
+What is kept where, for putting one thing back to new without the rest:
+
+| In the data folder | What it is | Without it |
+|---|---|---|
+| `models` | The search model's files | The model is offered again |
+| `model-declined.txt` | "Not now" to the model | The line over the photos comes back |
+| `npu-licence-accepted.txt` | That Qualcomm's license was accepted, and when | The NPU is offered again |
+| `npu-declined.txt` | "Not now" to the NPU, or **Stop using the NPU** | The line over the photos comes back |
+| `npu-cache` | The model as compiled for the NPU (about 720 MB) | Compiled again at the next start |
+| `app-settings.json` | Whether access from other devices is on | Off |
+
+To start over, delete the folder:
+
+```powershell
+Remove-Item "$env:TEMP\neonsift-fresh" -Recurse -Force
+```
+
+**The NPU's software is not in the data folder.** Windows installs Qualcomm's provider once
+for every app and keeps it, so on a computer where the NPU was ever set up, **Set up the
+NPU** finishes almost at once and shows no progress. Windows ML has no call that removes a
+provider; it is an ordinary app package, and removing the package has Windows download it
+again. This is not a step Microsoft documents for Windows ML, and anything else on the
+computer that uses the NPU through Windows ML 2.x downloads it again when it next runs. With
+NeonSift closed:
+
+```powershell
+Get-AppxPackage *WinML.Qualcomm.QNN.EP* | Select-Object Name, Version
+```
+
+```powershell
+Get-AppxPackage MicrosoftCorporationII.WinML.Qualcomm.QNN.EP.2 | Remove-AppxPackage
+```
+
+```powershell
+Get-AppxPackage Microsoft.WinML.Qualcomm.QNN.EP.Framework.2 | Remove-AppxPackage
+```
+
+The first lists what is there. The names ending in `.2` are the ones Windows ML 2.x uses,
+which is what NeonSift is built on; leave a `1.8` package alone, other apps use it. Windows
+refuses to remove the framework package while something installed depends on it, and the
+first removal may be enough without it. Windows keeps these up to date by itself, so try the
+setup soon after. **Set up the NPU** puts it back.
 
 Make the installer from the first folder (the WiX build tools come from NuGet the first time):
 
