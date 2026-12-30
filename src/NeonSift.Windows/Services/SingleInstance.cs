@@ -3,7 +3,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace NeonSift.Maui.Services;
+namespace NeonSift.WindowsApp.Services;
 
 /// <summary>
 /// One app per data folder. Two would mean two engines writing one catalog. A second copy
@@ -17,6 +17,9 @@ internal static class SingleInstance
     // The class of a WinUI 3 top-level window. With the title it tells NeonSift's window
     // from, say, an Explorer window open on a folder called NeonSift, which has the same title.
     private const string WindowClass = "WinUIDesktopWin32WindowClass";
+
+    /// <summary>The window's title. A second copy of the app finds the first by it.</summary>
+    public const string WindowTitle = "NeonSift";
 
     /// <summary>This copy's own window, once it has one.</summary>
     public static nint OwnWindow { get; set; }
@@ -61,7 +64,7 @@ internal static class SingleInstance
 
     private static unsafe HWND Find()
     {
-        fixed (char* title = App.AppWindowTitle)
+        fixed (char* title = WindowTitle)
         fixed (char* windowClass = WindowClass)
         {
             return PInvoke.FindWindow(new PCWSTR(windowClass), new PCWSTR(title));

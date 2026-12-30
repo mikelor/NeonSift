@@ -1,0 +1,120 @@
+using Microsoft.Extensions.Logging;
+using NeonSift.Client;
+using NeonSift.Contracts;
+using NeonSift.EngineHost;
+using NeonSift.Presentation;
+
+namespace NeonSift.WindowsApp.Services;
+
+/// <summary>
+/// Everything behind the window: the engine, the way to call it, the live view of the
+/// library and the drive notices. Made once as the app starts and closed once as it ends.
+/// </summary>
+internal sealed partial class Backend
+{
+    /// <summary>How long a screen's request waits for an engine that is starting or being restarted.</summary>
+    private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long any one part is given as the app closes. More than the ten seconds the
+    /// supervisor gives the engine to finish its writes before ending it.
+    /// </summary>
+    private static readonly TimeSpan s_closing = TimeSpan.FromSeconds(15);
+
+    private readonly CancellationTokenSource _closing = new();
+    private readonly RollingLog _appLog = new(Path.Combine(AppPaths.DataDirectory, "logs", "app.log"));
+    private readonly RollingLog _engineLog = new(Path.Combine(AppPaths.DataDirectory, "logs", "engine.log"));
+    private readonly ILogger _logger;
+    private readonly EngineSupervisor? _supervisor;
+    private readonly DriveNotifier _drives;
+
+    private Backend()
+    {
+        _logger = new FileLogger<Backend>(_appLog);
+
+        HttpClient http;
+        if (Environment.GetEnvironmentVariable("services__engine__http__0") is { Length: > 0 } address)
+        {
+            // Under the Aspire AppHost in development, which has started an engine and hands
+            // over its address and token.
+            var token = Environment.GetEnvironmentVariable("Engine__Token") ?? "";
+            Engine = new ExternalEngine(new Uri(address), token);
+            http = new HttpClient { BaseAddress = new Uri(address) };
+            EngineToken.Apply(http, token);
+        }
+        else
+        {
+            // The app's own: on a port and with a token nobody else knows.
+            var settings = new HostSettings(AppPaths.DataDirectory);
+            _supervisor = new EngineSupervisor(
+                new EngineProcessLauncher(AppPaths.EnginePath, AppPaths.DataDirectory, _engineLog, AppPaths.DevelopmentSettings, settingsNow: settings.ForEngine),
+                new EngineHealth(new HttpClient()).IsHealthyAsync,
+                TimeProvider.System,
+                new FileLogger<EngineSupervisor>(_appLog),
+                logPath: _engineLog.Path);
+            Engine = _supervisor;
+            http = new HttpClient(new EngineConnectionHandler(_supervisor, s_patience) { InnerHandler = new SocketsHttpHandler() })
+            {
+                BaseAddress = EngineConnectionHandler.Placeholder,
+
+                // The event stream stays open for as long as the window does.
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
+        }
+
+        Client = new NeonSiftHttpClient(http);
+        Library = new LibraryWatcher(Client, TimeProvider.System, new FileLogger<LibraryWatcher>(_appLog));
+        _drives = new DriveNotifier(Client, TimeProvider.System, new FileLogger<DriveNotifier>(_appLog));
+    }
+
+    public IEngineWatch Engine { get; }
+
+    public INeonSiftClient Client { get; }
+
+    public LibraryWatcher Library { get; }
+
+    /// <summary>Canceled as the window closes: nothing is loaded, or tried again, after that.</summary>
+    public CancellationToken Closing => _closing.Token;
+
+    public static Backend Start()
+    {
+        var backend = new Backend();
+        backend._supervisor?.Start();
+        backend._drives.Start();
+        return backend;
+    }
+
+    /// <summary>Puts an error nobody else will hear of in the app's log.</summary>
+    public void Report(string what, Exception ex) => LogTrouble(what, ex);
+
+    /// <summary>
+    /// Stops everything, the engine last so that it can finish its writes. Never throws and
+    /// always comes back, so the app can end whatever went wrong.
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        await ClosingSteps.RunAsync(
+            s_closing,
+            (name, ex) => LogTrouble($"While closing, {name}", ex),
+            ("canceling what was loading", _closing.CancelAsync),
+            ("closing the live view", async () => await Library.DisposeAsync().ConfigureAwait(false)),
+            ("closing the drive notices", () =>
+            {
+                _drives.Dispose();
+                return Task.CompletedTask;
+            }),
+            ("stopping the engine", async () =>
+            {
+                if (_supervisor is not null)
+                {
+                    await _supervisor.DisposeAsync().ConfigureAwait(false);
+                }
+            })).ConfigureAwait(false);
+
+        _engineLog.Dispose();
+        _appLog.Dispose();
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{What}")]
+    private partial void LogTrouble(string what, Exception exception);
+}

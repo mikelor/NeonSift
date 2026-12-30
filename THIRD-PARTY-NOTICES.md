@@ -306,8 +306,8 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.Logging.Debug` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Logging.EventLog` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Logging.EventLog` | 11.0.1 | MIT |
-| `Microsoft.Extensions.Logging.EventSource` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Logging.EventSource` | 11.0.0 | MIT |
+| `Microsoft.Extensions.Logging.EventSource` | 11.0.1 | MIT |
 | `Microsoft.Extensions.ObjectPool` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.0 | MIT |
 | `Microsoft.JSInterop.WebAssembly` | 11.0.1 | MIT |
@@ -325,6 +325,7 @@ None of these is part of what is installed.
 | `Microsoft.Win32.SystemEvents` | 6.0.0 | MIT |
 | `Microsoft.Windows.CsWin32` | 0.3.382 | MIT |
 | `Microsoft.Windows.SDK.BuildTools` | 10.0.28000.2705 | https://aka.ms/WinSDKLicenseURL |
+| `Microsoft.Windows.SDK.BuildTools` | 10.0.26100.4654 | https://aka.ms/WinSDKLicenseURL |
 | `Microsoft.Windows.SDK.BuildTools.MSIX` | 1.7.251221100 | License file in the package |
 | `Microsoft.Windows.SDK.BuildTools.WinApp` | 0.7.1 | MIT |
 | `Microsoft.Windows.SDK.Win32Docs` | 0.1.42-alpha | https://aka.ms/WinSDKLicenseURL |

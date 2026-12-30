@@ -2,7 +2,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 
-namespace NeonSift.Maui.Services;
+namespace NeonSift.WindowsApp.Services;
 
 /// <summary>
 /// Gives the window the pictures Windows should draw for it at the sizes it draws them.

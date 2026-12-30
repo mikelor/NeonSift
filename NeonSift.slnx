@@ -19,6 +19,7 @@
     <Project Path="src/NeonSift.ServiceDefaults/NeonSift.ServiceDefaults.csproj" />
     <Project Path="src/NeonSift.UI/NeonSift.UI.csproj" />
     <Project Path="src/NeonSift.Web/NeonSift.Web.csproj" />
+    <Project Path="src/NeonSift.Windows/NeonSift.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NeonSift.Benchmarks/NeonSift.Benchmarks.csproj" />

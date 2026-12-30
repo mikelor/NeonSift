@@ -49,6 +49,18 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="11.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Native Windows app">
+    <!-- WinUI 3 and what it stands on, from the Windows App SDK: Microsoft Software License
+         Terms (license.txt in each package), proprietary; the runtime files may be distributed
+         with an application. The same versions MAUI brings to today's Windows app. Not the
+         whole SDK, which would bring its AI libraries. -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
+    <!-- WinUI depends on it and nothing here uses it. Pinned to what MAUI brings, so that one version is listed. -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+  </ItemGroup>
+
   <ItemGroup Label="Tests and benchmarks">
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="bunit" Version="2.16.3" />

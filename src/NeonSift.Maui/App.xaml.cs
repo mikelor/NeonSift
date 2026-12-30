@@ -10,13 +10,10 @@ public partial class App : Application
     protected override Window CreateWindow(IActivationState? activationState) =>
         new(new MainPage())
         {
-            Title = AppWindowTitle,
+            Title = "NeonSift",
             Width = 1320,
             Height = 880,
             MinimumWidth = 640,
             MinimumHeight = 480,
         };
-
-    /// <summary>The window's title. A second copy of the app finds the first by it.</summary>
-    public const string AppWindowTitle = "NeonSift";
 }
