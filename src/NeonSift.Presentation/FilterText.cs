@@ -83,7 +83,11 @@ public static class FilterText
         [
             new FilterSlot(FilterKind.Taken, taken is null ? "Taken" : $"Taken: {taken}", null, taken is not null,
                 filter with { CapturedFrom = null, CapturedTo = null }),
-            Slot(FilterKind.Drive, "Drive", drives, nowhere) with { InUse = filter.Folder is null && drives.Length > 0 },     // a folder's drive goes with the folder
+            filter.Folder is null || drives.Length == 0
+                ? Slot(FilterKind.Drive, "Drive", drives, nowhere)
+
+                // A folder's drive goes with the folder, and says so, having no button of its own.
+                : Slot(FilterKind.Drive, "Drive", drives, nowhere) with { InUse = false, Detail = $"Drive: {string.Join(", ", drives)}. Taken off with the folder." },
             filter.Folder is { } folder
                 ? new FilterSlot(FilterKind.Folder, $"Folder: {(Leaf(folder) is { Length: > 0 } leaf ? leaf : folder)}",
                     drives.Length == 0 ? $"Folder: {folder}" : $"Folder: {folder} on {string.Join(", ", drives)}", true, nowhere)

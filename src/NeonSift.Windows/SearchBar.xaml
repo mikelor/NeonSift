@@ -40,7 +40,7 @@
                     Margin="-4,0,0,0" Loaded="OnFiltersLoaded" AutomationProperties.Name="Filters">
             <AppBarButton x:Name="TakenButton" Label="Taken" Icon="Calendar">
                 <AppBarButton.Flyout>
-                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                    <Flyout Opening="OnFilterOpening" Closed="OnFilterClosed">
                         <StackPanel Width="260" Spacing="6" AutomationProperties.Name="Taken">
                             <CalendarDatePicker x:Name="From" Header="From" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
                             <CalendarDatePicker x:Name="To" Header="To" PlaceholderText="any day" HorizontalAlignment="Stretch" DateChanged="OnDay" />
@@ -55,7 +55,7 @@
                     <FontIcon Glyph="&#xEDA2;" />
                 </AppBarButton.Icon>
                 <AppBarButton.Flyout>
-                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                    <Flyout Opening="OnFilterOpening" Closed="OnFilterClosed">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
                             <StackPanel x:Name="Drives" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="Drive" />
                         </ScrollViewer>
@@ -70,7 +70,7 @@
 
             <AppBarButton x:Name="CameraButton" Label="Camera" Icon="Camera">
                 <AppBarButton.Flyout>
-                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                    <Flyout Opening="OnFilterOpening" Closed="OnFilterClosed">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
                             <StackPanel x:Name="Cameras" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="Camera" />
                         </ScrollViewer>
@@ -81,7 +81,7 @@
 
             <AppBarButton x:Name="TypeButton" Label="File type" Icon="Page2">
                 <AppBarButton.Flyout>
-                    <Flyout Opening="OnFilterOpening" Opened="OnFilterOpened" Closed="OnFilterClosed">
+                    <Flyout Opening="OnFilterOpening" Closed="OnFilterClosed">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
                             <StackPanel x:Name="Types" MinWidth="220" MaxWidth="340" Spacing="2" AutomationProperties.Name="File type" />
                         </ScrollViewer>

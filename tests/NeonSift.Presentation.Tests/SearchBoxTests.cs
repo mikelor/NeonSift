@@ -22,6 +22,23 @@ public sealed class SearchBoxTests
     }
 
     [Fact]
+    public void Escape_takes_the_words_and_the_photo_compared_with_and_keeps_the_filters()
+    {
+        var filter = new PhotoFilter(Volumes: [s_drive], Folder: "Trips", Cameras: ["X", "Y"]);
+
+        var words = SearchBox.Escaped(new SearchQuery("dog", Filter: filter));
+        Assert.Equal(string.Empty, words.Text);
+        Assert.Same(filter, words.Filter);
+        Assert.False(words.IsActive);
+
+        var like = SearchBox.Escaped(new SearchQuery(SimilarTo: new LikePhoto(7), Filter: filter));
+        Assert.Null(like.SimilarTo);
+        Assert.Same(filter, like.Filter);
+
+        Assert.Equal(SearchQuery.None, SearchBox.Escaped(new SearchQuery("dog")));     // with no filters, all photos
+    }
+
+    [Fact]
     public void Enter_on_the_same_words_runs_the_search_anew_and_leaving_the_box_does_not()
     {
         var shown = new SearchQuery("dog");

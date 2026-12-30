@@ -88,6 +88,30 @@ public sealed class FilterTextTests
         var drive = Slot(filter, FilterKind.Drive);
         Assert.Equal("Drive: Photos", drive.Label);
         Assert.False(drive.InUse);
+        Assert.Equal("Drive: Photos. Taken off with the folder.", drive.Detail);
+    }
+
+    [Fact]
+    public void A_folder_with_two_drives_names_both_and_still_comes_off_whole()
+    {
+        // The screens do not make this: a second drive takes the folder away. A search kept from before could hold it.
+        var filter = new PhotoFilter(Volumes: [s_drive, s_other], Folder: "Trips");
+
+        var folder = Slot(filter, FilterKind.Folder);
+        Assert.Equal("Folder: Trips on Photos, Unnamed volume", folder.Detail);
+        Assert.Equal(PhotoFilter.None, folder.Without, PhotoFilterComparer.Instance);
+        Assert.Equal("Drive: 2 chosen", Slot(filter, FilterKind.Drive).Label);
+        Assert.False(Slot(filter, FilterKind.Drive).InUse);
+    }
+
+    [Fact]
+    public void Taking_off_a_folder_that_is_not_set_changes_nothing_else()
+    {
+        var filter = new PhotoFilter(Cameras: ["Maker 7"]);
+
+        var folder = Slot(filter, FilterKind.Folder);
+        Assert.False(folder.InUse);
+        Assert.Equal(filter, folder.Without, PhotoFilterComparer.Instance);
     }
 
     [Fact]
@@ -108,7 +132,10 @@ public sealed class FilterTextTests
         Assert.All(slots.Where(slot => slot != type), slot => Assert.True(type.GivesWay > slot.GivesWay));
     }
 
-    /// <summary>Filters hold lists, which a record compares by reference.</summary>
+    /// <summary>
+    /// Filters hold lists, which a record compares by reference. The hash leaves the lists
+    /// out: equal filters still hash alike, which is all that Assert.Equal needs of it.
+    /// </summary>
     private sealed class PhotoFilterComparer : IEqualityComparer<PhotoFilter>
     {
         public static PhotoFilterComparer Instance { get; } = new();

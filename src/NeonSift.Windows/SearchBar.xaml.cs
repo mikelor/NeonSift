@@ -30,7 +30,6 @@ public sealed partial class SearchBar : UserControl
     private string? _note;      // why the lists may not be all there is, when the engine did not say
     private bool _setting;      // the bar itself is ticking boxes and setting days, not the person
     private string? _set;       // the words the bar itself put in the box, until the box has said so
-    private int _open;          // the filters' lists that are open
     private bool _unfitted;     // what the filters say changed while one was open
     private string _fitted = "";    // what the filters said when the bar was last made to fit
     private AppBarButton? _next;    // where the keyboard goes once the button it is on is gone
@@ -127,7 +126,10 @@ public sealed partial class SearchBar : UserControl
         }
         else if (e.Key == VirtualKey.Escape && (_query.IsActive || Box.Text.Length > 0))
         {
-            Clear();
+            // The words go, and the photo being compared with. The filters stay: they are in
+            // view all the time now, and each has a button of its own. What is left is SearchBox's to say.
+            Put("");
+            Changed?.Invoke(new SearchChange(SearchBox.Escaped(_query)));
             e.Handled = true;
         }
     }
@@ -153,7 +155,7 @@ public sealed partial class SearchBar : UserControl
         }
     }
 
-    // Everything goes, the filters too, as in today's app: this is "Show all photos".
+    // Everything goes, the filters too: this is "Show all photos".
     private void Clear()
     {
         Put("");
@@ -224,6 +226,7 @@ public sealed partial class SearchBar : UserControl
             button.Label = slot.Label;
             (button.DynamicOverflowOrder, off.DynamicOverflowOrder) = (slot.GivesWay, slot.GivesWay);     // the two go under "More" together
             ToolTipService.SetToolTip(button, slot.Detail ?? Hint(slot.Kind));
+            AutomationProperties.SetHelpText(button, slot.Detail ?? "");      // the names, when the label only counts them
             off.Label = slot.Removal;       // read out, and shown when the bar has put it under "More"
             off.Tag = slot;
             off.Visibility = slot.InUse ? Visibility.Visible : Visibility.Collapsed;
@@ -244,7 +247,7 @@ public sealed partial class SearchBar : UserControl
     // while a list is open, though: the button the list hangs from could move from under it.
     private void Refit()
     {
-        if (_open > 0)
+        if (AnyOpen())
         {
             _unfitted = true;
             return;
@@ -257,6 +260,7 @@ public sealed partial class SearchBar : UserControl
         _unfitted = false;
         Filters.IsDynamicOverflowEnabled = false;
         Filters.IsDynamicOverflowEnabled = true;
+        Filters.UpdateLayout();     // now, and not at the bar's leisure: a button focused before it is moved loses the keyboard again
         if (held is not null)
         {
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => held.Focus(FocusState.Programmatic));
@@ -271,9 +275,15 @@ public sealed partial class SearchBar : UserControl
     // leaves each of its buttons a stop of its own unless the part that holds them is told.
     private void OnFiltersLoaded(object sender, RoutedEventArgs e)
     {
+        // Shortcut: this depends on the name of a part of CommandBar's template. Check it when
+        // WinUI is upgraded; the log says when it is not found, and Tab then stops on each button.
         if (Part(Filters, "PrimaryItemsControl") is Control held)
         {
             held.TabFocusNavigation = KeyboardNavigationMode.Once;
+        }
+        else
+        {
+            _backend?.Note("The filters are not one stop for Tab", new InvalidOperationException("CommandBar has no part called PrimaryItemsControl."));
         }
     }
 
@@ -296,12 +306,14 @@ public sealed partial class SearchBar : UserControl
         return null;
     }
 
-    private void OnFilterOpened(object? sender, object e) => _open++;
+    // Asked of the lists themselves and not counted as they open and close: one taken down
+    // without saying it closed would leave a count that never comes back to nought.
+    private bool AnyOpen() =>
+        TakenButton.Flyout?.IsOpen == true || DriveButton.Flyout?.IsOpen == true || CameraButton.Flyout?.IsOpen == true || TypeButton.Flyout?.IsOpen == true;
 
     private void OnFilterClosed(object? sender, object e)
     {
-        _open = Math.Max(0, _open - 1);
-        if (_open == 0 && _unfitted)
+        if (_unfitted)
         {
             Refit();
         }
@@ -331,6 +343,13 @@ public sealed partial class SearchBar : UserControl
         {
             _next = Buttons(slot.Kind).Button;      // the button pressed is gone
             Filter(slot.Without);
+            if (_next is { } left && !_unfitted)
+            {
+                // The bar was not made to fit anew, so nothing took the keyboard there. It is
+                // taken now, and not left to pull the keyboard away at some later fitting.
+                _next = null;
+                left.Focus(FocusState.Programmatic);
+            }
         }
     }
 
@@ -341,7 +360,20 @@ public sealed partial class SearchBar : UserControl
     // ---- choosing filters ----
 
     // Asked each time a filter is opened: a scan may have found a new camera since.
+    // Nothing may leave this: it is called by the list as it opens, and what it lets out ends the app.
     private async void OnFilterOpening(object? sender, object e)
+    {
+        try
+        {
+            await AskChoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            _backend?.Report("A filter's list could not be shown", ex);
+        }
+    }
+
+    private async Task AskChoicesAsync()
     {
         ShowChoices();
         if (_backend is not { } backend)

@@ -117,7 +117,7 @@ In the Windows app the filters are a toolbar under the search box, always there:
 and the **X** after it takes it off. In a narrow window the filters that do not fit are under
 the **...** button at the end of the toolbar, and a filter in use is the last to go there. With
 the keyboard, Tab reaches the toolbar and the left and right arrow keys move between its
-filters.
+filters. Escape in the search box clears the words you typed and keeps your filters.
 
 On a phone or in a browser, **Filters**, beside the search box, opens the same choices, with
 the drives offered when you have more than one.
