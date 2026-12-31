@@ -77,6 +77,14 @@ What happens to each photo, in order:
 3. **Made searchable.** The search model looks at the photo once. After this it can be
    found by describing it.
 
+While NeonSift is open it keeps your folders up to date by itself. A photo you copy into
+one of them, on a disk that is built into the computer, appears a few seconds later; one you
+delete or move is marked the same way. Folders on a drive that can be unplugged (a USB disk,
+a memory card) and on a network share are looked through again every 15 minutes instead:
+keeping watch on such a drive would stop Windows from ejecting it, and a share does not
+always say what changed. **Scan for changes**, under **Settings**, **Folders**, looks through
+everything now.
+
 The strip along the bottom of the window says what is going on and how many photos are
 left. You can browse and search while it works. On battery NeonSift slows the third step
 down so it does not drain the machine; plugged in, it runs at full speed.

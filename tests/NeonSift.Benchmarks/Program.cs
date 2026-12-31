@@ -74,6 +74,13 @@ if (args is ["measure-pairs", .. var pairs])
     return await NeonSift.Benchmarks.PairTimes.RunAsync(pairs);
 }
 
+// Time keeping a folder up to date (F2.15): the watch on a library, idle, and how soon a change is reported, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-watch <folder>
+if (args is ["measure-watch", .. var watch] && OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
+{
+    return await NeonSift.Benchmarks.WatchTimes.RunAsync(watch);
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);

@@ -77,6 +77,9 @@ builder.Services.AddSingleton<IPipelineStage, EmbedStage>();
 builder.Services.AddSingleton<IngestionStatusHub>();
 builder.Services.AddSingleton<IngestionService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IngestionService>());
+builder.Services.AddSingleton<IFolderWatching, WindowsFolderWatching>();
+builder.Services.AddSingleton<LiveFolders>();
+builder.Services.AddHostedService(services => services.GetRequiredService<LiveFolders>());
 
 var app = builder.Build();
 
