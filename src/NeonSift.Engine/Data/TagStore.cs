@@ -17,8 +17,11 @@ internal static class TagStore
 {
     private const string NotMissing = "m.AssetId NOT IN (SELECT AssetId FROM Assets INDEXED BY IX_Assets_Missing WHERE IsMissing = 1)";
 
-    // The photos a tag is shown on: those with a row in the catalog whose file is not gone, as for an album.
-    private const string Shown = "FROM PhotoTags p JOIN MarkedPhotos m ON m.PhotoId = p.PhotoId WHERE m.AssetId IS NOT NULL AND " + NotMissing;
+    // The photos a tag is shown on: those with a row in the catalog whose file is not gone, as
+    // for an album, and a pair once: the file behind the one shown has the tag too and is not counted.
+    private const string Shown =
+        "FROM PhotoTags p JOIN MarkedPhotos m ON m.PhotoId = p.PhotoId WHERE m.AssetId IS NOT NULL AND " + NotMissing +
+        " AND m.AssetId NOT IN (" + PairStore.Behind + ")";
 
     private const string Columns = $"t.TagId, t.Name, (SELECT COUNT(*) {Shown} AND p.TagId = t.TagId)";
 
@@ -166,6 +169,16 @@ internal static class TagStore
             }
         }
 
+        // A pair is tagged as one photo: the file behind the one named has the tag too, and is not counted.
+        foreach (var behind in PairStore.BehindOf(connection, transaction, assetIds.Distinct()))
+        {
+            if (MarkedPhotoStore.Mark(connection, transaction, behind) is { } photoId)
+            {
+                photo.Value = photoId;
+                insert.ExecuteNonQuery();
+            }
+        }
+
         return (DropIfUnused(connection, transaction, tagId.Value) ? null : tagId, added, already, notFound);
     }
 
@@ -230,6 +243,13 @@ internal static class TagStore
             {
                 notOn++;
             }
+        }
+
+        // And off the file behind each.
+        foreach (var behind in PairStore.BehindOf(connection, transaction, assetIds.Distinct()))
+        {
+            asset.Value = behind;
+            delete.ExecuteNonQuery();
         }
 
         DropIfUnused(connection, transaction, tagId);

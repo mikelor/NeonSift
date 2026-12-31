@@ -38,9 +38,10 @@ internal readonly record struct ScoredAsset(long AssetId, float Score);
 /// <param name="FileTypes">For each of <see cref="IndexNames.FileTypes"/>, whether it may be returned; null for all.</param>
 /// <param name="Folders">For each of <see cref="IndexNames.Folders"/>, whether it may be returned; null for all.</param>
 /// <param name="Only">The photos that may be returned, by identifier (those of an album); null for all.</param>
+/// <param name="AlsoOfType">Photos that pass <paramref name="FileTypes"/> whatever their own kind: a file behind them is of a kind chosen (a RAW+JPEG pair).</param>
 internal readonly record struct ScanFilter(
     bool[]? Volumes, int FromDay, int ToDay, long ExceptAssetId, float MinScore,
-    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null, HashSet<long>? Only = null)
+    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null, HashSet<long>? Only = null, HashSet<long>? AlsoOfType = null)
 {
     public static ScanFilter None => new(null, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
 
@@ -117,7 +118,8 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     /// but for <see cref="PhotoFilter.Album"/>: which photos an album holds is not in the index,
     /// and whoever scans puts them in <see cref="ScanFilter.Only"/>.
     /// </summary>
-    public ScanFilter? Translate(PhotoFilter filter)
+    /// <param name="alsoOfType">The photos with a file of a chosen kind behind them, which the index does not hold; null when no kind is chosen.</param>
+    public ScanFilter? Translate(PhotoFilter filter, HashSet<long>? alsoOfType = null)
     {
         static bool[]? Marked<T>(T[] known, IReadOnlyList<T> chosen, Func<T, bool>? also = null)
         {
@@ -134,7 +136,8 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
         var cameras = Marked(Names.Cameras, filter.Cameras);
         var anyRaw = filter.FileTypes.Contains(PhotoFilter.AnyRaw);
         var types = Marked(Names.FileTypes, filter.FileTypes, type => anyRaw && type.StartsWith("raw:", StringComparison.Ordinal));
-        if (((bool[]?[])[onVolumes, cameras, types]).Any(marks => marks is not null && !marks.Contains(true)))
+        if (((bool[]?[])[onVolumes, cameras]).Any(marks => marks is not null && !marks.Contains(true))
+            || (types is not null && !types.Contains(true) && alsoOfType is not { Count: > 0 }))
         {
             return null;
         }
@@ -153,6 +156,7 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
             Volumes = onVolumes,
             Cameras = cameras,
             FileTypes = types,
+            AlsoOfType = types is null || alsoOfType is not { Count: > 0 } ? null : alsoOfType,
             Folders = folders,
             FromDay = filter.CapturedFrom?.DayNumber ?? int.MinValue,
             ToDay = filter.CapturedTo?.DayNumber ?? int.MaxValue,
@@ -235,7 +239,7 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
                 ((filter.Volumes is { } on && !on[row.Volume]) ||
                  row.AssetId == filter.ExceptAssetId ||
                  (filter.Cameras is { } cameras && (row.Camera == IndexRow.NoCamera || !cameras[row.Camera])) ||
-                 (filter.FileTypes is { } types && !types[row.FileType]) ||
+                 (filter.FileTypes is { } types && !types[row.FileType] && filter.AlsoOfType?.Contains(row.AssetId) != true) ||
                  (filter.Folders is { } folders && !folders[row.Folder]) ||
                  (filter.Only is { } only && !only.Contains(row.AssetId)) ||
                  (filter.HasDayRange && (row.CaptureDay == IndexRow.NoDay || row.CaptureDay < filter.FromDay || row.CaptureDay > filter.ToDay))))

@@ -101,6 +101,9 @@ internal sealed partial class IngestionService(
             {
                 offlineRoots = await RunPipelineAsync(counters, run).ConfigureAwait(false);
 
+                // Again now that every file was read: one that failed, or was renamed or lost, hides nothing.
+                LogPaired(await database.WriteAsync(PairStore.Refresh, run.Token).ConfigureAwait(false));
+
                 // Now that every file found has been hashed: photos in albums that were lost sight of.
                 if (database.Read(MarkedPhotoStore.AnyLost))
                 {
@@ -142,6 +145,21 @@ internal sealed partial class IngestionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            // A catalog from before pairs (migration 014) has them from here on, with or without a scan.
+            LogPaired(await database.WriteAsync(PairStore.Refresh, stoppingToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // The next scan tries again; until then a RAW and its JPEG are two photos, as they were.
+            LogPairingFailed(ex);
+        }
+
         hub.Publish(ReadIdle());
 
         var scanOnStartup = !string.Equals(configuration[ScanOnStartupKey], "false", StringComparison.OrdinalIgnoreCase);
@@ -235,6 +253,9 @@ internal sealed partial class IngestionService(
                 await scanner.ScanRootAsync(
                     root.VolumeId, mountPath, root.RelativePath, counters, EmitAsync,
                     () => !context.IsVolumeGone(root.VolumeId), cancellationToken).ConfigureAwait(false);
+
+                // The files of this folder are known now, long before they are read: a RAW goes behind its JPEG at once.
+                await database.WriteAsync(PairStore.Refresh, cancellationToken).ConfigureAwait(false);
             }
 
             counters.ScanningVolume = null;
@@ -376,6 +397,12 @@ internal sealed partial class IngestionService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Photos in albums or with tags whose file had gone: {Found} found again")]
     private partial void LogReattached(int found);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "RAW+JPEG pairs looked for: {Changed} files changed sides")]
+    private partial void LogPaired(int changed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "RAW+JPEG pairs could not be looked for at start-up")]
+    private partial void LogPairingFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Ingestion run finished: {Result}")]
     private partial void LogRunFinished(IngestionRunResult result);

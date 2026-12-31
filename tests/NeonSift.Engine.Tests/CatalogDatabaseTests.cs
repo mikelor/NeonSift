@@ -169,7 +169,7 @@ public sealed class CatalogDatabaseTests : IDisposable
         var plan = database.Read(connection =>
         {
             using var command = connection.Command(
-                "EXPLAIN QUERY PLAN SELECT AssetId FROM Assets ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT 100 OFFSET 50000;");
+                "EXPLAIN QUERY PLAN SELECT AssetId FROM Assets WHERE PairedWith IS NULL ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT 100 OFFSET 50000;");
             using var reader = command.ExecuteReader();
             var steps = new List<string>();
             while (reader.Read())

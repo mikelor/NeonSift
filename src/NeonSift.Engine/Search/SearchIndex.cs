@@ -203,7 +203,7 @@ internal sealed partial class SearchIndex(
             SELECT AssetId, ContentHash, VolumeId, CAST(julianday(substr(CapturedAt, 1, 10)) + 0.5 AS INTEGER),
                    {AssetStore.CameraName}, MediaType, RelativePath
             FROM Assets
-            WHERE PipelineState = @searchable AND ContentHash IS NOT NULL;
+            WHERE PipelineState = @searchable AND ContentHash IS NOT NULL AND {PairStore.Shown};
             """, transaction))
         {
             using var reader = command.With("@searchable", (int)PipelineState.Embedded).ExecuteReader();

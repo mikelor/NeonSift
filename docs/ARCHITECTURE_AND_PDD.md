@@ -222,7 +222,7 @@ come first.
 | F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. **Built** (#170, #171) |
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. **Built** (8.5, 9; #172, #173) |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
-| F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
+| F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **The engine's part is built** (8.5; #175): one photo in lists, counts, search, albums and tags. The screens do not say so yet (#176) |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
@@ -1785,6 +1785,96 @@ Reading in holds the catalog's one writer for that time, so a scan waits for it.
 measurement did not finish in ten minutes: whether a drive still had files to hash was
 asked for every photo, by a scan of every asset, and each waiting photo was looked for
 among all that wait. Both are now read once (`KeepStore.Finder`).
+
+**RAW+JPEG pairs** (v0.2, F2.2, `014_raw_jpeg_pairs.sql`, `PairStore`, #175). A camera set
+to RAW+JPEG writes two files for one press of the button. The catalog keeps a row for each,
+as before, and `Assets.PairedWith` on the RAW's row names the row of the file that is shown
+in its place. A row with `PairedWith` set is *behind* another: it is in no list, no count and
+no search result, and the photo it is behind answers for it.
+
+The rule, which `PairStore.Refresh` applies to the whole catalog in one transaction:
+
+* **A pair is a name.** The same drive, the same folder, and the same file name up to its
+  last dot, letters compared without regard to case. `IMG_0001.JPG` and `img_0001.cr2` are a
+  pair. The files' contents, dates and cameras are not looked at.
+* **The shown file is a JPEG, or a HEIF when there is no JPEG.** With both, the JPEG is shown
+  and the HEIF stays a photo of its own. With two JPEGs of one name (`.jpg` and `.jpeg`), the
+  one the catalog has known longest. PNG, TIFF and WebP are never a pair's shown file: they
+  are somebody's later work more often than the camera's.
+* **Every RAW of that name goes behind it**, whatever its format: the camera's `.CR3` and a
+  converted `.DNG` are both behind the one JPEG. Two RAW files with no JPEG are two photos.
+* **`IMG.JPG` beside `IMG.RW2.jpg`**: the second is named `IMG.RW2`, so it is a photo of its
+  own and `IMG.RW2` goes behind `IMG.JPG`.
+* **A pair split over two folders is not a pair.** `raw\IMG.CR2` and `jpeg\IMG.JPG` are two
+  photos. Guessing across folders would join strangers: cameras reuse `IMG_0001`.
+* **A shown file must be there and readable.** A JPEG whose file is gone, or which failed to
+  be read, hides nothing: its RAW is a photo again, with its own thumbnail from the preview
+  the camera stored in it. When the JPEG comes back the RAW goes behind it again.
+* **A RAW whose file is gone stays behind its JPEG**, and the photo's details say that file
+  is missing (`PairedFile.IsMissing`). It is not listed as a missing photo of its own.
+
+`Refresh` runs when the engine starts (so a catalog from before migration 014 has its pairs
+without a scan), after each folder has been walked (a RAW goes behind its JPEG as soon as
+both names are known, before either is read) and after every file of a scan has been read
+(a file that failed or was lost hides nothing). It reads every JPEG, HEIF and RAW row and
+writes only the rows that differ, so nothing is trusted from the last time: a row put behind
+another by anything else is set free. `PairedWith` refers to `Assets` with `ON DELETE SET
+NULL`: when a JPEG's row is deleted its RAW is a photo again at once. A failure at start is
+logged and the next scan tries again.
+
+**What treats a pair as one photo:**
+
+| | |
+|---|---|
+| The grid and its count | `AssetStore.List`, `ListIds`, `CountAll`, and every filtered list, begin `WHERE PairedWith IS NULL`. `IX_Assets_Browse` and `IX_Assets_Filter` became partial indexes with that same condition, so a page is still read from the index in order and the count is the index's size |
+| The status | `Assets`, `Browsable` and `Searchable` count photos. `Missing`, `Pending` and `Failed` still count files: the RAW behind a JPEG is hashed, given thumbnails and embedded like any file, so that it is ready the moment it is a photo of its own |
+| A filter on the kind of file | finds a pair by either file: `raw:cr3` and **any RAW** find the JPEG with a RAW behind it, `jpeg` finds it too. The kinds to choose from include a kind that is only ever behind a JPEG |
+| Search by description | the index holds shown photos only (`SearchIndex`), so no pair is returned twice. With a filter on a RAW kind, `PairStore.ShownWithKind` adds the photos with such a file behind them to what a scan may return |
+| Search by name | `PhotoNames` still holds every file. A hit on a file behind another is returned as its photo (`PairStore.ShownFor`), once: `IMG_0001.CR2` finds the pair |
+| Albums and tags | hold **both files**, and count the pair once. `AlbumStore.Add` and `TagStore.Add` put the files behind a photo with it, `Remove` takes them out with it, and neither counts them. So when the JPEG is deleted, the RAW that takes its place is still in the album. When a pair forms, what either file was in or under the other gets too (`PairStore.Share`) |
+| The file of albums and tags | lists both files of a pair (8.5, `KeepStore`): it is a list of files |
+| Identical files | unchanged: that screen is about files, and lists a RAW behind a JPEG if it has a copy |
+| A photo's details | `AssetInfo.Paired` lists the files behind it (`PairedFile`: id, name, kind, size, missing), in lists, batches, search hits and the single photo. Absent when there are none |
+
+A file behind another still answers when asked for by its id (details, thumbnail, original),
+so the screens of #176 can show and reveal it. A stretch of a selection that begins or ends
+at such an id says so in `NotListed`.
+
+**Measured** with `measure-pairs` (`PairTimes`), a made-up catalog of 100,000 photos, then
+the same with a RAW beside each of its 50,117 JPEGs (150,117 files); Snapdragon X2 Elite on
+mains, the catalog read directly, milliseconds, median (slowest) of 15:
+
+| | 100,000 files, no pairs | 150,117 files, 50,117 pairs |
+|---|---|---|
+| A page of 100 with the count: start, middle, end | 4.8 (7.0), 6.8 (7.2), 8.9 (10.3) | 5.8 (8.4), 8.5 (10.7), 10.9 (11.7) |
+| Filter on JPEG, first page | 27 (32) | 34 (68) |
+| Filter on any RAW, first page | 24 (27) | 52 (55) |
+| Filter on one camera, first page | 22 (25) | 28 (32) |
+| A later page of a filter | 0.2 (1.7) | 0.2 (0.2) |
+| Cameras and kinds to choose from | 43 (48) | 59 (68) |
+| `Refresh`, nothing to change | 106 (132) | 163 (189) |
+
+The grid's target of 5.2 (a page in under 10 ms anywhere) is **met at the start and the
+middle and missed by a millisecond at the end**, with or without pairs: this figure reads
+the page and the count in one go on a machine doing other work, where sprint 12 measured
+2.6 to 2.9 ms; pairs add 1 to 2 ms, for the larger table. The first page of a filter was
+already over 10 ms (above); a RAW filter is the one pairs make clearly slower, since it now
+also asks which photos have a RAW behind them.
+
+With the pairs in place: the files behind a page of 100 photos 0.1 ms, behind 5,000 photos
+9 ms; which photos have a RAW behind them 6 ms; which photo each hidden file is 7 ms; the
+status's counts 42 ms. Once each: finding the 50,117 pairs for the first time **4.9 s** (one
+transaction, which a scan's writes wait for; it happens once per catalog, and during a first
+scan folder by folder); adding 50,000 photos to an album with their RAW files 1.2 s, tagging
+them 1.0 s, taking them out 0.35 s; the albums with their counts 61 ms and the tags 25 ms;
+the first page of that album 80 ms and of that tag 84 ms. Deleting the 75,008 files of one
+drive took 6.0 s, against 4.3 s on the catalog before migration 014 (which had no album or
+tag on them): each deleted row now also asks which rows were behind it. Opening a catalog
+of 75,109 files with migration 014 took 0.6 s.
+
+**Not done, and not tried:** the screens (#176); a pair across folders; a pair found by the
+files' contents; a real camera's files (the tests use files named as RAW that hold no
+picture, and JPEGs made by the tests); a library on a network share.
 
 **The index of names** (v0.2, `011_name_index.sql`, `NameStore`, #164, #165, #173; F2.1).
 Two FTS5 tables with the trigram tokenizer and `remove_diacritics 1`: `PhotoNames` holds

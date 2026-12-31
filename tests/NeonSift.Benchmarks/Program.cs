@@ -67,6 +67,13 @@ if (args is ["measure-keep", .. var kept])
     return await NeonSift.Benchmarks.KeepTimes.RunAsync(kept);
 }
 
+// Time RAW+JPEG pairs (F2.2): finding them, and the grid, filters, albums and tags with them, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-pairs [--count 100000]
+if (args is ["measure-pairs", .. var pairs])
+{
+    return await NeonSift.Benchmarks.PairTimes.RunAsync(pairs);
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);
