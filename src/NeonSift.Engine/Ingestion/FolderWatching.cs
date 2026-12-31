@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using NeonSift.Engine.Data;
 using NeonSift.Engine.Volumes;
 using Windows.Win32;
 using Windows.Win32.Storage.FileSystem;
@@ -22,12 +23,23 @@ internal interface IFolderWatching
     /// called for a change that could add, remove or alter a photo; <paramref name="lost"/> once,
     /// when the watch can no longer be kept. Both come from other threads. Nothing is written.
     /// </summary>
-    IDisposable Watch(string directory, Action changed, Action lost);
+    IFolderWatch Watch(string directory, Action changed, Action lost);
+}
+
+/// <summary>A watch that is being kept. Disposing it lets go of the folder.</summary>
+internal interface IFolderWatch : IDisposable
+{
+    /// <summary>
+    /// Whether the folder watched is still the one at the path it was opened by. A watch follows
+    /// the folder, not its name: when the folder is renamed or moved on its disk Windows reports
+    /// nothing, and goes on reporting changes from wherever the folder is now.
+    /// </summary>
+    bool IsStillThere();
 }
 
 /// <summary>The watch Windows offers: <c>ReadDirectoryChangesW</c>, through <see cref="FileSystemWatcher"/>.</summary>
 [SupportedOSPlatform("windows5.1.2600")]
-internal sealed class WindowsFolderWatching : IFolderWatching
+internal sealed class WindowsFolderWatching(CatalogOptions options) : IFolderWatching
 {
     // The most Windows allows; a flood that overflows it is answered with a scan.
     private const int BufferBytes = 64 * 1024;
@@ -35,8 +47,11 @@ internal sealed class WindowsFolderWatching : IFolderWatching
     public bool MayBeWatched(VolumeRecord volume) =>
         !volume.IsRemovable && volume.VolumeGuidPath is { } path && IsFixedInPlace(path);
 
-    public IDisposable Watch(string directory, Action changed, Action lost)
+    public IFolderWatch Watch(string directory, Action changed, Action lost)
     {
+        // What the engine writes for itself (thumbnails are JPEG files) is no change to the photos,
+        // wherever its data folder is: a watched folder may hold it.
+        var own = options.DataDirectory;
         var watcher = new FileSystemWatcher(directory)
         {
             IncludeSubdirectories = true,
@@ -49,7 +64,9 @@ internal sealed class WindowsFolderWatching : IFolderWatching
         {
             void OnChange(object sender, FileSystemEventArgs change)
             {
-                if (FolderChange.Matters(change.ChangeType, change.Name, () => Directory.Exists(change.FullPath)))
+                var from = (change as RenamedEventArgs)?.OldName;
+                if (!FolderChange.IsWithin(change.FullPath, own) &&
+                    FolderChange.Matters(change.ChangeType, change.Name, from, () => Directory.Exists(change.FullPath)))
                 {
                     changed();
                 }
@@ -58,7 +75,7 @@ internal sealed class WindowsFolderWatching : IFolderWatching
             watcher.Created += OnChange;
             watcher.Changed += OnChange;
             watcher.Deleted += OnChange;
-            watcher.Renamed += (_, _) => changed();
+            watcher.Renamed += (sender, renamed) => OnChange(sender, renamed);
             watcher.Error += (_, error) =>
             {
                 // More changes than the buffer holds: which ones is not known, the watch goes on.
@@ -72,13 +89,40 @@ internal sealed class WindowsFolderWatching : IFolderWatching
                 }
             };
             watcher.EnableRaisingEvents = true;
-            return watcher;
+            return new Kept(watcher, directory, Identity(directory));
         }
         catch
         {
             watcher.Dispose();
             throw;
         }
+    }
+
+    private sealed class Kept(FileSystemWatcher watcher, string directory, (uint, uint, uint)? identity) : IFolderWatch
+    {
+        public bool IsStillThere() => identity is not null && Identity(directory) == identity;
+
+        public void Dispose() => watcher.Dispose();
+    }
+
+    /// <summary>
+    /// Which folder is at a path: the same for a folder under a new name, another for a new folder
+    /// under the old one. Null when there is none or it will not say. Opened for no access at all,
+    /// for the length of the question.
+    /// </summary>
+    private static (uint Volume, uint High, uint Low)? Identity(string directory)
+    {
+        using var folder = new SafeFileHandle(PInvoke.CreateFile(
+            directory,
+            0,
+            FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE,
+            (Windows.Win32.Security.SECURITY_ATTRIBUTES?)null,
+            FILE_CREATION_DISPOSITION.OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES.FILE_FLAG_BACKUP_SEMANTICS,       // what opening a folder takes
+            default), ownsHandle: true);
+        return !folder.IsInvalid && PInvoke.GetFileInformationByHandle((Windows.Win32.Foundation.HANDLE)folder.DangerousGetHandle(), out var information)
+            ? (information.dwVolumeSerialNumber, information.nFileIndexHigh, information.nFileIndexLow)
+            : null;
     }
 
     /// <summary>
@@ -113,10 +157,11 @@ internal sealed class WindowsFolderWatching : IFolderWatching
 internal static class FolderChange
 {
     /// <param name="name">The changed file or folder, as reported: relative, and null when Windows gave none.</param>
-    /// <param name="isFolder">Asked only for something new that is not a photo by its name.</param>
-    public static bool Matters(WatcherChangeTypes change, string? name, Func<bool> isFolder)
+    /// <param name="from">For a rename, the name before.</param>
+    /// <param name="isFolder">Asked only for something that is there and is not a photo by its name.</param>
+    public static bool Matters(WatcherChangeTypes change, string? name, string? from, Func<bool> isFolder)
     {
-        if (name is null || MediaTypes.FromFileName(Path.GetFileName(name.AsSpan())) is not null)
+        if (name is null || IsPhoto(name) || (from is not null && IsPhoto(from)))
         {
             return true;
         }
@@ -127,11 +172,33 @@ internal static class FolderChange
             // because of a file in it, which is reported by itself.
             WatcherChangeTypes.Changed => false,
 
-            // A folder copied or moved in may be reported alone, with nothing said of its photos.
-            WatcherChangeTypes.Created => isFolder(),
+            // A folder copied, moved in or renamed is reported alone, with nothing said of its photos.
+            WatcherChangeTypes.Created or WatcherChangeTypes.Renamed => isFolder(),
 
-            // Gone or renamed: whether it was a folder of photos can no longer be asked.
-            _ => true,
+            // Gone: whether it was a folder of photos can no longer be asked. A name that ends
+            // like a file's (".tmp", ".xmp") is taken for a file; other programs delete those all
+            // day, and a folder so named that was missed is found by the scan every so often.
+            _ => !EndsLikeAFile(name),
         };
     }
+
+    /// <summary>Whether a path is a folder or anything under it.</summary>
+    public static bool IsWithin(string path, string folder)
+    {
+        var parent = Path.TrimEndingDirectorySeparator(folder.AsSpan());
+        return path.AsSpan().StartsWith(parent, StringComparison.OrdinalIgnoreCase) &&
+            (path.Length == parent.Length || path[parent.Length] is '\\' or '/');
+    }
+
+    private static bool IsPhoto(string name) => MediaTypes.FromFileName(Path.GetFileName(name.AsSpan())) is not null;
+
+    // One to ten letters after the last dot: "2026.05" and "Trip v1.2" do not, "notes.txt" does.
+    private static bool EndsLikeAFile(string name)
+    {
+        var extension = Path.GetExtension(Path.GetFileName(name.AsSpan()));
+        return extension.Length is > 1 and <= 11 && !extension[1..].ContainsAnyExcept(s_letters);
+    }
+
+    private static readonly System.Buffers.SearchValues<char> s_letters =
+        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
 }

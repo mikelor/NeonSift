@@ -25,7 +25,7 @@ internal static class WatchTimes
         var folders = Directory.EnumerateDirectories(library, "*", SearchOption.AllDirectories).Count();
         Console.WriteLine($"{files:N0} files in {folders:N0} folders under the watch");
 
-        var watching = new WindowsFolderWatching();
+        var watching = new WindowsFolderWatching(new NeonSift.Engine.Data.CatalogOptions(Path.GetTempPath()));
         using var process = Process.GetCurrentProcess();
         var idle = TimeSpan.FromSeconds(30);
 

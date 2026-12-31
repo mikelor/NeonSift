@@ -127,7 +127,7 @@ the strip along the bottom says what is happening.
 | `Engine:Backend` | `auto`, `qnn-htp`, `cpu`. A backend asked for by name is used or reported as the problem, never swapped | `auto` |
 | `Engine:Npu:PerformanceMode` | `burst`, `sustained_high_performance`, `high_performance`, `balanced`, `low_balanced`, `high_power_saver`, `power_saver`, `low_power_saver`, `extreme_power_saver`, `default` | `burst` |
 | `Engine:LiveFolders` | `false` stops the engine from watching folders for changes; they are then scanned at start, when a drive returns and when asked | on |
-| `Engine:UnwatchedScanMinutes` | Minutes between scans of folders that are not watched (removable drives, network shares); `0` for never | `15` |
+| `Engine:ScanEveryMinutes` | Minutes between scans of every connected folder, watched or not; `0` for never | `15` |
 | `Engine:Throttle` | `off` embeds at full speed whatever the power source or temperature | on |
 
 Set them as environment variables with `__` for `:` (`Engine__Backend=cpu`), or in the

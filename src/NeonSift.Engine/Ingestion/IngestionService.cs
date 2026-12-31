@@ -40,6 +40,7 @@ internal sealed partial class IngestionService(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
 
     private CancellationTokenSource? _currentRun;
+    private long _changes;
     private int _pendingRequests;
 
     /// <summary>The result of the most recent run, or null before the first one ends.</summary>
@@ -92,6 +93,7 @@ internal sealed partial class IngestionService(
         var started = Stopwatch.GetTimestamp();
         var offlineRoots = 0;
         var canceled = false;
+        var reattached = 0;
 
         try
         {
@@ -116,6 +118,7 @@ internal sealed partial class IngestionService(
                             return attached;
                         }, run.Token).ConfigureAwait(false);
                     LogReattached(found);
+                    reattached = found;
                 }
             }
             catch (OperationCanceledException) when (run.IsCancellationRequested)
@@ -132,6 +135,13 @@ internal sealed partial class IngestionService(
                 counters.Discovered, counters.Unchanged, counters.Added, counters.Changed, counters.Restored, counters.Missing,
                 counters.CloudOnly, counters.Hashed, counters.Relinked, counters.Thumbnailed, counters.Embedded, counters.Failed, offlineRoots, canceled,
                 Stopwatch.GetElapsedTime(started));
+
+            // Said in the status, for a screen that shows photos: counts alone do not say that a
+            // file went missing, came back or was renamed.
+            if (result.Added + result.Changed + result.Restored + result.Missing + result.Relinked + reattached > 0)
+            {
+                Interlocked.Increment(ref _changes);
+            }
 
             LastRun = result;
             LogRunFinished(result);
@@ -400,7 +410,7 @@ internal sealed partial class IngestionService(
             return new Paused(reason);
         }
 
-        return new Idle(counts.Assets, counts.Browsable, counts.Searchable);
+        return new Idle(counts.Assets, counts.Browsable, counts.Searchable, Volatile.Read(ref _changes));
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Photos in albums or with tags whose file had gone: {Found} found again")]

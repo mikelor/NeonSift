@@ -51,3 +51,4 @@ CreateFile
 DeviceIoControl
 STORAGE_HOTPLUG_INFO
 IOCTL_STORAGE_GET_HOTPLUG_INFO
+GetFileInformationByHandle

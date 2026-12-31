@@ -80,10 +80,17 @@ What happens to each photo, in order:
 While NeonSift is open it keeps your folders up to date by itself. A photo you copy into
 one of them, on a disk that is built into the computer, appears a few seconds later; one you
 delete or move is marked the same way. Folders on a drive that can be unplugged (a USB disk,
-a memory card) and on a network share are looked through again every 15 minutes instead:
-keeping watch on such a drive would stop Windows from ejecting it, and a share does not
-always say what changed. **Scan for changes**, under **Settings**, **Folders**, looks through
+a memory card) and on a network share are not watched: keeping watch on such a drive would
+stop Windows from ejecting it, and a share does not always say what changed. Every folder
+that is connected is looked through again every 15 minutes, which is when changes on those
+drives show. **Scan for changes**, under **Settings**, **Folders**, looks through
 everything now.
+
+One thing follows from keeping watch. While NeonSift is open, Windows will not rename or
+move a folder that one of your watched folders on a built-in disk is inside: with
+`D:\Photos\2024` added, renaming `D:\Photos` says the folder is in use. The watched folder
+itself, and everything in it, can be renamed and moved as always. Close NeonSift to rename
+the folder above, or add that folder instead.
 
 The strip along the bottom of the window says what is going on and how many photos are
 left. You can browse and search while it works. On battery NeonSift slows the third step

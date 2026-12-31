@@ -53,7 +53,7 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     internal SwitchableProbe Probe { get; } = new();
 
     /// <summary>The watch on folders to use in place of the one Windows offers, when a test brings its own.</summary>
-    internal NeonSift.Engine.Ingestion.IFolderWatching? Watching { get; init; }
+    internal NeonSift.Engine.Ingestion.IFolderWatching? Watching { get; set; }
 
     /// <summary>The engine's scratch data folder.</summary>
     internal string DataDirectory => _data.Path;

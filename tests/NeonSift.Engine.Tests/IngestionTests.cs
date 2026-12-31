@@ -34,7 +34,7 @@ public sealed class IngestionTests
         Assert.Equal(16, heic.ContentHash!.Length);
         Assert.Equal("raw:rw2", harness.Asset(@"2024\raw\c.rw2")!.MediaType);
         Assert.Null(harness.Asset("notes.txt"));
-        Assert.Equal(new Idle(3, 0, 0), harness.Hub.Current);
+        Assert.Equal(new Idle(3, 0, 0, Changes: 1), harness.Hub.Current);
     }
 
     [Fact]
@@ -374,6 +374,6 @@ public sealed class IngestionTests
         await subscription.WaitAsync(TimeSpan.FromSeconds(10), Token);
 
         // The subscriber may join before or after the run starts, so only the end is certain.
-        Assert.Equal(new Idle(10, 0, 0), seen[^1]);
+        Assert.Equal(new Idle(10, 0, 0, Changes: 1), seen[^1]);
     }
 }

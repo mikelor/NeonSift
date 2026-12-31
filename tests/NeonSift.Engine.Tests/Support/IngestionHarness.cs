@@ -65,7 +65,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
         Service = new IngestionService(
             Database,
             Volumes,
-            new Scanner(Database, TimeProvider.System, NullLogger<Scanner>.Instance),
+            new Scanner(Database, _options, TimeProvider.System, NullLogger<Scanner>.Instance),
             stages,
             Hub,
             Embedder,
@@ -111,6 +111,9 @@ internal sealed class IngestionHarness : IAsyncDisposable
     }
 
     /// <summary>Where this engine looks for its model.</summary>
+    /// <summary>The engine's own folder, where the catalog and the thumbnails are.</summary>
+    public string DataDirectory => _data.Path;
+
     public string ModelsDirectory => Path.Combine(_data.Path, "models");
 
     public Embedder Embedder { get; private set; }

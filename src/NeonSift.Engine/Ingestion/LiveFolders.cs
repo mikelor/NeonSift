@@ -16,8 +16,9 @@ namespace NeonSift.Engine.Ingestion;
 /// </para>
 /// <para>
 /// Only disks fixed in the machine are watched. A watch is an open handle, which stops Windows
-/// from ejecting a drive, and a network share may report nothing. Folders on those are scanned
-/// every <see cref="UnwatchedScanMinutesKey"/> minutes while they are connected.
+/// from ejecting a drive, and a network share may report nothing. So that those are kept up to
+/// date as well, and so that a change no watch reported is found, every connected folder is
+/// scanned every <see cref="ScanEveryMinutesKey"/> minutes, watched or not.
 /// </para>
 /// </summary>
 internal sealed partial class LiveFolders(
@@ -32,8 +33,10 @@ internal sealed partial class LiveFolders(
     /// <summary>"false" switches this off: folders are then scanned at start, when a drive returns and when asked.</summary>
     public const string EnabledKey = "Engine:LiveFolders";
 
-    /// <summary>Minutes between scans for folders that are not watched; zero or less for never. 15 unless set.</summary>
-    public const string UnwatchedScanMinutesKey = "Engine:UnwatchedScanMinutes";
+    /// <summary>Minutes between scans of every connected folder, watched or not; zero or less for never. 15 unless set.</summary>
+    public const string ScanEveryMinutesKey = "Engine:ScanEveryMinutes";
+
+    private const double ScanEveryMinutes = 15;
 
     /// <summary>How long changes must have been quiet before the scan.</summary>
     internal static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2);
@@ -44,12 +47,17 @@ internal sealed partial class LiveFolders(
     private static readonly TimeSpan s_tick = TimeSpan.FromSeconds(1);
     private const int TicksBetweenLooks = 5;
 
-    private readonly Dictionary<string, IDisposable> _watches = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IFolderWatch> _watches = new(StringComparer.OrdinalIgnoreCase);
+
+    // Whether a volume may be watched, for as long as it stays connected: asked once, since asking opens the volume.
+    private readonly Dictionary<Guid, bool> _mayBeWatched = [];
+    private readonly TimeSpan _scanEvery = ScanEvery(configuration, logger);
     private readonly HashSet<string> _refused = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<string> _lost = new();
     private readonly Settling _settling = new(Quiet, Longest);
-    private long _unwatchedScanned;
-    private bool _unwatched;
+    private long _scanned = time.GetTimestamp();        // the scan at start-up is the first
+    private bool _connected;
+    private bool _scanNow;
 
     /// <summary>The folders watched now. For tests.</summary>
     internal IReadOnlyCollection<string> Watched => [.. _watches.Keys];
@@ -61,7 +69,7 @@ internal sealed partial class LiveFolders(
             return;
         }
 
-        _unwatchedScanned = time.GetTimestamp();     // the scan at start-up covers them
+        _scanned = time.GetTimestamp();
         try
         {
             using var timer = new PeriodicTimer(s_tick, time);
@@ -115,9 +123,13 @@ internal sealed partial class LiveFolders(
         var known = database.Read(connection => VolumeStore.ListVolumes(connection)).ToDictionary(volume => volume.VolumeId);
         var roots = database.Read(connection => VolumeStore.ListRoots(connection));
 
+        foreach (var left in _mayBeWatched.Keys.Where(volume => !mounts.ContainsKey(volume)).ToList())
+        {
+            _mayBeWatched.Remove(left);
+        }
+
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var mayBeWatched = new Dictionary<Guid, bool>();
-        var unwatched = false;
+        var connected = false;
         foreach (var root in roots)
         {
             if (!mounts.TryGetValue(root.VolumeId, out var mount) || !known.TryGetValue(root.VolumeId, out var volume))
@@ -125,20 +137,19 @@ internal sealed partial class LiveFolders(
                 continue;       // away: watched again when it is back
             }
 
-            if (!mayBeWatched.TryGetValue(root.VolumeId, out var may))
+            connected = true;
+            if (!_mayBeWatched.TryGetValue(root.VolumeId, out var may))
             {
-                mayBeWatched[root.VolumeId] = may = watching.MayBeWatched(volume);
+                _mayBeWatched[root.VolumeId] = may = watching.MayBeWatched(volume);
             }
 
             if (may)
             {
                 wanted.Add(Path.Join(mount, root.RelativePath));
             }
-            else
-            {
-                unwatched = true;
-            }
         }
+
+        _connected = connected;
 
         foreach (var gone in _watches.Keys.Where(directory => !wanted.Contains(directory)).ToList())
         {
@@ -148,9 +159,18 @@ internal sealed partial class LiveFolders(
         _refused.IntersectWith(wanted);
         foreach (var directory in wanted)
         {
-            if (_watches.ContainsKey(directory))
+            if (_watches.TryGetValue(directory, out var kept))
             {
-                continue;
+                if (kept.IsStillThere())
+                {
+                    continue;
+                }
+
+                // Renamed, moved or replaced, and Windows said nothing: the watch is on some other
+                // folder now. Its photos are no longer here, whatever is at this path instead.
+                Release(directory);
+                _scanNow = true;
+                LogFolderMoved();
             }
 
             try
@@ -165,22 +185,20 @@ internal sealed partial class LiveFolders(
             catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
             {
                 // The folder is gone or may not be opened. Said once; scanned with the others meanwhile.
-                unwatched = true;
                 if (_refused.Add(directory))
                 {
                     LogNotWatched(ex);
                 }
             }
         }
-
-        _unwatched = unwatched;
     }
 
     /// <summary>Asks for a scan when one is due. Internal so tests need not wait for the timer.</summary>
     internal void Act()
     {
         var now = time.GetTimestamp();
-        var scan = false;
+        var scan = _scanNow;
+        _scanNow = false;
         while (_lost.TryDequeue(out var directory))
         {
             // What happened since the watch was lost is not known. The next look watches it again, if it is still there.
@@ -194,17 +212,35 @@ internal sealed partial class LiveFolders(
 
         scan |= _settling.Due(now, time);
 
-        var minutes = configuration.GetValue(UnwatchedScanMinutesKey, 15.0);
-        if (minutes > 0 && time.GetElapsedTime(_unwatchedScanned, now) >= TimeSpan.FromMinutes(minutes))
+        if (_scanEvery > TimeSpan.Zero && time.GetElapsedTime(_scanned, now) >= _scanEvery)
         {
-            _unwatchedScanned = now;
-            scan |= _unwatched;
+            scan |= _connected;
         }
 
         if (scan)
         {
+            _scanned = now;
             ingestion.RequestScan();
         }
+    }
+
+    /// <summary>Read once: a setting that is not a number must not stop the engine a second after it starts.</summary>
+    private static TimeSpan ScanEvery(IConfiguration configuration, ILogger logger)
+    {
+        var text = configuration[ScanEveryMinutesKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return TimeSpan.FromMinutes(ScanEveryMinutes);
+        }
+
+        if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var minutes) &&
+            double.IsFinite(minutes) && minutes < TimeSpan.MaxValue.TotalMinutes)
+        {
+            return TimeSpan.FromMinutes(Math.Max(minutes, 0));
+        }
+
+        LogSettingNotANumber(logger, ScanEveryMinutesKey, ScanEveryMinutes);
+        return TimeSpan.FromMinutes(ScanEveryMinutes);
     }
 
     private void Release(string directory)
@@ -223,6 +259,12 @@ internal sealed partial class LiveFolders(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The watch on a folder was lost; scanning, and watching again if it is still there")]
     private partial void LogWatchLost();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A watched folder is no longer the folder that was watched (renamed, moved or replaced); scanning")]
+    private partial void LogFolderMoved();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Key} is not a number of minutes; using {Minutes}")]
+    private static partial void LogSettingNotANumber(ILogger logger, string key, double minutes);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not check which folders to watch")]
     private partial void LogLookFailed(Exception exception);

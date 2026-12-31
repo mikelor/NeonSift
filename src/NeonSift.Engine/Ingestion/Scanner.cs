@@ -7,7 +7,7 @@ namespace NeonSift.Engine.Ingestion;
 /// The Discover and Stat stages: walks a watched folder and brings the catalog in line with
 /// what is on disk, using only directory listings. No file is opened here.
 /// </summary>
-internal sealed partial class Scanner(CatalogDatabase database, TimeProvider time, ILogger<Scanner> logger)
+internal sealed partial class Scanner(CatalogDatabase database, CatalogOptions options, TimeProvider time, ILogger<Scanner> logger)
 {
     private const int BatchSize = 500;
 
@@ -56,7 +56,12 @@ internal sealed partial class Scanner(CatalogDatabase database, TimeProvider tim
 
                         if (entry.IsDirectory)
                         {
-                            pending.Push(entry.FullPath);
+                            // The engine's own folder, when a watched folder holds it: its thumbnails are not photos.
+                            if (!FolderChange.IsWithin(entry.FullPath, options.DataDirectory))
+                            {
+                                pending.Push(entry.FullPath);
+                            }
+
                             continue;
                         }
 
