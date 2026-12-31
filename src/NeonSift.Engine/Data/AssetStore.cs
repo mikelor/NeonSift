@@ -691,10 +691,11 @@ internal static class AssetStore
         return found;
     }
 
-    /// <summary>How many assets the catalog holds under a watched folder.</summary>
+    /// <summary>How many photos the catalog holds under a watched folder: as the grid counts them, a RAW and its JPEG once.</summary>
     public static long CountUnder(SqliteConnection connection, Guid volumeId, string relativeRoot)
     {
-        using var command = connection.Command("SELECT COUNT(*) FROM Assets WHERE VolumeId = @volume");
+        // From the filters' index, which holds the shown photos with their drive and path: the table itself is not read.
+        using var command = connection.Command($"SELECT COUNT(*) FROM Assets INDEXED BY IX_Assets_Filter WHERE {PairStore.Shown} AND VolumeId = @volume");
         command.With("@volume", volumeId.ToDbText());
         if (VolumeStore.PathRange(relativeRoot) is { } range)
         {

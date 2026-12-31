@@ -102,12 +102,19 @@ internal sealed partial class IngestionService(
                 offlineRoots = await RunPipelineAsync(counters, run).ConfigureAwait(false);
 
                 // Again now that every file was read: one that failed, or was renamed or lost, hides nothing.
-                LogPaired(await database.WriteAsync(PairStore.Refresh, run.Token).ConfigureAwait(false));
+                LogPaired(await database.WriteAsync((connection, transaction) => PairStore.Refresh(connection, transaction, run.Token), run.Token).ConfigureAwait(false));
 
                 // Now that every file found has been hashed: photos in albums that were lost sight of.
                 if (database.Read(MarkedPhotoStore.AnyLost))
                 {
-                    var found = await database.WriteAsync(MarkedPhotoStore.Reattach, run.Token).ConfigureAwait(false);
+                    // Found again as one file of a pair, the other file is in its albums and under its tags too.
+                    var found = await database.WriteAsync(
+                        (connection, transaction) =>
+                        {
+                            var attached = MarkedPhotoStore.Reattach(connection, transaction);
+                            PairStore.Share(connection, transaction);
+                            return attached;
+                        }, run.Token).ConfigureAwait(false);
                     LogReattached(found);
                 }
             }
@@ -148,7 +155,7 @@ internal sealed partial class IngestionService(
         try
         {
             // A catalog from before pairs (migration 014) has them from here on, with or without a scan.
-            LogPaired(await database.WriteAsync(PairStore.Refresh, stoppingToken).ConfigureAwait(false));
+            LogPaired(await database.WriteAsync((connection, transaction) => PairStore.Refresh(connection, transaction, stoppingToken), stoppingToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -255,7 +262,8 @@ internal sealed partial class IngestionService(
                     () => !context.IsVolumeGone(root.VolumeId), cancellationToken).ConfigureAwait(false);
 
                 // The files of this folder are known now, long before they are read: a RAW goes behind its JPEG at once.
-                await database.WriteAsync(PairStore.Refresh, cancellationToken).ConfigureAwait(false);
+                // (Again when every file has been read, in RunOnceAsync: one that failed or was lost hides nothing.)
+                await database.WriteAsync((connection, transaction) => PairStore.Refresh(connection, transaction, cancellationToken), cancellationToken).ConfigureAwait(false);
             }
 
             counters.ScanningVolume = null;

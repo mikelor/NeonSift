@@ -85,6 +85,9 @@ internal static class PairTimes
             Console.WriteLine($"the tags with their counts:                               {FilterPages.Time(() => database.Read(c => TagStore.List(c)))}");
             Console.WriteLine($"the first page of that album:                             {FilterPages.Time(() => database.Read(c => new FilteredLists(database).Page(c, new PhotoFilter(Album: album), 0, 100)))}");
             Console.WriteLine($"the first page of that tag:                               {FilterPages.Time(() => database.Read(c => new FilteredLists(database).Page(c, new PhotoFilter(Tags: [tag]), 0, 100)))}");
+            Console.WriteLine($"look again with those 50,000 in an album and under a tag: {FilterPages.Time(() => database.WriteAsync(PairStore.Refresh, CancellationToken.None).GetAwaiter().GetResult())}");
+            Console.WriteLine($"of which the sharing of albums and tags:                  {FilterPages.Time(() => database.WriteAsync(PairStore.Share, CancellationToken.None).GetAwaiter().GetResult())}");
+            Console.WriteLine($"the photo count of one watched folder:                    {FilterPages.Time(() => database.Read(c => AssetStore.CountUnder(c, volumes[0], @"Users\someone\Pictures")))}");
             watch.Restart();
             await database.WriteDurablyAsync((c, t) => AlbumStore.Remove(c, t, album, many), CancellationToken.None);
             Console.WriteLine($"take them out of the album again:                         {watch.Elapsed.TotalMilliseconds:F0}  (once)");

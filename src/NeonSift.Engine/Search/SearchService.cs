@@ -295,7 +295,9 @@ internal sealed partial class SearchService(
         }
         else
         {
-            var assetId = request.SimilarToAssetId!.Value;
+            // Asked of a RAW that is behind its JPEG: the photo is the JPEG, and it is the one compared with.
+            var like = request.SimilarToAssetId!.Value;
+            var assetId = database.Read(connection => PairStore.ShownOf(connection, like)) ?? like;
             var stored = snapshot.VectorOf(assetId);
             if (stored.IsEmpty)
             {

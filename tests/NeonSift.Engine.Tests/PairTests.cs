@@ -83,6 +83,7 @@ public sealed class PairTests : IAsyncDisposable
         Assert.Equal(("IMG_0002.rw2", "raw:rw2", 4096L, false), (paired.FileName, paired.MediaType, paired.FileSizeBytes, paired.IsMissing));
 
         // Counted once everywhere a person is told how many: the status, the identifiers of a selection, the details.
+        Assert.Equal(2, Assert.Single(await client.GetRootsAsync(Token)).Photos);      // the folder's own count, on the Folders screen
         var idle = Assert.IsType<Idle>(await client.GetIngestionStatusAsync(Token));
         Assert.Equal((2, 2), (idle.Assets, idle.Browsable));
         var ids = await client.GetAssetIdsBetweenAsync(photos["IMG_0001.JPG"].AssetId, photos["img_0002.jpg"].AssetId, 0, 100, cancellationToken: Token);
@@ -245,6 +246,31 @@ public sealed class PairTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_file_of_albums_that_names_the_jpeg_alone_puts_the_raw_in_the_album_too()
+    {
+        Jpeg("trip/pair.jpg");
+        Raw("trip/pair.cr2", 1);
+        var client = _factory.CreateNeonSiftClient();
+        await client.AddRootAsync(_photos.Path, Token);
+        var pair = (await ListedAsync(client, scan: false, "pair.jpg"))["pair.jpg"];
+        var album = await client.CreateAlbumAsync("Trip", Token);
+        await client.AddToAlbumAsync(album.AlbumId, [pair.AssetId], Token);
+
+        // As a file written before the RAW was beside the JPEG: it lists the JPEG only.
+        var kept = JsonSerializer.Deserialize(await client.ExportKeepAsync(Token), NeonSiftJsonContext.Default.KeepFile)!;
+        var jpeg = kept.Photos.Single(photo => photo.Path.EndsWith(".jpg", StringComparison.Ordinal));
+        var alone = kept with { Photos = [jpeg], Albums = [kept.Albums.Single() with { Photos = [jpeg.Photo] }] };
+        await client.DeleteAlbumAsync(album.AlbumId, Token);
+        await client.ImportKeepAsync(JsonSerializer.Serialize(alone, NeonSiftJsonContext.Default.KeepFile), Token);
+
+        Assert.Equal(2, JsonSerializer.Deserialize(await client.ExportKeepAsync(Token), NeonSiftJsonContext.Default.KeepFile)!.Albums.Single().Photos.Count);
+        File.Delete(_photos.Combine("trip/pair.jpg"));
+        await ListedAsync(client, scan: true, "pair.jpg", "pair.cr2");
+        var back = Assert.Single(await client.GetAlbumsAsync(Token));
+        Assert.Equal(["pair.cr2"], (await client.GetAssetsAsync(filter: new PhotoFilter(Album: back.AlbumId), cancellationToken: Token)).Items.Select(photo => photo.FileName));
+    }
+
+    [Fact]
     public async Task A_search_by_name_finds_a_pair_once_also_by_the_name_of_its_raw()
     {
         Jpeg("trip/harbor.jpg");
@@ -388,6 +414,112 @@ public sealed class PairTests : IAsyncDisposable
             }, Token);
         Assert.Equal(2, again);
         Assert.Equal(7, database.Read(Sides).Count(side => side.Value is not null));
+    }
+
+    private static List<string> In(SqliteConnection connection, string table)
+    {
+        using var command = connection.Command($"SELECT a.RelativePath FROM {table} p JOIN MarkedPhotos m ON m.PhotoId = p.PhotoId JOIN Assets a ON a.AssetId = m.AssetId ORDER BY a.RelativePath;");
+        using var reader = command.ExecuteReader();
+        var paths = new List<string>();
+        while (reader.Read())
+        {
+            paths.Add(reader.GetString(0));
+        }
+
+        return paths;
+    }
+
+    [Fact]
+    public async Task Every_file_of_a_pair_is_in_what_any_of_them_is_in_however_and_whenever_it_got_there()
+    {
+        await using var database = Open();
+        var now = DateTimeOffset.UtcNow;
+
+        // Three files that become one photo, each somewhere the others are not: one RAW in an album, the other under a tag.
+        var (album, jpeg) = await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                var cr2 = Add(connection, transaction, @"d\one.cr2", "raw:cr2");
+                var dng = Add(connection, transaction, @"d\one.dng", "raw:dng");
+                var shown = Add(connection, transaction, @"d\one.jpg", "jpeg");
+                var made = AlbumStore.Create(connection, transaction, "Trip", now)!.Value;
+                AlbumStore.Add(connection, transaction, made, [cr2], now);
+                TagStore.Add(connection, transaction, "keep", [dng]);
+                Assert.Equal(2, PairStore.Refresh(connection, transaction));
+                return (made, shown);
+            }, Token);
+        Assert.Equal([@"d\one.cr2", @"d\one.dng", @"d\one.jpg"], database.Read(connection => In(connection, "AlbumPhotos")));
+        Assert.Equal([@"d\one.cr2", @"d\one.dng", @"d\one.jpg"], database.Read(connection => In(connection, "PhotoTags")));
+        Assert.Equal(1, database.Read(connection => AlbumStore.Get(connection, album))!.Photos);
+        Assert.Equal(1, database.Read(connection => TagStore.List(connection)).Single().Photos);
+
+        // A mark that reaches the JPEG after the pair is there, as a lost photo found again does and a file read in:
+        // not through AlbumStore.Add. The next look puts the RAW files where the JPEG is.
+        await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                using var second = connection.Command(
+                    """
+                    INSERT INTO Albums (Name, CreatedUtc) VALUES ('Later', '2026-01-01T00:00:00.0000000Z');
+                    INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc)
+                    SELECT (SELECT AlbumId FROM Albums WHERE Name = 'Later'), PhotoId, '2026-01-01T00:00:00.0000000Z' FROM MarkedPhotos WHERE AssetId = @jpeg;
+                    """, transaction);
+                second.With("@jpeg", jpeg).ExecuteNonQuery();
+                Assert.Equal(0, PairStore.Refresh(connection, transaction));        // no pair changed, and still
+                return 0;
+            }, Token);
+        Assert.Equal(6, database.Read(connection => In(connection, "AlbumPhotos")).Count);
+        Assert.Equal(0, await database.WriteAsync(PairStore.Share, Token));          // and nothing more the next time
+
+        // A pair nobody put anywhere gets no mark: only what is used is kept track of.
+        await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                Add(connection, transaction, @"d\two.cr2", "raw:cr2");
+                Add(connection, transaction, @"d\two.jpg", "jpeg");
+                return PairStore.Refresh(connection, transaction);
+            }, Token);
+        Assert.Equal(3L, database.Read(connection => (long)connection.Command("SELECT COUNT(*) FROM MarkedPhotos;").ExecuteScalar()!));
+    }
+
+    [Fact]
+    public async Task Many_pairs_at_once_go_into_an_album_with_their_raw_files_and_a_first_look_can_be_given_up()
+    {
+        await using var database = Open();
+        var now = DateTimeOffset.UtcNow;
+        var jpegs = await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                var ids = new List<long>();
+                for (var i = 0; i < 1200; i++)
+                {
+                    ids.Add(Add(connection, transaction, $@"d\{i}.jpg", "jpeg"));
+                    Add(connection, transaction, $@"d\{i}.nef", "raw:nef");
+                }
+
+                return ids;
+            }, Token);
+
+        // Given up part way: nothing of it is kept, and the next look does all of it.
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => database.WriteAsync((connection, transaction) => PairStore.Refresh(connection, transaction, stopped.Token), Token));
+        Assert.Equal(2400, database.Read(AssetStore.CountAll));
+        Assert.Equal(1200, await database.WriteAsync(PairStore.Refresh, Token));
+
+        // More than are asked about one at a time (PairStore.BehindOf).
+        var album = await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                var made = AlbumStore.Create(connection, transaction, "All", now)!.Value;
+                Assert.Equal((1200, 0, 0), AlbumStore.Add(connection, transaction, made, jpegs, now));
+                return made;
+            }, Token);
+        Assert.Equal(1200, database.Read(connection => AlbumStore.Get(connection, album))!.Photos);
+        Assert.Equal(2400, database.Read(connection => In(connection, "AlbumPhotos")).Count);
+        Assert.Equal((600, 0, 0), await database.WriteAsync((connection, transaction) => AlbumStore.Remove(connection, transaction, album, jpegs.Take(600)), Token));
+        Assert.Equal(1200, database.Read(connection => In(connection, "AlbumPhotos")).Count);
     }
 
     [Fact]

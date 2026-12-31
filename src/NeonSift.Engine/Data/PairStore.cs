@@ -52,7 +52,11 @@ internal static class PairStore
     /// person did with either was done with the photo.
     /// </summary>
     /// <returns>How many rows changed.</returns>
-    public static int Refresh(SqliteConnection connection, SqliteTransaction transaction)
+    public static int Refresh(SqliteConnection connection, SqliteTransaction transaction) => Refresh(connection, transaction, CancellationToken.None);
+
+    /// <inheritdoc cref="Refresh(SqliteConnection, SqliteTransaction)"/>
+    /// <param name="cancellationToken">Looked at every thousand rows written: the first time over a large catalog takes seconds, and the engine may be closing. Nothing is kept of a pass that is given up.</param>
+    public static int Refresh(SqliteConnection connection, SqliteTransaction transaction, CancellationToken cancellationToken)
     {
         var shown = new Dictionary<string, (int Rank, long AssetId)>(StringComparer.OrdinalIgnoreCase);
         var raws = new List<(string Name, long AssetId, long? Now)>();
@@ -100,7 +104,6 @@ internal static class PairStore
             changed += set.ExecuteNonQuery();
         }
 
-        HashSet<long>? marked = null;
         foreach (var (name, id, now) in raws)
         {
             long? wanted = shown.TryGetValue(name, out var best) ? best.AssetId : null;
@@ -111,62 +114,112 @@ internal static class PairStore
 
             (to.Value, row.Value) = ((object?)wanted ?? DBNull.Value, id);
             changed += set.ExecuteNonQuery();
-            if (wanted is { } with)
+            if (changed % 1000 == 0)
             {
-                // Only when one of them was ever put in an album or tagged, which most never were: read once, not asked per pair.
-                marked ??= Marked(connection, transaction);
-                if (marked.Contains(id) || marked.Contains(with))
-                {
-                    Share(connection, transaction, id, with);
-                }
+                cancellationToken.ThrowIfCancellationRequested();
             }
         }
 
+        Share(connection, transaction);
         return changed;
     }
 
-    private static HashSet<long> Marked(SqliteConnection connection, SqliteTransaction transaction)
+    /// <summary>
+    /// What any file of a pair is in or under, every file of it is: its albums and its tags. A
+    /// pair is one photo, and whichever of its files is shown next must still be where the
+    /// person put the photo. Over every pair and every time, not only as a pair forms: a mark
+    /// can reach one file later, when a lost photo is found again
+    /// (<see cref="MarkedPhotoStore.Reattach"/>) or a file of albums and tags is read in, and
+    /// one RAW of several may have been somewhere the others were not.
+    /// </summary>
+    /// <returns>How many memberships were added.</returns>
+    public static int Share(SqliteConnection connection, SqliteTransaction transaction)
     {
-        using var command = connection.Command("SELECT AssetId FROM MarkedPhotos WHERE AssetId IS NOT NULL;", transaction);
-        using var reader = command.ExecuteReader();
-        var marked = new HashSet<long>();
-        while (reader.Read())
-        {
-            marked.Add(reader.GetInt64(0));
-        }
-
-        return marked;
-    }
-
-    // What either is in or under, the other is too.
-    private static void Share(SqliteConnection connection, SqliteTransaction transaction, long one, long other)
-    {
-        if (MarkedPhotoStore.Mark(connection, transaction, one) is not { } first || MarkedPhotoStore.Mark(connection, transaction, other) is not { } second)
-        {
-            return;
-        }
-
+        // Only a file that is in an album or under a tag gives the others of its pair a mark.
+        const string Used = "(EXISTS (SELECT 1 FROM AlbumPhotos WHERE PhotoId = m.PhotoId) OR EXISTS (SELECT 1 FROM PhotoTags WHERE PhotoId = m.PhotoId))";
+        const string Pairs = "FROM Assets b INDEXED BY IX_Assets_Behind";
+        var added = 0;
         foreach (var sql in new[]
         {
-            "INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc) SELECT AlbumId, @to, AddedUtc FROM AlbumPhotos WHERE PhotoId = @from ON CONFLICT DO NOTHING;",
-            "INSERT INTO PhotoTags (TagId, PhotoId) SELECT TagId, @to FROM PhotoTags WHERE PhotoId = @from ON CONFLICT DO NOTHING;",
+            // The shown file is marked when a file behind it is used; then the files behind a used shown file. In
+            // that order, so that of two RAW files the second gets what only the first was in.
+            $"""
+             INSERT INTO MarkedPhotos (AssetId, VolumeId, RelativePath, ContentHash)
+             SELECT s.AssetId, s.VolumeId, s.RelativePath, s.ContentHash
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.AssetId JOIN Assets s ON s.AssetId = b.PairedWith
+             WHERE b.PairedWith IS NOT NULL AND {Used}
+             ON CONFLICT (AssetId) DO NOTHING;
+             """,
+            $"""
+             INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc)
+             SELECT p.AlbumId, s.PhotoId, p.AddedUtc
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.AssetId JOIN AlbumPhotos p ON p.PhotoId = m.PhotoId JOIN MarkedPhotos s ON s.AssetId = b.PairedWith
+             WHERE b.PairedWith IS NOT NULL
+             ON CONFLICT DO NOTHING;
+             """,
+            $"""
+             INSERT INTO PhotoTags (TagId, PhotoId)
+             SELECT p.TagId, s.PhotoId
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.AssetId JOIN PhotoTags p ON p.PhotoId = m.PhotoId JOIN MarkedPhotos s ON s.AssetId = b.PairedWith
+             WHERE b.PairedWith IS NOT NULL
+             ON CONFLICT DO NOTHING;
+             """,
+            $"""
+             INSERT INTO MarkedPhotos (AssetId, VolumeId, RelativePath, ContentHash)
+             SELECT b.AssetId, b.VolumeId, b.RelativePath, b.ContentHash
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.PairedWith
+             WHERE b.PairedWith IS NOT NULL AND {Used}
+             ON CONFLICT (AssetId) DO NOTHING;
+             """,
+            $"""
+             INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc)
+             SELECT p.AlbumId, h.PhotoId, p.AddedUtc
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.PairedWith JOIN AlbumPhotos p ON p.PhotoId = m.PhotoId JOIN MarkedPhotos h ON h.AssetId = b.AssetId
+             WHERE b.PairedWith IS NOT NULL
+             ON CONFLICT DO NOTHING;
+             """,
+            $"""
+             INSERT INTO PhotoTags (TagId, PhotoId)
+             SELECT p.TagId, h.PhotoId
+             {Pairs} JOIN MarkedPhotos m ON m.AssetId = b.PairedWith JOIN PhotoTags p ON p.PhotoId = m.PhotoId JOIN MarkedPhotos h ON h.AssetId = b.AssetId
+             WHERE b.PairedWith IS NOT NULL
+             ON CONFLICT DO NOTHING;
+             """,
         })
         {
-            foreach (var (from, into) in new[] { (first, second), (second, first) })
-            {
-                using var copy = connection.Command(sql, transaction);
-                copy.With("@from", from).With("@to", into).ExecuteNonQuery();
-            }
+            using var command = connection.Command(sql, transaction);
+            var rows = command.ExecuteNonQuery();
+            added += sql.Contains("INTO MarkedPhotos", StringComparison.Ordinal) ? 0 : rows;
         }
+
+        return added;
     }
 
     /// <summary>The files behind some photos, for putting them where their photo is put: in an album, under a tag.</summary>
     public static List<long> BehindOf(SqliteConnection connection, SqliteTransaction? transaction, IEnumerable<long> assetIds)
     {
+        var behind = new List<long>();
+        var asked = assetIds as IReadOnlyCollection<long> ?? [.. assetIds];
+        if (asked.Count > 500)
+        {
+            // Many at once: every file that is behind another, read once from its index, in place of a question a photo.
+            var wanted = asked as IReadOnlySet<long> ?? asked.ToHashSet();
+            using var all = connection.Command("SELECT AssetId, PairedWith FROM Assets INDEXED BY IX_Assets_Behind WHERE PairedWith IS NOT NULL;", transaction);
+            using var rows = all.ExecuteReader();
+            while (rows.Read())
+            {
+                if (wanted.Contains(rows.GetInt64(1)))
+                {
+                    behind.Add(rows.GetInt64(0));
+                }
+            }
+
+            return behind;
+        }
+
         using var command = connection.Command("SELECT AssetId FROM Assets WHERE PairedWith = @id;", transaction);
         var id = command.Parameters.Add("@id", SqliteType.Integer);
-        var behind = new List<long>();
-        foreach (var assetId in assetIds)
+        foreach (var assetId in asked)
         {
             id.Value = assetId;
             using var reader = command.ExecuteReader();
@@ -200,6 +253,13 @@ internal static class PairStore
         }
 
         return shown;
+    }
+
+    /// <summary>The file a file is behind, or null when it is behind none (or there is no such file).</summary>
+    public static long? ShownOf(SqliteConnection connection, long assetId)
+    {
+        using var command = connection.Command("SELECT PairedWith FROM Assets WHERE AssetId = @id;");
+        return command.With("@id", assetId).ExecuteScalar() as long?;
     }
 
     /// <summary>Every file that is behind another, with the one it is behind: for a name that found the RAW, which is shown as its photo.</summary>

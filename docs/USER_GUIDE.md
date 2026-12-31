@@ -95,6 +95,10 @@ its tags. Files in two different folders are two photos, and so is a picture you
 as PNG or TIFF. The screens do not yet say which photos are such pairs, or name the RAW
 file; both files are untouched on your disk.
 
+If you move one of the two files to another folder and leave the other, they are two
+photos from the next scan on, and an album or tag the photo had then lists both. Take out
+the one you do not want there.
+
 ## Browse
 
 **Photos** shows everything, newest first, grouped by month. Scroll, or select a photo to

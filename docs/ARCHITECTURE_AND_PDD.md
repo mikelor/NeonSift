@@ -102,7 +102,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
 | Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured |
-| Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
+| Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs can pass 10 ms. The target stands, and it is to be measured again over HTTP on the 100,000-photo library when the screens of #176 are built. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
 
 Sprint 12, the whole pipeline on 100,000 photos. X2 Elite (12 cores, 64 GB), native
 engine, NPU (`qnn-htp`), mains power; the library on one internal SSD and the engine's data
@@ -1820,7 +1820,9 @@ both names are known, before either is read) and after every file of a scan has 
 writes only the rows that differ, so nothing is trusted from the last time: a row put behind
 another by anything else is set free. `PairedWith` refers to `Assets` with `ON DELETE SET
 NULL`: when a JPEG's row is deleted its RAW is a photo again at once. A failure at start is
-logged and the next scan tries again.
+logged and the next scan tries again. The pass looks at its cancellation token every
+thousand rows it writes, so an engine that is closing does not wait for a first pass over a
+large catalog; a pass given up leaves nothing behind.
 
 **What treats a pair as one photo:**
 
@@ -1831,7 +1833,9 @@ logged and the next scan tries again.
 | A filter on the kind of file | finds a pair by either file: `raw:cr3` and **any RAW** find the JPEG with a RAW behind it, `jpeg` finds it too. The kinds to choose from include a kind that is only ever behind a JPEG |
 | Search by description | the index holds shown photos only (`SearchIndex`), so no pair is returned twice. With a filter on a RAW kind, `PairStore.ShownWithKind` adds the photos with such a file behind them to what a scan may return |
 | Search by name | `PhotoNames` still holds every file. A hit on a file behind another is returned as its photo (`PairStore.ShownFor`), once: `IMG_0001.CR2` finds the pair |
-| Albums and tags | hold **both files**, and count the pair once. `AlbumStore.Add` and `TagStore.Add` put the files behind a photo with it, `Remove` takes them out with it, and neither counts them. So when the JPEG is deleted, the RAW that takes its place is still in the album. When a pair forms, what either file was in or under the other gets too (`PairStore.Share`) |
+| A watched folder's count | `RootInfo.Photos` (`AssetStore.CountUnder`) counts photos as the grid does, read from `IX_Assets_Filter` |
+| Albums and tags | hold **every file of the pair**, and count it once. `AlbumStore.Add` and `TagStore.Add` put the files behind a photo with it, `Remove` takes them out with it, and neither counts them. So when the JPEG is deleted, the RAW that takes its place is still in the album. `PairStore.Share` keeps it so however a file got there: every time pairs are looked for, after a lost photo is found again (`MarkedPhotoStore.Reattach`) and after a file of albums and tags is read in, each file of a pair is given the albums and tags of the others, in a few statements over all pairs. A pair nobody put anywhere gets no row in `MarkedPhotos` |
+| Find similar | asked of a file that is behind another, the search compares with the photo it is behind (`PairStore.ShownOf`): the index holds no vector for the hidden file |
 | The file of albums and tags | lists both files of a pair (8.5, `KeepStore`): it is a list of files |
 | Identical files | unchanged: that screen is about files, and lists a RAW behind a JPEG if it has a copy |
 | A photo's details | `AssetInfo.Paired` lists the files behind it (`PairedFile`: id, name, kind, size, missing), in lists, batches, search hits and the single photo. Absent when there are none |
@@ -1839,6 +1843,16 @@ logged and the next scan tries again.
 A file behind another still answers when asked for by its id (details, thumbnail, original),
 so the screens of #176 can show and reveal it. A stretch of a selection that begins or ends
 at such an id says so in `NotListed`.
+
+**A pair that is split without a deletion is two photos everywhere, also in its albums.**
+Move `IMG.JPG` to another folder and leave `IMG.CR2`: the next scan frees the RAW, and an
+album the pair was in lists both files, where it listed one photo; each of its tags counts
+one more. This is decided, not overlooked. The other choice, taking the RAW out when it is
+freed, cannot tell a JPEG that was moved from one that was deleted until the scan has read
+every file, and would take out of an album the only file left of a photo whenever it guessed
+wrong; and a RAW that a person added by itself before its JPEG arrived is not told apart
+from one that was only ever behind. Listing a photo twice is seen and undone with one
+**Remove from album**; losing it from an album is not seen. The user guide says so.
 
 **Measured** with `measure-pairs` (`PairTimes`), a made-up catalog of 100,000 photos, then
 the same with a RAW beside each of its 50,117 JPEGs (150,117 files); Snapdragon X2 Elite on
@@ -1863,14 +1877,20 @@ also asks which photos have a RAW behind them.
 
 With the pairs in place: the files behind a page of 100 photos 0.1 ms, behind 5,000 photos
 9 ms; which photos have a RAW behind them 6 ms; which photo each hidden file is 7 ms; the
-status's counts 42 ms. Once each: finding the 50,117 pairs for the first time **4.9 s** (one
-transaction, which a scan's writes wait for; it happens once per catalog, and during a first
-scan folder by folder); adding 50,000 photos to an album with their RAW files 1.2 s, tagging
-them 1.0 s, taking them out 0.35 s; the albums with their counts 61 ms and the tags 25 ms;
-the first page of that album 80 ms and of that tag 84 ms. Deleting the 75,008 files of one
-drive took 6.0 s, against 4.3 s on the catalog before migration 014 (which had no album or
-tag on them): each deleted row now also asks which rows were behind it. Opening a catalog
-of 75,109 files with migration 014 took 0.6 s.
+status's counts 42 ms; the photo count of a watched folder of 50,000 photos 27 ms (it was
+244 ms read from the table, before it was read from the filters' index). Once each: finding
+the 50,117 pairs for the first time **4.9 s** (one transaction, which a scan's writes wait
+for and which can be given up; it happens once per catalog, and during a first scan folder
+by folder); adding 50,000 photos to an album with their RAW files 1.0 s, tagging them
+0.85 s, taking them out 0.22 s (the files behind more than 500 photos are read in one pass,
+`PairStore.BehindOf`; asked one photo at a time these were 1.2 s, 1.0 s and 0.35 s); the
+albums with their counts 53 ms and the tags 22 ms; the first page of that album 75 ms and of
+that tag 82 ms. With those 50,000 pairs in an album and under a tag, looking for pairs with
+nothing to change takes 369 ms (median, slowest 386), of which 206 ms is the sharing of
+albums and tags: it is paid after every scan, in the writer. Deleting the 75,008 files of
+one drive took 5.6 to 6.0 s, against 4.3 s on the catalog before migration 014 (which had no
+album or tag on them): each deleted row now also asks which rows were behind it. Opening a
+catalog of 75,109 files with migration 014 took 0.6 s.
 
 **Not done, and not tried:** the screens (#176); a pair across folders; a pair found by the
 files' contents; a real camera's files (the tests use files named as RAW that hold no

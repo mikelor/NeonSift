@@ -109,6 +109,7 @@ internal static class RootEndpoints
 
                     // One that was in an album may be in another watched folder too.
                     MarkedPhotoStore.Reattach(connection, transaction);
+                    PairStore.Share(connection, transaction);       // found again as one file of a pair: the other is where it is
                 }
 
                 return found;
