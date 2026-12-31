@@ -26,6 +26,9 @@ internal sealed class FilteredLists(CatalogDatabase database)
         return ([.. page.Where(found.ContainsKey).Select(id => found[id])], ids.Length);
     }
 
+    /// <summary>The identifiers of a stretch of what the filter lets through, in the order of its pages, and how many there are in all.</summary>
+    public long[] All(SqliteConnection connection, PhotoFilter filter) => Ids(connection, filter);
+
     private long[] Ids(SqliteConnection connection, PhotoFilter filter)
     {
         // Read before the list: a write that lands meanwhile leaves the version behind, and the next page looks again.

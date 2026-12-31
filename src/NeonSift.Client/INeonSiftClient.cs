@@ -67,6 +67,19 @@ public interface INeonSiftClient
     /// </summary>
     Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The identifiers of the photos of that same list from one photo to another, both included
+    /// and in the list's order, wherever the two are in it now. <paramref name="skip"/> counts
+    /// within the stretch. The engine caps <paramref name="take"/> at <see cref="AssetIdPage.MaxIds"/>.
+    /// </summary>
+    Task<AssetIdPage> GetAssetIdsBetweenAsync(long from, long to, int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Photos by their identifiers, in the order asked; one the library does not hold is left
+    /// out. The engine answers for at most <see cref="AssetBatch.MaxIds"/> at once.
+    /// </summary>
+    Task<IReadOnlyList<AssetInfo>> GetAssetsByIdAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default);
+
     /// <summary>The cameras and file types there are photos of.</summary>
     Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default);
 

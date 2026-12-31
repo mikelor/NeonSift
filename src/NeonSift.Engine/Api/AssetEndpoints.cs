@@ -16,6 +16,8 @@ internal static class AssetEndpoints
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/assets", ListAssetsAsync).WithName("ListAssets");
+        routes.MapGet("/assets/ids", ListAssetIds).WithName("ListAssetIds");
+        routes.MapGet("/assets/batch", GetAssetBatchAsync).WithName("GetAssetBatch");
         routes.MapGet("/assets/filters", GetFilterChoices).WithName("GetFilterChoices");
         routes.MapGet("/assets/folders", GetSubfolders).WithName("GetSubfolders");
         routes.MapGet("/assets/{assetId:long}", GetAssetAsync).WithName("GetAsset");
@@ -44,6 +46,97 @@ internal static class AssetEndpoints
             : filtered.Page(connection, filter, skip, take));
 
         return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))], total, skip));
+    }
+
+    /// <summary>
+    /// The identifiers of a stretch of the list <see cref="ListAssetsAsync"/> pages, with the
+    /// same filter and in the same order: for a selection made from one photo to another, which
+    /// holds which photos they are and needs nothing else about them.
+    /// <para>
+    /// With <paramref name="from"/> and <paramref name="to"/> the stretch is the photos from the
+    /// one to the other, both included, wherever the two are in the list now and whichever comes
+    /// first; <paramref name="skip"/> and the total are then counted within it. Where the two
+    /// are is looked up in the same reading as the identifiers, so a photo that moved since it
+    /// was clicked is still the one the stretch ends at.
+    /// </para>
+    /// </summary>
+    private static Results<Ok<AssetIdPage>, JsonHttpResult<ApiError>> ListAssetIds(
+        CatalogDatabase database, FilteredLists filtered,
+        int skip = 0, int take = 100, long? from = null, long? to = null,
+        Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
+    {
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
+        if (PhotoFilterRules.Problem(filter) is { } problem)
+        {
+            return Refused(problem);
+        }
+
+        skip = Math.Max(0, skip);
+        take = Math.Clamp(take, 1, AssetIdPage.MaxIds);
+
+        long[] ends = [.. new[] { from, to }.OfType<long>().Distinct()];
+        return TypedResults.Ok(database.Read(connection =>
+        {
+            if (filter != PhotoFilter.None)
+            {
+                // The whole filtered list is one reading already, and is kept between requests.
+                var all = filtered.All(connection, filter);
+                var (first, length, gone) = Between(ends, id => Array.IndexOf(all, id) is >= 0 and var place ? place : null, all.Length);
+                return new AssetIdPage(
+                    all.AsSpan((int)Math.Min(first + skip, all.Length), (int)Math.Clamp(length - skip, 0, take)).ToArray(), length, skip, Mark(all), gone);
+            }
+
+            // One reading for where the two photos are, the identifiers and the mark.
+            using var snapshot = connection.BeginTransaction(deferred: true);
+            var (count, mark) = AssetStore.ListMark(connection, snapshot);
+            var stretch = Between(ends, id => AssetStore.PlaceOf(connection, id, snapshot), count);
+            var ids = stretch.Length - skip > 0
+                ? AssetStore.ListIds(connection, (int)(stretch.First + skip), (int)Math.Min(take, stretch.Length - skip), snapshot)
+                : [];
+            return new AssetIdPage(ids, stretch.Length, skip, mark, stretch.Gone);
+        }));
+    }
+
+    // The stretch between two photos of a list, or the whole of it when none is named: where it
+    // begins, how long it is, and which of the two the list does not hold (then it has no length).
+    private static (long First, long Length, long[]? Gone) Between(long[] ends, Func<long, long?> placeOf, long total)
+    {
+        if (ends.Length == 0)
+        {
+            return (0, total, null);
+        }
+
+        var places = ends.Select(id => (Id: id, Place: placeOf(id))).ToArray();
+        return places.Any(end => end.Place is null)
+            ? (0, 0, [.. places.Where(end => end.Place is null).Select(end => end.Id)])
+            : (places.Min(end => end.Place!.Value), places.Max(end => end.Place!.Value) - places.Min(end => end.Place!.Value) + 1, null);
+    }
+
+    // Another mark for another list: every identifier and where it stands goes into it.
+    private static string Mark(long[] ids)
+    {
+        var hash = 14695981039346656037UL;
+        foreach (var id in ids)
+        {
+            hash = unchecked((hash ^ (ulong)id) * 1099511628211UL);
+        }
+
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{ids.Length}.{hash:x}");
+    }
+
+    /// <summary>
+    /// Photos by their identifiers, as the list gives them: what a command for selected photos
+    /// needs to know of the ones the app holds only by identifier. At most
+    /// <see cref="AssetBatch.MaxIds"/> at once.
+    /// </summary>
+    private static async Task<Ok<AssetBatch>> GetAssetBatchAsync(
+        CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken, long[]? id = null)
+    {
+        long[] asked = [.. (id ?? []).Take(AssetBatch.MaxIds)];
+        var mounts = await volumes.GetMountsAsync(cancellationToken);
+        var rows = database.Read(connection => AssetStore.ListByIds(connection, asked));
+        return TypedResults.Ok(new AssetBatch([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))]));
     }
 
     private static JsonHttpResult<ApiError> Refused(string problem) => TypedResults.Json(

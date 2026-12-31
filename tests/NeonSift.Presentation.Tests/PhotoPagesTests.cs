@@ -201,6 +201,123 @@ public sealed class PhotoPagesTests : IDisposable
     }
 
     [Fact]
+    public async Task The_photos_from_one_photo_to_another_come_from_what_is_fetched_or_else_from_the_engine_in_one_piece()
+    {
+        var client = Library(350);
+        var pages = await OpenAsync(client);
+
+        // Within the first page: nothing is asked.
+        Assert.Equal([3L, 4L, 5L], (await pages.BetweenAsync(3, 5, TestContext.Current.CancellationToken)).Ids);
+        Assert.Equal([3L, 4L, 5L], (await pages.BetweenAsync(5, 3, TestContext.Current.CancellationToken)).Ids);      // either way round
+        Assert.Equal([4L], (await pages.BetweenAsync(4, 4, TestContext.Current.CancellationToken)).Ids);
+        Assert.Empty(client.Stretches);
+
+        // To a photo on a page nobody looked at: the identifiers alone, in one request, and no page of photos.
+        client.Pages.Clear();
+        var far = await pages.BetweenAsync(91, 311, TestContext.Current.CancellationToken);
+        Assert.Equal(Enumerable.Range(91, 221).Select(id => (long)id), far.Ids);
+        Assert.Empty(far.NotListed);
+        Assert.Single(client.Stretches);
+        Assert.Empty(client.Pages);
+
+        // A photo the list does not hold: said, and nothing is made up for it.
+        var gone = await pages.BetweenAsync(3, 9999, TestContext.Current.CancellationToken);
+        Assert.Empty(gone.Ids);
+        Assert.Equal([9999L], gone.NotListed);
+    }
+
+    [Fact]
+    public async Task A_stretch_longer_than_one_answer_is_asked_for_in_as_many_as_it_takes()
+    {
+        var client = Library(AssetIdPage.MaxIds + 30, perMonth: 100_000);
+        var pages = await OpenAsync(client);
+
+        var all = (await pages.BetweenAsync(1, AssetIdPage.MaxIds + 30, TestContext.Current.CancellationToken)).Ids;
+
+        Assert.Equal(AssetIdPage.MaxIds + 30, all.Count);
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.Equal([0, AssetIdPage.MaxIds], client.Stretches.Select(asked => asked.Skip));
+    }
+
+    [Fact]
+    public async Task A_long_stretch_whose_list_changed_between_its_answers_is_read_again_from_the_start()
+    {
+        // The second answer reads a list with one more photo at the front: counted from the
+        // start it would repeat the last photo of the first answer and never reach the end.
+        var client = Library(AssetIdPage.MaxIds + 30, perMonth: 100_000);
+        var pages = await OpenAsync(client);
+        var asked = 0;
+        client.BeforeIds = () =>
+        {
+            if (++asked == 2)
+            {
+                client.Assets.Insert(0, LibraryClient.Photo(900_000, new DateTime(2026, 12, 15)));
+            }
+
+            return Task.CompletedTask;
+        };
+
+        var all = (await pages.BetweenAsync(1, AssetIdPage.MaxIds + 30, TestContext.Current.CancellationToken)).Ids;
+
+        Assert.Equal(Enumerable.Range(1, AssetIdPage.MaxIds + 30).Select(id => (long)id), all);     // whole, each once, to the photo asked for
+        Assert.Equal([0, AssetIdPage.MaxIds, 0, AssetIdPage.MaxIds], client.Stretches.Select(stretch => stretch.Skip));
+    }
+
+    [Fact]
+    public async Task A_long_stretch_is_given_up_when_the_list_never_holds_still_and_also_when_it_only_reorders()
+    {
+        var client = Library(AssetIdPage.MaxIds + 30, perMonth: 100_000);
+        var pages = await OpenAsync(client);
+        client.BeforeIds = () =>
+        {
+            // The same photos, as many as before, two of them the other way round.
+            (client.Assets[10], client.Assets[11]) = (client.Assets[11], client.Assets[10]);
+            return Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAsync<ListChangedException>(() => pages.BetweenAsync(1, AssetIdPage.MaxIds + 30, TestContext.Current.CancellationToken));
+        Assert.Equal(PhotoPages.StretchTries * 2, client.Stretches.Count);
+    }
+
+    [Fact]
+    public async Task What_a_search_found_gives_its_stretches_without_an_engine()
+    {
+        var found = PhotoPages.Found([LibraryClient.Photo(7), LibraryClient.Photo(3), LibraryClient.Photo(9)]);
+        Assert.Equal([3L, 9L], (await found.BetweenAsync(9, 3, TestContext.Current.CancellationToken)).Ids);
+        Assert.Equal([7L, 3L, 9L], (await found.BetweenAsync(7, 9, TestContext.Current.CancellationToken)).Ids);
+        var gone = await found.BetweenAsync(7, 99, TestContext.Current.CancellationToken);
+        Assert.Empty(gone.Ids);
+        Assert.Equal([99L], gone.NotListed);
+    }
+
+    [Fact]
+    public async Task A_selection_is_the_same_photos_after_the_library_moves_them_without_changing_how_many_there_are()
+    {
+        // The case a selection of places got wrong: a photo's date is read, it moves, and
+        // the number of photos is what it was, so nothing said that the places changed.
+        var client = Library(250);
+        var pages = await OpenAsync(client);
+        var counts = 0;
+        pages.CountChanged += () => counts++;
+        var selection = new PhotoSelection();
+        var chosen = pages.At(1).Asset!;
+        selection.Toggle(chosen);
+        pages.At(1).Changed += () => { };       // on screen, so that a refresh asks for it again
+
+        var moved = client.Assets[40];
+        client.Assets.RemoveAt(40);
+        client.Assets.Insert(0, moved);         // to the front: every place before 40 holds another photo
+        await pages.RefreshAsync();
+
+        Assert.Equal(0, counts);
+        Assert.NotEqual(chosen.AssetId, pages.At(1).Asset!.AssetId);
+        Assert.False(selection.IsSelected(pages.At(1).Asset));      // the photo that took its place is not selected
+        Assert.True(selection.IsSelected(pages.At(2).Asset));       // the photo that was chosen still is, where it is now
+        Assert.Equal(chosen.AssetId, pages.At(2).Asset!.AssetId);
+        Assert.Equal(1, selection.Count);
+    }
+
+    [Fact]
     public async Task Photos_leaving_shorten_the_list()
     {
         var client = Library(250);

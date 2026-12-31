@@ -13,12 +13,17 @@ namespace NeonSift.WindowsApp;
 /// app that is published. With NEONSIFT_DEBUG_HOOKS set to a folder, the window does what
 /// the lines of want.txt in that folder say and then removes the file:
 /// "snap name" saves its own picture as name.png (a locked screen shows nothing to a
-/// screenshot), "all" selects every photo, "tick 5" selects or unselects the sixth.
+/// screenshot), "all" selects every photo, "tick 5" selects or unselects the sixth, "to 250"
+/// selects from the one last ticked to the 251st as Shift with a click does, and "show 400"
+/// scrolls the 401st into view.
 /// With NEONSIFT_DEBUG_FAIL_EVERY set to n, every nth page or picture fails, to see that the
 /// grid recovers.
 /// </summary>
 internal static class DebugHooks
 {
+    // Held here: a timer nothing holds is collected, and the hooks then stop without a word.
+    private static Microsoft.UI.Dispatching.DispatcherQueueTimer? s_timer;
+
     public static void Start(Window window, Func<LibraryPage?> library)
     {
         if (Environment.GetEnvironmentVariable("NEONSIFT_DEBUG_HOOKS") is not { Length: > 0 } folder)
@@ -28,7 +33,7 @@ internal static class DebugHooks
 
         var want = Path.Combine(folder, "want.txt");
         var busy = false;
-        var timer = window.DispatcherQueue.CreateTimer();
+        var timer = s_timer = window.DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(200);
         timer.Tick += async (_, _) =>
         {
@@ -51,7 +56,13 @@ internal static class DebugHooks
                             page.Selection.All(page.Grid.ItemsSource is PhotoList list ? list.Count : 0);
                             break;
                         case ["tick", var index] when library() is { } page:
-                            page.Selection.Toggle(int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
+                            page.ToggleAt(int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
+                            break;
+                        case ["to", var index] when library() is { } page:
+                            await page.ExtendToAsync(int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
+                            break;
+                        case ["show", var index] when library() is { } page:
+                            page.Bring(int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
                             break;
                         case ["open", var index] when library() is { } page:
                             page.Open(int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));

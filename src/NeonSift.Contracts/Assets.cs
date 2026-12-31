@@ -55,3 +55,33 @@ public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Fol
 /// <param name="Total">Photos in the whole catalog, or those the filter lets through when there is one.</param>
 /// <param name="Skip">How many photos precede this page.</param>
 public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip);
+
+/// <summary>
+/// The identifiers of a stretch of the same list <see cref="AssetPage"/> is a page of, and
+/// nothing else about the photos: what a selection made from one place to another holds.
+/// </summary>
+/// <param name="Ids">The photos' identifiers, in the list's order.</param>
+/// <param name="Total">Photos in the whole list.</param>
+/// <param name="Skip">How many photos precede the stretch.</param>
+/// <param name="Revision">
+/// Stands for the list as it was when this was read: which photos are in it and in what order.
+/// A stretch too long for one answer is asked for in several, each reading the list anew; when
+/// two of them carry different revisions the list changed in between, and what they hold does
+/// not fit together.
+/// </param>
+/// <param name="NotListed">
+/// When the stretch was asked for from one photo to another: those of the two the list does
+/// not hold (any more). The answer then has no identifiers.
+/// </param>
+public sealed record AssetIdPage(IReadOnlyList<long> Ids, long Total, int Skip, string Revision = "", IReadOnlyList<long>? NotListed = null)
+{
+    /// <summary>The most identifiers one answer holds. The engine gives no more, whatever is asked for.</summary>
+    public const int MaxIds = 50_000;
+}
+
+/// <summary>Photos asked for by their identifiers, in the order asked. One the library does not hold is left out.</summary>
+public sealed record AssetBatch(IReadOnlyList<AssetInfo> Assets)
+{
+    /// <summary>The most photos one answer holds. The engine gives no more, whatever is asked for.</summary>
+    public const int MaxIds = 200;
+}

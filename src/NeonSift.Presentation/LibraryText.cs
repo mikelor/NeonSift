@@ -15,6 +15,15 @@ public static class LibraryText
     /// <summary>"3 selected".</summary>
     public static string Selected(int count) => string.Create(CultureInfo.CurrentCulture, $"{count:N0} selected");
 
+    /// <summary>Shift with a click, and the photo last ticked has left the list.</summary>
+    public const string StretchBeginGone = "The photo you selected from is no longer in this list, so only this one was selected. Select to another from here.";
+
+    /// <summary>Shift with a click on a photo that has left the list.</summary>
+    public const string StretchEndGone = "That photo is no longer in this list. Nothing was selected.";
+
+    /// <summary>A stretch too long for one answer, while a scan kept changing the list.</summary>
+    public const string StretchListChanged = "The library changed while those photos were being selected, so nothing was selected. Try again in a moment.";
+
     /// <summary>
     /// A watched folder as the tree names it: "Trips (Pictures)", or the volume's name for a
     /// volume that is watched whole. One whose drive is away says so, in words and not by

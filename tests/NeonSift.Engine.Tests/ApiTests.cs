@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using NeonSift.Client;
 using NeonSift.Contracts;
+using NeonSift.Engine.Data;
 using NeonSift.Engine.Tests.Support;
 
 namespace NeonSift.Engine.Tests;
@@ -111,6 +112,67 @@ public sealed class ApiTests : IAsyncDisposable
         // Paging.
         var second = await client.GetAssetsAsync(skip: 1, take: 2, cancellationToken: Token);
         Assert.Equal(page.Items.Skip(1).Take(2).Select(asset => asset.AssetId), second.Items.Select(asset => asset.AssetId));
+
+        // The identifiers of a stretch are those of the same places, with a filter and without,
+        // and asking for more than the engine gives is asking for all there are.
+        var raw = _factory.CreateClient();
+        Task<AssetIdPage?> IdsAsync(string query) => raw.GetFromJsonAsync($"/api/v1/assets/ids?{query}", NeonSiftJsonContext.Default.AssetIdPage, Token);
+        var ids = (await IdsAsync("skip=1&take=2"))!;
+        Assert.Equal(second.Items.Select(asset => asset.AssetId), ids.Ids);
+        Assert.Equal((4L, 1), (ids.Total, ids.Skip));
+        var listed = page.Items.Select(asset => asset.AssetId).ToList();
+        Assert.Equal(listed, (await IdsAsync("take=2147483647"))!.Ids);
+        Assert.Empty((await IdsAsync("skip=40&take=10"))!.Ids);
+
+        // From one photo to another: wherever the two are, whichever is named first, both included, and counted within.
+        var between = await client.GetAssetIdsBetweenAsync(listed[3], listed[1], 0, 10, cancellationToken: Token);
+        Assert.Equal(listed.Skip(1), between.Ids);
+        Assert.Equal((3L, 0, (IReadOnlyList<long>?)null), (between.Total, between.Skip, between.NotListed));
+        Assert.Equal([listed[3]], (await client.GetAssetIdsBetweenAsync(listed[1], listed[3], 2, 10, cancellationToken: Token)).Ids);
+        Assert.Equal([listed[2]], (await client.GetAssetIdsBetweenAsync(listed[2], listed[2], 0, 10, cancellationToken: Token)).Ids);
+        var gone = await client.GetAssetIdsBetweenAsync(listed[0], 987_654, 0, 10, cancellationToken: Token);
+        Assert.Equal((0, 0L), (gone.Ids.Count, gone.Total));
+        Assert.Equal([987_654L], gone.NotListed);
+
+        var snapper = new PhotoFilter(Cameras: ["Snapper 3"]);
+        var filtered = await client.GetAssetIdsBetweenAsync(older.AssetId, older.AssetId, 0, 10, snapper, Token);
+        Assert.Equal((await client.GetAssetsAsync(filter: snapper, cancellationToken: Token)).Items.Select(asset => asset.AssetId), filtered.Ids);
+        Assert.Equal([older.AssetId], filtered.Ids);
+        Assert.Equal([newer.AssetId], (await client.GetAssetIdsBetweenAsync(older.AssetId, newer.AssetId, 0, 10, snapper, Token)).NotListed);     // not in that list
+
+        // Photos by identifier: in the order asked, each once, and one the library does not hold is left out.
+        var batch = await client.GetAssetsByIdAsync([older.AssetId, 987_654, newer.AssetId, older.AssetId], Token);
+        Assert.Equal([older, newer], batch);
+        Assert.Empty(await client.GetAssetsByIdAsync([], Token));
+
+        // The revision says which list an answer is of. The same list gives the same one; a
+        // photo that moves in it, as many as before, gives another, with a filter and without.
+        var database = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<NeonSift.Engine.Data.CatalogDatabase>(_factory.Services);
+        var everyCamera = new PhotoFilter(CapturedFrom: new DateOnly(2000, 1, 1));
+        var (before, beforeFiltered) = (ids.Revision, (await client.GetAssetIdsBetweenAsync(listed[0], listed[3], 0, 10, everyCamera, Token)).Revision);
+        Assert.NotEmpty(before);
+        Assert.Equal(before, (await IdsAsync("take=1"))!.Revision);
+        await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                using var command = connection.Command("UPDATE Assets SET CapturedAt = '2031-01-01T00:00:00.5000000' WHERE AssetId = @id;", transaction);
+                command.With("@id", older.AssetId).ExecuteNonQuery();
+            },
+            Token);
+        var after = (await IdsAsync("take=10"))!;
+        Assert.Equal(older.AssetId, after.Ids[0]);                  // it moved to the front
+        Assert.Equal(4L, after.Total);
+        Assert.NotEqual(before, after.Revision);
+        Assert.NotEqual(beforeFiltered, (await client.GetAssetIdsBetweenAsync(listed[0], listed[3], 0, 10, everyCamera, Token)).Revision);
+        Assert.Equal(listed.Count, (await client.GetAssetIdsBetweenAsync(older.AssetId, listed[^2], 0, 10, cancellationToken: Token)).Ids.Count);     // from where it is now
+        await database.WriteAsync(
+            (connection, transaction) =>
+            {
+                using var command = connection.Command("UPDATE Assets SET CapturedAt = '2025-01-02T03:04:05' WHERE AssetId = @id;", transaction);
+                command.With("@id", older.AssetId).ExecuteNonQuery();
+            },
+            Token);
+        Assert.Equal(before, (await IdsAsync("take=1"))!.Revision);
 
         // No absolute path leaves the engine.
         var json = await _factory.CreateClient().GetStringAsync("/api/v1/assets", Token);
