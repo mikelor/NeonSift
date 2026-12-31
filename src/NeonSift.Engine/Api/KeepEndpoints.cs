@@ -19,6 +19,10 @@ internal static partial class KeepEndpoints
     /// <summary>The largest file read in. 200,000 photos with long paths are under half of it.</summary>
     internal const long MaxFileBytes = 64 * 1024 * 1024;
 
+    private static readonly string TooMuch = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"There are more albums and tags than fit in one file NeonSift could read back in: at most {KeepFile.MaxPhotos:N0} photos in them, {KeepFile.MaxNames:N0} albums and as many tags. Nothing was saved.");
+
     private const string OnlyHere = "Albums and tags can only be exported and read back in from the machine the engine runs on.";
 
     // As the file is written: the names of the format, lines a person can read, and letters as they are, not as escapes.
@@ -36,15 +40,19 @@ internal static partial class KeepEndpoints
         return routes;
     }
 
-    private static Results<ContentHttpResult, JsonHttpResult<ApiError>> Export(HttpContext http, CatalogDatabase database, TimeProvider time)
+    private static Results<FileContentHttpResult, JsonHttpResult<ApiError>> Export(HttpContext http, CatalogDatabase database, TimeProvider time)
     {
         if (!SystemEndpoints.AtTheComputer(http))
         {
             return Refused("local_only", OnlyHere, StatusCodes.Status403Forbidden);
         }
 
+        // No file is given out that could not be read back in: a backup that fails when it is needed is worse than none.
         var file = database.Read(connection => KeepStore.Export(connection, time.GetUtcNow()));
-        return TypedResults.Text(JsonSerializer.Serialize(file, s_readable.KeepFile), "application/json", System.Text.Encoding.UTF8);
+        var text = KeepStore.TooMuch(file) ? null : JsonSerializer.SerializeToUtf8Bytes(file, s_readable.KeepFile);
+        return text is null || text.LongLength > MaxFileBytes
+            ? Refused("too_much", TooMuch, StatusCodes.Status409Conflict)
+            : TypedResults.Bytes(text, "application/json; charset=utf-8");
     }
 
     private static async Task<Results<Ok<KeepImportResult>, JsonHttpResult<ApiError>>> ImportAsync(

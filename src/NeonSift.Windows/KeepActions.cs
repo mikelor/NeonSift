@@ -37,6 +37,7 @@ internal static class KeepActions
 
                 // A desktop app has to say which window the dialog belongs to.
                 WinRT.Interop.InitializeWithWindow.Initialize(picker, SingleInstance.OwnWindow);
+                var asked = DateTime.UtcNow;
                 if ((await picker.PickSaveFileAsync())?.Path is not { Length: > 0 } path)
                 {
                     return null;
@@ -46,7 +47,7 @@ internal static class KeepActions
                 var volumes = await backend.Client.GetVolumesAsync(backend.Closing);
                 if (KeepText.WatchedFolder(path, roots, volumes) is { } watched && !await SaveThereAsync(root, watched))
                 {
-                    Forget(path);
+                    Forget(path, asked);
                     continue;       // another place
                 }
 
@@ -61,7 +62,7 @@ internal static class KeepActions
         catch (Exception ex) when (ex is NeonSiftApiException || Retries.IsPassing(ex))
         {
             backend.Note("Albums and tags could not be exported", ex);
-            return ex is NeonSiftApiException ? AlbumsText.Failure(KeepText.ExportFailed, null) : KeepText.NotAnswering;
+            return ex is NeonSiftApiException refused ? KeepText.ExportRefusal(refused) : KeepText.NotAnswering;
         }
         catch (Exception ex)
         {
@@ -127,12 +128,13 @@ internal static class KeepActions
 
     // Windows' picker makes the file, empty, as soon as a new name is chosen. When the person
     // then chooses another place, that empty file is NeonSift's doing and is taken away again.
-    // A file that was there before, chosen to be replaced, has something in it and is left.
-    private static void Forget(string path)
+    // A file that was there before the picker was shown is the person's, also when it is
+    // empty, and is left: only a file made since is taken for the picker's.
+    private static void Forget(string path, DateTime askedUtc)
     {
         try
         {
-            if (new FileInfo(path) is { Exists: true, Length: 0 } made && DateTime.UtcNow - made.CreationTimeUtc < TimeSpan.FromMinutes(10))
+            if (new FileInfo(path) is { Exists: true, Length: 0 } made && KeepText.MadeByThePicker(made.CreationTimeUtc, askedUtc))
             {
                 made.Delete();
             }

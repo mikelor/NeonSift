@@ -163,6 +163,20 @@ public static class KeepText
             : $"Albums and tags read in. {Count(result.Waiting + result.NotFound, "photo")} could not be found now.";
     }
 
+    /// <summary>
+    /// Whether an empty file where the person pointed was made by the save picker, and so may
+    /// be taken away when they choose another place: only when it was made after the picker
+    /// was shown. A clock that disagrees (a file on another machine) leaves the file there.
+    /// </summary>
+    public static bool MadeByThePicker(DateTime createdUtc, DateTime askedUtc) => createdUtc >= askedUtc;
+
+    /// <summary>What to say when the engine gave no file: its own sentence when there is more than one file holds.</summary>
+    public static string ExportRefusal(NeonSiftApiException refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Error.Code is "too_much" or "local_only" ? refused.Error.Message : AlbumsText.Failure(ExportFailed, null);
+    }
+
     /// <summary>What to say when the engine would not take the file.</summary>
     public static string Refusal(NeonSiftApiException refused)
     {

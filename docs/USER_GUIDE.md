@@ -249,8 +249,10 @@ In the Windows app, open **Albums** and choose **Export or read in** above the a
 
 It works in the library the file came from, and in a new one: after `catalog.db` was
 deleted, on a new installation, or on another computer that has the same photos. Add your
-photo folders in **Settings**, **Folders**, as you had them, and read the file in. It does
-not matter which you do first.
+photo folders in **Settings**, **Folders**, as you had them, and then read the file in. The
+folders come first: a library that has no folder on a drive yet cannot keep a place for
+the photos on it, and says which photos it left out. A folder you add later is no trouble:
+read the file in once more after it.
 
 NeonSift finds each photo by where it was, and by its content when it has been moved or
 renamed since. When it has finished, it says what it did, and names:
@@ -265,6 +267,10 @@ The file is plain text that other programs can read: the drives by name, each ph
 drive, its path on that drive and a fingerprint of its content, then each album and each
 tag with its photos. It holds no pictures. It does hold the names of your folders and
 files, so keep it as you would keep a list of them.
+
+One file holds up to 200,000 photos in albums and under tags, 10,000 albums and 10,000
+tags. With more than that, NeonSift says so and saves nothing, where it would otherwise
+write a file it could not read back.
 
 This is done at the computer NeonSift runs on. A phone or a browser on another device can
 neither export nor read in.

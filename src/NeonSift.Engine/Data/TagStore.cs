@@ -170,8 +170,8 @@ internal static class TagStore
     }
 
     /// <summary>Puts a tag on marked photos, making the tag if there is none of that name: for a file read back in (<see cref="KeepStore"/>).</summary>
-    /// <returns>Whether the tag was made, and how many of the photos did not have it.</returns>
-    public static (bool Made, int Added) AddMarked(SqliteConnection connection, SqliteTransaction transaction, string name, IReadOnlyList<long> photoIds)
+    /// <returns>The tag, whether it was made, and how many of the photos did not have it.</returns>
+    public static (long TagId, bool Made, int Added) AddMarked(SqliteConnection connection, SqliteTransaction transaction, string name, IReadOnlyList<long> photoIds)
     {
         var tagId = Named(connection, name, transaction);
         var made = tagId is null;
@@ -191,7 +191,7 @@ internal static class TagStore
             added += insert.ExecuteNonQuery();
         }
 
-        return (made, added);
+        return (tagId.Value, made, added);
     }
 
     /// <summary>

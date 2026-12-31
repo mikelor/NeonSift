@@ -1713,12 +1713,21 @@ writes nothing anywhere but the catalog.
   the same id; else the one with the same volume path; else the only one with the same
   serial number and label (and size, where both have one). A drive that matches none is
   not known.
-* **Which photo**, by the rules of `MarkedPhotoStore.Reattach`, in the same order: the
-  asset in the same place with the same content (or in the same place at all when the file
-  has no hash for it, or when that asset is marked already, which is the catalog having
-  followed the photo since); else an asset with the same content anywhere, the same drive
-  first, each asset for one photo of the file; else the asset in the same place with other
-  content, once nothing on that drive waits to be hashed. A photo that is none of these and
+* **Which photo**, by the rules of `MarkedPhotoStore.Reattach`, in three passes
+  (`KeepStore.Finder.Place`), each finished for every photo of the file before the next
+  begins, and an asset given to one photo of the file at most. First the asset in the same
+  place with the same content, or in the same place at all when the file has no hash for
+  it; for a file changed and not hashed again yet, the content is what its marked photo
+  last knew. Then an asset with the same content anywhere, the same drive first. Then the
+  asset in the same place with other content: when it is marked already, which is the
+  catalog having followed the photo through an edit, or once nothing on that drive waits
+  to be hashed. The passes matter for copies: of two identical files, the one still in its
+  place is taken in the first pass and cannot be given to the one that was moved; and a
+  photo that was renamed is found by its content before the file that now has its name is
+  considered. (The first version placed photos one at a time, and both went wrong; two
+  reviews found it.) Not settled by this: while a drive still has files to hash, a photo
+  renamed with a marked photo now under its name, and its own content not hashed yet,
+  is taken for that marked photo. A photo that is none of these and
   whose drive is known becomes a marked photo with no asset, which the next scan finds as
   it finds any marked photo whose folder was removed. One on a drive that is not known
   cannot wait (`MarkedPhotos.VolumeId` is a drive of the catalog): it is counted and named,
@@ -1731,11 +1740,19 @@ writes nothing anywhere but the catalog.
   not made, since a tag exists while it is on a photo. It is one transaction: a file with
   anything wrong in it (`KeepStore.Problem`) changes nothing and is refused with 400
   `invalid_file` and a sentence for the person.
-* **The answer** (`KeepImportResult`) counts albums and tags made and already there, the
-  photos found, waiting and left out, and names up to 200 of each of the last two by drive
+* **The answer** (`KeepImportResult`) counts albums and tags made and already there (one
+  named twice in a file once), the photos of the file found, waiting and left out, which
+  add up to all of them, and names up to 200 of each of the last two by drive
   label and path. The app shows it (`KeepText.Result`).
 * **Limits.** 200,000 photos, 10,000 albums and as many tags in a file, and 64 MB of text;
-  more is refused before anything is read in.
+  more is refused before anything is read in. The same is asked before a file is given
+  out (`KeepStore.TooMuch`, and the size of the text): a catalog with more gets 409
+  `too_much` and no file, since a backup that cannot be read back is worse than none. A
+  library that large needs a larger limit or a file in parts; neither is built.
+* **One moment.** `KeepStore.Export` reads in one deferred read transaction, so a photo
+  put in an album while the file is gathered is in all of the file or in none of it.
+  There is no test for a write in the middle of it: the catalog offers no place to
+  stop an export halfway, and a test by timing would pass by luck.
 * **Who may.** The owner's app on the engine's machine only (`SystemEndpoints.AtTheComputer`:
   the owner's token, a loopback address, and no `Origin` or `Sec-Fetch-Site` header, as for
   the firewall rule). The routes are not in `TokenGate.DeviceMay`. The file names every
@@ -1744,7 +1761,9 @@ writes nothing anywhere but the catalog.
   (decision 11).
 * **A watched folder.** The save picker starts in Documents. When the place chosen is in a
   watched folder (`KeepText.WatchedFolder`), the app asks before it writes, and removes the
-  empty file the picker made when the answer is no (principle: no writes into photo
+  empty file the picker made when the answer is no, told by its having been made after the
+  picker was shown (`KeepText.MadeByThePicker`); an empty file that was there before is
+  the person's and stays (principle: no writes into photo
   folders unless asked). The scanner takes no `.json` file for a photo.
 
 Measured 2026-12-31 on the X2 Elite (`measure-keep` in `NeonSift.Benchmarks`), a made-up
@@ -1758,9 +1777,9 @@ for the disk:
 | Write it as JSON (9.2 MB before indenting) | 32 ms |
 | Read the JSON and check it | 60 to 76 ms |
 | Read it in, everything already there | 1.3 to 1.5 s |
-| Read it in, every album and tag gone (120,000 memberships put back) | 1.4 to 1.5 s |
-| Read it in, no photo of it in the catalog (62,985 wait) | 0.84 s |
-| The same again | 0.53 s |
+| Read it in, every album and tag gone (120,000 memberships put back) | 1.4 to 1.7 s |
+| Read it in, no photo of it in the catalog (62,985 wait) | 0.84 to 0.93 s |
+| The same again | 0.53 to 0.60 s |
 
 Reading in holds the catalog's one writer for that time, so a scan waits for it. The first
 measurement did not finish in ten minutes: whether a drive still had files to hash was

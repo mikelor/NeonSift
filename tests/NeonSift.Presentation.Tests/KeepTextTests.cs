@@ -121,4 +121,20 @@ public sealed class KeepTextTests
             KeepText.Refusal(new NeonSiftApiException(new ApiError("invalid_file", "This file was written by a newer NeonSift than this one. Update NeonSift to read it."))));
         Assert.Equal("The file could not be read in. Nothing was changed.", KeepText.Refusal(new NeonSiftApiException(new ApiError("something_else", "Internal words."))));
     }
+
+    [Fact]
+    public void More_than_one_file_holds_is_said_in_the_engines_words_and_any_other_failure_in_the_apps()
+    {
+        Assert.Equal("There are more albums than fit. Nothing was saved.", KeepText.ExportRefusal(new NeonSiftApiException(new ApiError("too_much", "There are more albums than fit. Nothing was saved."))));
+        Assert.Equal("The albums and tags could not be exported. Try again.", KeepText.ExportRefusal(new NeonSiftApiException(new ApiError("something_else", "Internal words."))));
+    }
+
+    [Fact]
+    public void Only_an_empty_file_made_after_the_picker_was_shown_is_the_pickers_to_take_away()
+    {
+        var asked = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc);
+        Assert.True(KeepText.MadeByThePicker(asked.AddSeconds(4), asked));
+        Assert.False(KeepText.MadeByThePicker(asked.AddSeconds(-1), asked));       // an empty file the person had there a moment before
+        Assert.False(KeepText.MadeByThePicker(asked.AddDays(-30), asked));
+    }
 }

@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using NeonSift.Client;
 using NeonSift.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using NeonSift.Engine.Api;
+using NeonSift.Engine.Data;
+using NeonSift.Engine.Volumes;
 using NeonSift.Engine.Tests.Support;
 
 namespace NeonSift.Engine.Tests;
@@ -216,6 +219,137 @@ public sealed class KeepTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_photo_renamed_is_found_by_what_it_holds_though_another_now_has_its_name_and_is_tagged()
+    {
+        Write();
+        var first = _factory.CreateNeonSiftClient();
+        await MakeAsync(first, await WatchAsync(first, _photos.Path, 3));
+        var text = await first.ExportKeepAsync(Token);
+
+        // As a camera that starts its numbers again: the old photo is renamed, and a new picture has its name.
+        File.Move(_photos.Combine("trip/june.jpg"), _photos.Combine("trip/june-old.jpg"));
+        TestImages.WriteJpeg(_photos.Combine("trip/june.jpg"), TestImages.Quadrants(72, 40), TestImages.Exif(dateTimeOriginal: "2026:07:01 10:00:00"));
+
+        var client = Anew();
+        var photos = await WatchAsync(client, _photos.Path, 4);
+        await client.TagAsync("new", [photos["june.jpg"].AssetId], Token);
+        var read = await client.ImportKeepAsync(text, Token);
+
+        Assert.Equal((3, 3, 0, 0), (read.Photos, read.Found, read.Waiting, read.NotFound));
+        Assert.Equal(["june-old.jpg", "may.jpg"], await InAsync(client, "Coast"));
+        Assert.Equal(["june-old.jpg"], await TaggedAsync(client, "Été"));
+        Assert.Equal(["june.jpg"], await TaggedAsync(client, "new"));
+    }
+
+    [Theory]
+    [InlineData("a.jpg")]
+    [InlineData("b.jpg")]
+    public async Task Of_two_copies_the_one_still_in_its_place_is_not_given_to_the_one_that_was_moved(string moved)
+    {
+        // Whichever of the two is moved, and so whichever the file names first or the catalog numbers lower.
+        TestImages.WriteJpeg(_photos.Combine("twins/a.jpg"), TestImages.Quadrants(64, 48), TestImages.Exif(dateTimeOriginal: "2026:06:01 10:00:00"));
+        File.Copy(_photos.Combine("twins/a.jpg"), _photos.Combine("twins/b.jpg"));
+        var first = _factory.CreateNeonSiftClient();
+        var photos = await WatchAsync(first, _photos.Path, 2);
+        var twins = await first.CreateAlbumAsync("Twins", Token);
+        await first.AddToAlbumAsync(twins.AlbumId, [photos["b.jpg"].AssetId, photos["a.jpg"].AssetId], Token);
+        var text = await first.ExportKeepAsync(Token);
+
+        File.Move(_photos.Combine("twins/" + moved), _photos.Combine("twins/z.jpg"));
+        var client = Anew();
+        await WatchAsync(client, _photos.Path, 2);
+        var read = await client.ImportKeepAsync(text, Token);
+
+        Assert.Equal((2, 2, 0, 0, 2), (read.Photos, read.Found, read.Waiting, read.NotFound, read.Added));
+        Assert.Equal([moved == "a.jpg" ? "b.jpg" : "a.jpg", "z.jpg"], (await InAsync(client, "Twins")).Order());
+        Assert.Equal(0, (await client.ImportKeepAsync(text, Token)).Added);
+    }
+
+    [Fact]
+    public async Task Every_photo_of_the_file_is_found_or_waits_or_is_left_out_and_two_that_were_one_file_are_not_counted_as_one()
+    {
+        // The file names two photos that held the same picture; only one such file is here now.
+        TestImages.WriteJpeg(_photos.Combine("twins/a.jpg"), TestImages.Quadrants(64, 48), TestImages.Exif(dateTimeOriginal: "2026:06:01 10:00:00"));
+        File.Copy(_photos.Combine("twins/a.jpg"), _photos.Combine("twins/b.jpg"));
+        var first = _factory.CreateNeonSiftClient();
+        var photos = await WatchAsync(first, _photos.Path, 2);
+        var twins = await first.CreateAlbumAsync("Twins", Token);
+        await first.AddToAlbumAsync(twins.AlbumId, [photos["a.jpg"].AssetId, photos["b.jpg"].AssetId], Token);
+        var text = await first.ExportKeepAsync(Token);
+
+        File.Delete(_photos.Combine("twins/b.jpg"));
+        var client = Anew();
+        await WatchAsync(client, _photos.Path, 1);
+        var read = await client.ImportKeepAsync(text, Token);
+
+        Assert.Equal((2, 1, 1, 0), (read.Photos, read.Found, read.Waiting, read.NotFound));
+        Assert.EndsWith(Path.Combine("twins", "b.jpg"), Assert.Single(read.WaitingNames), StringComparison.Ordinal);
+        Assert.Equal(["a.jpg"], await InAsync(client, "Twins"));
+    }
+
+    [Fact]
+    public void A_drive_is_told_by_its_id_then_its_volume_path_then_its_serial_number_with_its_name_and_size()
+    {
+        var seen = DateTimeOffset.UnixEpoch;
+        var (c, card, twin, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        VolumeRecord[] known =
+        [
+            new(c, @"\\?\Volume{1}\", 11, "Windows", "NTFS", 500, false, @"C:\", seen),
+            new(card, @"\\?\Volume{2}\", 22, "CARD", "exFAT", 64, true, @"E:\", seen),
+            new(twin, null, 33, "BACKUP", "NTFS", 1000, false, null, seen),
+            new(other, null, 33, "BACKUP", "NTFS", 1000, false, null, seen),
+        ];
+
+        var drives = KeepStore.Drives(
+            known,
+            [
+                new KeptVolume(1, "Renamed since", 99, 1, @"\\?\Volume{9}\", c),                     // by id, whatever else changed
+                new KeptVolume(2, "Windows", 11, 500, @"\\?\VOLUME{2}\", Guid.NewGuid()),             // by volume path, before the serial number that is another drive's
+                new KeptVolume(3, "CARD", 22, 64, @"\\?\Volume{other machine}\", Guid.NewGuid()),     // on another computer: serial number, name and size
+                new KeptVolume(4, "CARD", 22, 128, null, Guid.NewGuid()),                                 // another size is another card
+                new KeptVolume(5, "card", 22, 64, null, Guid.NewGuid()),                                  // another name is another card
+                new KeptVolume(6, "CARD", 22, null, null, null),                                          // a file with no size for it goes by number and name
+                new KeptVolume(7, "BACKUP", 33, 1000, null, Guid.NewGuid()),                              // two drives it could be: neither
+                new KeptVolume(8, "Old card"),                                                            // nothing to tell it by
+            ]);
+
+        Assert.Equal(
+            new Dictionary<int, Guid> { [1] = c, [2] = card, [3] = card, [6] = card }.OrderBy(pair => pair.Key),
+            drives.OrderBy(pair => pair.Key));
+    }
+
+    [Fact]
+    public async Task No_file_is_given_out_that_holds_more_than_can_be_read_back_in()
+    {
+        // One album more than a file may name, made in the catalog directly.
+        var client = _factory.CreateNeonSiftClient();
+        var database = _factory.Services.GetRequiredService<CatalogDatabase>();
+        await database.WriteDurablyAsync(
+            (connection, transaction) =>
+            {
+                for (var i = 0; i < KeepFile.MaxNames; i++)
+                {
+                    AlbumStore.Create(connection, transaction, $"Album {i}", DateTimeOffset.UnixEpoch);
+                }
+
+                return 0;
+            }, Token);
+        var most = JsonSerializer.Deserialize(await client.ExportKeepAsync(Token), NeonSiftJsonContext.Default.KeepFile)!;
+        Assert.Equal(KeepFile.MaxNames, most.Albums.Count);
+        Assert.Null(KeepStore.Problem(most));       // what is given out at the limit is read back in
+
+        await client.CreateAlbumAsync("One more", Token);
+        var refused = await Assert.ThrowsAsync<NeonSiftApiException>(() => client.ExportKeepAsync(Token));
+        Assert.Equal("too_much", refused.Error.Code);
+        Assert.Contains("Nothing was saved", refused.Message, StringComparison.Ordinal);
+
+        // And a file with more, wherever it came from, is refused whole.
+        var more = most with { Albums = [.. most.Albums, new KeptAlbum("One more", DateTimeOffset.UnixEpoch, [])] };
+        Assert.Contains("more than NeonSift reads", KeepStore.Problem(more), StringComparison.Ordinal);
+        Assert.Contains("more than NeonSift reads", KeepStore.Problem(most with { Photos = [.. Enumerable.Range(0, KeepFile.MaxPhotos + 1).Select(i => new KeptPhoto(i, most.Volumes.Count == 0 ? 1 : most.Volumes[0].Volume, "p.jpg"))], Volumes = [new KeptVolume(1, "x")] }), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_file_that_is_not_one_or_has_something_wrong_in_it_is_refused_whole_with_the_reason()
     {
         Write();
@@ -268,7 +402,7 @@ public sealed class KeepTests : IAsyncDisposable
                 new KeepFile(
                     KeepFile.FormatName, 1, DateTimeOffset.UnixEpoch, [.. file.Volumes, new KeptVolume(77, "Old card")], [april, nowhere],
                     [new KeptAlbum("  COAST ", DateTimeOffset.UnixEpoch, [april.Photo, april.Photo, nowhere.Photo]), new KeptAlbum("coast", DateTimeOffset.UnixEpoch, [april.Photo])],
-                    [new KeptTag("E\u0301TE\u0301", [april.Photo]), new KeptTag("only elsewhere", [nowhere.Photo])]),
+                    [new KeptTag("E\u0301TE\u0301", [april.Photo]), new KeptTag(" été", [april.Photo]), new KeptTag("only elsewhere", [nowhere.Photo])]),
                 NeonSiftJsonContext.Default.KeepFile),
             Token);
 

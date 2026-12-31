@@ -19,7 +19,10 @@ internal static class KeepStore
     /// <summary>Everything a person made, as it is now.</summary>
     public static KeepFile Export(SqliteConnection connection, DateTimeOffset now)
     {
-        var known = VolumeStore.ListVolumes(connection).ToDictionary(volume => volume.VolumeId);
+        // One read transaction, so that every part is of the same moment: a photo put in an
+        // album while the file is gathered is in all of it or in none of it.
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var known = VolumeStore.ListVolumes(connection, transaction).ToDictionary(volume => volume.VolumeId);
         var volumes = new List<KeptVolume>();
         var numbers = new Dictionary<Guid, int>();
         var photos = new List<KeptPhoto>();
@@ -28,7 +31,7 @@ internal static class KeepStore
             SELECT PhotoId, VolumeId, RelativePath, ContentHash FROM MarkedPhotos
             WHERE PhotoId IN (SELECT PhotoId FROM AlbumPhotos) OR PhotoId IN (SELECT PhotoId FROM PhotoTags)
             ORDER BY PhotoId;
-            """))
+            """, transaction))
         {
             using var reader = marked.ExecuteReader();
             while (reader.Read())
@@ -48,31 +51,31 @@ internal static class KeepStore
         }
 
         var albums = new List<KeptAlbum>();
-        using (var list = connection.Command("SELECT AlbumId, Name, CreatedUtc FROM Albums ORDER BY AlbumId;"))
+        using (var list = connection.Command("SELECT AlbumId, Name, CreatedUtc FROM Albums ORDER BY AlbumId;", transaction))
         {
             using var reader = list.ExecuteReader();
             while (reader.Read())
             {
-                albums.Add(new KeptAlbum(reader.GetString(1), SqlExtensions.ParseDbTime(reader.GetString(2)), Members(connection, "AlbumPhotos", "AlbumId", reader.GetInt64(0))));
+                albums.Add(new KeptAlbum(reader.GetString(1), SqlExtensions.ParseDbTime(reader.GetString(2)), Members(connection, transaction, "AlbumPhotos", "AlbumId", reader.GetInt64(0))));
             }
         }
 
         var tags = new List<KeptTag>();
-        using (var list = connection.Command("SELECT TagId, Name FROM Tags ORDER BY TagId;"))
+        using (var list = connection.Command("SELECT TagId, Name FROM Tags ORDER BY TagId;", transaction))
         {
             using var reader = list.ExecuteReader();
             while (reader.Read())
             {
-                tags.Add(new KeptTag(reader.GetString(1), Members(connection, "PhotoTags", "TagId", reader.GetInt64(0))));
+                tags.Add(new KeptTag(reader.GetString(1), Members(connection, transaction, "PhotoTags", "TagId", reader.GetInt64(0))));
             }
         }
 
         return new KeepFile(KeepFile.FormatName, KeepFile.CurrentVersion, now, volumes, photos, albums, tags);
     }
 
-    private static List<long> Members(SqliteConnection connection, string table, string column, long id)
+    private static List<long> Members(SqliteConnection connection, SqliteTransaction transaction, string table, string column, long id)
     {
-        using var command = connection.Command($"SELECT PhotoId FROM {table} WHERE {column} = @id ORDER BY PhotoId;");
+        using var command = connection.Command($"SELECT PhotoId FROM {table} WHERE {column} = @id ORDER BY PhotoId;", transaction);
         using var reader = command.With("@id", id).ExecuteReader();
         var photos = new List<long>();
         while (reader.Read())
@@ -101,7 +104,7 @@ internal static class KeepStore
             return "The file is not complete: a part of it is missing.";
         }
 
-        if (file.Photos.Count > KeepFile.MaxPhotos || file.Albums.Count > KeepFile.MaxNames || file.Tags.Count > KeepFile.MaxNames || file.Volumes.Count > KeepFile.MaxNames)
+        if (TooMuch(file))
         {
             return string.Create(CultureInfo.InvariantCulture, $"The file names more than NeonSift reads at once: at most {KeepFile.MaxPhotos:N0} photos, and {KeepFile.MaxNames:N0} albums and as many tags.");
         }
@@ -151,6 +154,10 @@ internal static class KeepStore
         return null;
     }
 
+    /// <summary>Whether a file holds more than is read in. Asked of a file before it is given out too, so that none is written that could not be read back.</summary>
+    public static bool TooMuch(KeepFile file) =>
+        file.Photos.Count > KeepFile.MaxPhotos || file.Albums.Count > KeepFile.MaxNames || file.Tags.Count > KeepFile.MaxNames || file.Volumes.Count > KeepFile.MaxNames;
+
     private static bool IsHash(string text) => text.Length == 32 && text.All(char.IsAsciiHexDigit);
 
     /// <summary>
@@ -165,30 +172,26 @@ internal static class KeepStore
     public static KeepImportResult Import(SqliteConnection connection, SqliteTransaction transaction, KeepFile file, DateTimeOffset now)
     {
         var wanted = file.Albums.SelectMany(album => album.Photos).Concat(file.Tags.SelectMany(tag => tag.Photos)).ToHashSet();
-        var drives = Drives(connection, transaction, file.Volumes);
+        var drives = Drives(VolumeStore.ListVolumes(connection, transaction), file.Volumes);
         var labels = file.Volumes.ToDictionary(volume => volume.Volume, volume => volume.Label);
 
         // Each photo of the file to a marked photo of the catalog, or to nothing.
-        var marks = new Dictionary<long, long>();
-        var names = new Dictionary<long, string>();
+        KeptPhoto[] sought = [.. file.Photos.Where(photo => wanted.Contains(photo.Photo))];
+        Dictionary<long, long> marks;
+        using (var finder = new Finder(connection, transaction))
+        {
+            marks = finder.Place(sought, drives);
+        }
+
+        string Name(KeptPhoto photo) => labels[photo.Volume].Length == 0 ? photo.Path : $"{labels[photo.Volume]}: {photo.Path}";
         var notFound = new List<string>();
         var lost = 0;
-        using var finder = new Finder(connection, transaction);
-        foreach (var photo in file.Photos.Where(photo => wanted.Contains(photo.Photo)))
+        foreach (var photo in sought.Where(photo => !marks.ContainsKey(photo.Photo)))
         {
-            var name = labels[photo.Volume].Length == 0 ? photo.Path : $"{labels[photo.Volume]}: {photo.Path}";
-            if (finder.Mark(photo, drives.GetValueOrDefault(photo.Volume)) is { } mark)
+            lost++;
+            if (notFound.Count < KeepImportResult.MaxNamed)
             {
-                marks[photo.Photo] = mark;
-                names[mark] = name;
-            }
-            else
-            {
-                lost++;
-                if (notFound.Count < KeepImportResult.MaxNamed)
-                {
-                    notFound.Add(name);
-                }
+                notFound.Add(Name(photo));
             }
         }
 
@@ -223,6 +226,7 @@ internal static class KeepStore
             }
         }
 
+        var tagged = new HashSet<long>();
         foreach (var kept in file.Tags)
         {
             // A tag is there while it is on a photo, so one whose photos were all left out is not made.
@@ -232,33 +236,41 @@ internal static class KeepStore
                 continue;
             }
 
-            var (made, put) = TagStore.AddMarked(connection, transaction, TagEndpoints.Clean(kept.Name)!, on);
-            (tagsMade, tagsThere, added) = (tagsMade + (made ? 1 : 0), tagsThere + (made ? 0 : 1), added + put);
+            var (tag, made, put) = TagStore.AddMarked(connection, transaction, TagEndpoints.Clean(kept.Name)!, on);
+            added += put;
+            if (tagged.Add(tag))
+            {
+                (tagsMade, tagsThere) = (tagsMade + (made ? 1 : 0), tagsThere + (made ? 0 : 1));        // a tag named twice in the file is one tag
+            }
         }
 
         // Those that wait are looked for at once: a photo edited since, or one whose content was read after it was looked for above.
         MarkedPhotoStore.Reattach(connection, transaction);
-        var waiting = new List<string>();
-        var apart = 0;
-        using (var detached = connection.Command("SELECT PhotoId FROM MarkedPhotos WHERE AssetId IS NULL ORDER BY PhotoId;", transaction))
+        var detached = new HashSet<long>();
+        using (var list = connection.Command("SELECT PhotoId FROM MarkedPhotos WHERE AssetId IS NULL;", transaction))
         {
-            using var reader = detached.ExecuteReader();
+            using var reader = list.ExecuteReader();
             while (reader.Read())
             {
-                if (names.TryGetValue(reader.GetInt64(0), out var name))
-                {
-                    apart++;
-                    if (waiting.Count < KeepImportResult.MaxNamed)
-                    {
-                        waiting.Add(name);
-                    }
-                }
+                detached.Add(reader.GetInt64(0));
+            }
+        }
+
+        // Counted by the photos of the file, each once: found, waiting and left out add up to all of them.
+        var waiting = new List<string>();
+        var apart = 0;
+        foreach (var photo in sought.Where(photo => marks.TryGetValue(photo.Photo, out var mark) && detached.Contains(mark)))
+        {
+            apart++;
+            if (waiting.Count < KeepImportResult.MaxNamed)
+            {
+                waiting.Add(Name(photo));
             }
         }
 
         return new KeepImportResult(
             albumsMade, albumsThere, tagsMade, tagsThere,
-            wanted.Count, names.Count - apart, apart, lost, added, waiting, notFound);
+            sought.Length, marks.Count - apart, apart, lost, added, waiting, notFound);
     }
 
     /// <summary>
@@ -266,9 +278,8 @@ internal static class KeepStore
     /// of its own, so a catalog made anew knows the same drive by another: it is then told by
     /// its volume path on this machine, or by its serial number with its name and size.
     /// </summary>
-    private static Dictionary<int, Guid> Drives(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<KeptVolume> kept)
+    internal static Dictionary<int, Guid> Drives(IReadOnlyList<VolumeRecord> known, IReadOnlyList<KeptVolume> kept)
     {
-        var known = VolumeStore.ListVolumes(connection, transaction);
         var drives = new Dictionary<int, Guid>();
         foreach (var volume in kept)
         {
@@ -287,7 +298,13 @@ internal static class KeepStore
         static VolumeRecord? Only(IEnumerable<VolumeRecord> some) => some.Take(2).ToList() is [var one] ? one : null;
     }
 
-    /// <summary>Finds, for a photo of a file, its marked photo in the catalog, making one when there is none.</summary>
+    /// <summary>
+    /// Finds, for each photo of a file, its marked photo in the catalog, making one when there
+    /// is none. In passes, each finished for every photo before the next begins, as
+    /// <see cref="MarkedPhotoStore.Reattach"/> does, so that the order of the file does not
+    /// matter and a copy still in its place is never given to a copy that was moved. An asset
+    /// is one photo of the file at most.
+    /// </summary>
     private sealed class Finder : IDisposable
     {
         private readonly SqliteConnection _connection;
@@ -307,9 +324,9 @@ internal static class KeepStore
             (_connection, _transaction) = (connection, transaction);
             _there = connection.Command(
                 """
-                SELECT a.AssetId, a.ContentHash,
-                       EXISTS (SELECT 1 FROM MarkedPhotos m WHERE m.AssetId = a.AssetId)
-                FROM Assets a WHERE a.VolumeId = @volume AND a.RelativePath = @path;
+                SELECT a.AssetId, a.ContentHash, m.ContentHash, m.PhotoId IS NOT NULL
+                FROM Assets a LEFT JOIN MarkedPhotos m ON m.AssetId = a.AssetId
+                WHERE a.VolumeId = @volume AND a.RelativePath = @path;
                 """, transaction);
             _same = connection.Command("SELECT AssetId FROM Assets WHERE ContentHash = @hash AND IsMissing = 0 ORDER BY VolumeId <> @volume, AssetId;", transaction);
             _wait = connection.Command("INSERT INTO MarkedPhotos (AssetId, VolumeId, RelativePath, ContentHash) VALUES (NULL, @volume, @path, @hash) RETURNING PhotoId;", transaction);
@@ -324,49 +341,56 @@ internal static class KeepStore
             using var reader = waits.ExecuteReader();
             while (reader.Read())
             {
-                // The lowest id of those in one place with one content, as asking for one gave it.
+                // The lowest id of those in one place with one content.
                 _waiting[(reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : Convert.ToHexStringLower(reader.GetFieldValue<byte[]>(3)))] = reader.GetInt64(0);
             }
         }
 
-        /// <returns>The marked photo, or null: the photo is nowhere here and its drive is not one this catalog knows.</returns>
-        public long? Mark(KeptPhoto photo, Guid drive)
+        /// <returns>The marked photo of each photo of the file that has one now. A photo that is not in it is nowhere here, and its drive is not one this catalog knows.</returns>
+        public Dictionary<long, long> Place(IEnumerable<KeptPhoto> photos, Dictionary<int, Guid> drives)
         {
-            var hash = photo.Hash is null ? null : Convert.FromHexString(photo.Hash);
-            foreach (var command in new[] { _there, _same, _wait })
-            {
-                command.Parameters["@volume"].Value = drive == Guid.Empty ? DBNull.Value : drive.ToDbText();
-                command.Parameters["@path"].Value = photo.Path;
-                command.Parameters["@hash"].Value = (object?)hash ?? DBNull.Value;
-            }
+            var marks = new Dictionary<long, long>();
 
-            // In the same place, holding what it held; or never read when the file was written,
-            // so the place is all there is to go by; or marked already, which is the catalog
-            // having followed this photo through whatever was done to it since.
-            long? edited = null;
-            if (drive != Guid.Empty)
+            // 1. In the same place, holding what it held; or never read when the file was
+            //    written, so the place is all there is to go by.
+            var moved = new List<Sought>();
+            foreach (var photo in photos)
             {
-                using var reader = _there.ExecuteReader();
-                if (reader.Read())
+                var sought = new Sought(photo, drives.GetValueOrDefault(photo.Volume), photo.Hash is null ? null : Convert.FromHexString(photo.Hash));
+                if (sought.Drive != Guid.Empty)
                 {
-                    if (hash is null || reader.GetInt64(2) != 0 || (!reader.IsDBNull(1) && reader.GetFieldValue<byte[]>(1).AsSpan().SequenceEqual(hash)))
+                    Ask(_there, sought);
+                    using var reader = _there.ExecuteReader();
+                    if (reader.Read())
                     {
-                        return Taken(reader.GetInt64(0));
-                    }
+                        var asset = reader.GetInt64(0);
+                        var marked = reader.GetInt64(3) != 0;
 
-                    // Other content in its place: edited since, unless what it held turns up
-                    // elsewhere (renamed, and another file given its name). That can only be
-                    // told once every file of the drive has been read (MarkedPhotoStore.Reattach).
-                    edited = !reader.IsDBNull(1) && !Reading(drive) ? reader.GetInt64(0) : null;
+                        // What it holds: as read; or, for a file changed and not read again yet, what its marked photo last knew.
+                        var holds = !reader.IsDBNull(1) ? reader.GetFieldValue<byte[]>(1) : !reader.IsDBNull(2) ? reader.GetFieldValue<byte[]>(2) : null;
+                        if ((sought.Hash is null || (holds is not null && holds.AsSpan().SequenceEqual(sought.Hash))) && _taken.Add(asset))
+                        {
+                            marks[photo.Photo] = MarkedPhotoStore.Mark(_connection, _transaction, asset)!.Value;
+                            continue;
+                        }
+
+                        sought = sought with { InPlace = asset, Marked = marked, Read = !reader.IsDBNull(1) };
+                    }
                 }
+
+                moved.Add(sought);
             }
 
-            // The same content anywhere: moved, or on a drive this catalog knows by another id. One photo of the file each.
-            if (hash is not null)
+            // 2. The same content anywhere, the same drive first: moved, or on a drive this
+            //    catalog knows by another id.
+            var gone = new List<Sought>();
+            foreach (var sought in moved)
             {
                 long? found = null;
-                using (var reader = _same.ExecuteReader())
+                if (sought.Hash is not null)
                 {
+                    Ask(_same, sought);
+                    using var reader = _same.ExecuteReader();
                     while (found is null && reader.Read())
                     {
                         found = _taken.Contains(reader.GetInt64(0)) ? null : reader.GetInt64(0);
@@ -375,28 +399,47 @@ internal static class KeepStore
 
                 if (found is { } asset)
                 {
-                    return Taken(asset);
+                    _taken.Add(asset);
+                    marks[sought.Photo.Photo] = MarkedPhotoStore.Mark(_connection, _transaction, asset)!.Value;
+                }
+                else
+                {
+                    gone.Add(sought);
                 }
             }
 
-            if (edited is { } inPlace && !_taken.Contains(inPlace))
+            // 3. The same place with other content, what it held being nowhere: edited since.
+            //    A marked photo there is the catalog having followed it through the edit. One
+            //    that is not marked is taken only once every file of the drive has been read,
+            //    or a file renamed, with another given its name, would be taken for the wrong
+            //    one. Else it waits where it was, once however often the file is read.
+            foreach (var sought in gone)
             {
-                return Taken(inPlace);
+                if (sought.InPlace is { } asset && (sought.Marked || (sought.Read && !Reading(sought.Drive))) && _taken.Add(asset))
+                {
+                    marks[sought.Photo.Photo] = MarkedPhotoStore.Mark(_connection, _transaction, asset)!.Value;
+                }
+                else if (sought.Drive != Guid.Empty)
+                {
+                    var place = (sought.Drive.ToDbText(), sought.Photo.Path, sought.Hash is null ? null : Convert.ToHexStringLower(sought.Hash));
+                    if (!_waiting.TryGetValue(place, out var waits))
+                    {
+                        Ask(_wait, sought);
+                        _waiting[place] = waits = (long)_wait.ExecuteScalar()!;
+                    }
+
+                    marks[sought.Photo.Photo] = waits;
+                }
             }
 
-            if (drive == Guid.Empty)
-            {
-                return null;
-            }
+            return marks;
+        }
 
-            // Not here now: it waits where it was, once however often the file is read.
-            var place = (drive.ToDbText(), photo.Path, hash is null ? null : Convert.ToHexStringLower(hash));
-            if (!_waiting.TryGetValue(place, out var waits))
-            {
-                _waiting[place] = waits = (long)_wait.ExecuteScalar()!;
-            }
-
-            return waits;
+        private static void Ask(SqliteCommand command, Sought sought)
+        {
+            command.Parameters["@volume"].Value = sought.Drive == Guid.Empty ? DBNull.Value : sought.Drive.ToDbText();
+            command.Parameters["@path"].Value = sought.Photo.Path;
+            command.Parameters["@hash"].Value = (object?)sought.Hash ?? DBNull.Value;
         }
 
         /// <summary>Whether a file on the drive is still to be read. Reading a file in changes that for no drive.</summary>
@@ -411,17 +454,14 @@ internal static class KeepStore
             return reading;
         }
 
-        private long? Taken(long assetId)
-        {
-            _taken.Add(assetId);
-            return MarkedPhotoStore.Mark(_connection, _transaction, assetId);
-        }
-
         public void Dispose()
         {
             _there.Dispose();
             _same.Dispose();
             _wait.Dispose();
         }
+
+        /// <summary>A photo of the file and what is known of it here: its drive, and the asset now in its place, if any.</summary>
+        private sealed record Sought(KeptPhoto Photo, Guid Drive, byte[]? Hash, long? InPlace = null, bool Marked = false, bool Read = false);
     }
 }
