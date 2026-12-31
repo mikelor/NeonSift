@@ -320,7 +320,9 @@ README says how), and the steps below are for it.
 
 1. On the computer, open **Settings**, then **Devices**, and turn on **access from other devices**. NeonSift
    restarts its engine, which takes a few seconds. If Windows asks whether to allow
-   NeonSift on your network, allow it for private networks.
+   NeonSift on your network, allow it for private networks. **Devices** then says whether
+   Windows Firewall lets a phone through on the network the computer is on; see below if it
+   does not.
 2. Choose **Show a pairing code**, then **The NeonSift app**. A square code appears.
 3. On the phone, open the camera, point it at the square and open the link it offers. The
    NeonSift app opens and asks whether to pair with that computer. Choose **Pair**.
@@ -344,8 +346,36 @@ can reach NeonSift then. On the phone, **Settings > Engine > Forget this compute
 phone keeps about the computer.
 
 If the phone says **Your computer is not answering**, NeonSift is not running on the
-computer, access from other devices is off, or the phone is on another network. The phone
-keeps trying and comes back by itself.
+computer, access from other devices is off, the phone is on another network, or Windows
+Firewall is in the way. The phone keeps trying and comes back by itself.
+
+### When Windows Firewall is in the way
+
+Windows asks about NeonSift once, the first time it listens for other devices. If the
+question was closed, or answered for another kind of network than the one the computer is
+on now, a phone gets no answer and nothing on the phone says why. While access from other
+devices is on, **Devices** on the computer looks at Windows Firewall and says so:
+**Windows Firewall is in the way**, with the kind of network (Private or Public) it is
+shut on.
+
+Choose **Allow through Windows Firewall**. Windows asks for an administrator's permission,
+and NeonSift then adds one rule, named *NeonSift (access from other devices)*: its engine
+may answer on that kind of network. It opens nothing else. If you answer No, nothing is
+changed.
+
+* On a **Public** network, allow it only if the network is your own. Better, tell Windows
+  the network is Private (**Settings > Network & internet**, then the network's
+  properties) and look at **Devices** again.
+* If **Devices** offers no button, Windows is set to block all incoming connections or a
+  rule NeonSift cannot change blocks it; both are in **Windows Security > Firewall &
+  network protection**.
+* If **Devices** says Windows Firewall lets paired devices through and the phone still gets
+  no answer, look at a VPN or another security program on the computer: NeonSift cannot
+  see those.
+
+Uninstalling NeonSift leaves the rule, since removing it would need an administrator. It
+names a program that is no longer there and lets nothing in; it can be deleted in
+**Windows Defender Firewall with Advanced Security**, under **Inbound Rules**.
 
 ## About NeonSift
 
@@ -402,7 +432,8 @@ finds your catalog as it was. To remove everything, uninstall and then delete
 * **The app says the engine is not answering:** it restarts its engine by itself. If it
   keeps happening, the newest file in `%LOCALAPPDATA%\NeonSift\logs` says why.
 * **The phone will not pair:** check that both are on the same network, that access from
-  other devices is on, and that the code is less than five minutes old.
+  other devices is on, that **Devices** does not say Windows Firewall is in the way, and
+  that the code is less than five minutes old.
 
 Report a problem at <https://github.com/mikelor/NeonSift/issues>. Leave out photos and
 folder names you would not want public.

@@ -20,6 +20,13 @@
                 <TextBlock x:Name="SwitchNote" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
                 <TextBlock x:Name="Problem" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
                 <TextBlock x:Name="Reach" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                <!-- Windows Firewall: said when it is why a phone gets no answer, with the one button that lets NeonSift through. -->
+                <StackPanel x:Name="FirewallPart" Spacing="8" Visibility="Collapsed">
+                    <InfoBar x:Name="FirewallBar" Severity="Warning" Title="Windows Firewall is in the way" IsClosable="False" IsOpen="False" />
+                    <Button x:Name="AllowFirewall" Click="OnAllowFirewall" Visibility="Collapsed" />
+                    <TextBlock x:Name="FirewallNote" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="FirewallSaid" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
                 <StackPanel x:Name="FingerprintPart" Spacing="2" Visibility="Collapsed">
                     <TextBlock Text="Certificate fingerprint" Foreground="{ThemeResource MutedBrush}" />
                     <TextBlock x:Name="Fingerprint" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />

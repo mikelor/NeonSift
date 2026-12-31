@@ -2051,6 +2051,32 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   the test library: access on and off, with the engine started again each time and the
   settings back on Devices; a code and its square, and hiding it. **Not tried yet:** pairing
   a phone, the list with a device in it, and removing one.
+* **Windows Firewall on the Devices screen.** A phone that the firewall stops sees only
+  that the computer does not answer, so while access is on, and the app started the engine
+  itself, Devices reads the firewall and says what it found. Reading needs no permission:
+  which kinds of network the computer is on now and how the firewall is set for each come
+  from `INetFwPolicy2` (CsWin32, on a thread of the pool), and the rules from the registry,
+  where Windows keeps them as text (`...\SharedAccess\Parameters\FirewallPolicy\FirewallRules`,
+  and the policy store). What they mean is `Firewall.Look` in `NeonSift.Presentation`,
+  tested: a firewall that is off lets everything in, "block all" lets nothing in, a rule
+  that blocks beats one that allows, and what no rule speaks of is blocked. A computer can
+  be on two kinds of network at once (a VPN is often Public beside a Private Wi-Fi), and
+  NeonSift does not know which one the phone is on, so shut on any of them is said, as
+  "open on this, not on that". **Allow through Windows Firewall** runs
+  `netsh advfirewall firewall add rule` for the engine's program, TCP, on the kinds of
+  network that are shut, started with the `runas` verb so that Windows itself asks for an
+  administrator; where a rule of the program's own blocks it, the program's inbound rules
+  are replaced by that one rule, which keeps the networks it was allowed on
+  (`Firewall.Fix`, tested, builds the command and gives none for a path the command prompt
+  could misread). The firewall is then read again and what is so is said. No button where
+  "block all" is set or a rule from policy or about every program blocks it. Not being able
+  to read the firewall is logged and nothing is said. **Limits:** other firewalls and VPNs
+  are not seen; rules that Windows keeps for a service or a Store app, and limits on which
+  addresses may connect, are not weighed; the rule stays after an uninstall, which has no
+  administrator to remove it. Seen on the X2 Elite, in a debug build: the three answers
+  (open; open on Public and shut on Private, which was this computer's real fault; shut on
+  both) read from the real firewall. **Not tried yet:** pressing the button, the
+  Native AOT build, Narrator.
 * **Settings, About** says what NeonSift is, shows its own license, names the two things it
   uses and does not contain (with whether each is on this computer), and lists everything it
   is built from. A line opens to its license, one at a time, and to its own third-party
@@ -2348,7 +2374,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      older version, a removal, and the x64 MSI (CI builds it).
    * **The firewall:** turning on access from other devices makes Windows ask, once, whether
      NeonSift may be reached on private networks; saying no leaves the phone unable to
-     connect, and the guide says where to change the answer.
+     connect, and the guide says where to change the answer. From v0.2 the Devices screen
+     reads the firewall and offers the rule itself; see "Windows Firewall on the Devices
+     screen".
    * **The Android app** is not on the v0.1 release: an APK people install has to be signed
      with a key that is kept safe and used for every later version, and that key does not
      exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release`); a Release build is what was tried on the phone in sprint 11, on
