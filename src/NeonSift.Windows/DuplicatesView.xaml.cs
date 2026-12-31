@@ -25,6 +25,7 @@ public sealed partial class DuplicatesView : UserControl
         InitializeComponent();
         Title.Text = DuplicatesText.Title;
         Promise.Message = $"{DuplicatesText.Promise} {DuplicatesText.Compared}";
+        Afresh.Content = DuplicatesText.ShowAgain;
     }
 
     /// <summary>The screen was closed: the library is shown again.</summary>
@@ -49,6 +50,8 @@ public sealed partial class DuplicatesView : UserControl
         }
 
         _asking.End();
+        _list?.Dispose();       // the pictures still on their way
+        _list = null;
         Visibility = Visibility.Collapsed;
         Groups.Children.Clear();        // the pictures with them
         Closed?.Invoke();
@@ -80,10 +83,11 @@ public sealed partial class DuplicatesView : UserControl
             return Task.CompletedTask;
         }
 
-        _list = new DuplicateList(backend.Client);
+        _list?.Dispose();
+        _list = new DuplicateList(backend.Client, alsoEndedBy: backend.Closing);
         Groups.Children.Clear();
-        (Summary.Text, Said.Visibility, More.Visibility, Message.Visibility, Reading.Visibility) =
-            ("Looking…", Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed);
+        (Summary.Text, Said.Visibility, More.Visibility, Message.Visibility, Reading.Visibility, Afresh.Visibility) =
+            ("Looking…", Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed);
         return MoreAsync(first: true);
     }
 
@@ -105,6 +109,17 @@ public sealed partial class DuplicatesView : UserControl
                 return;
             }
 
+            if (list.Changed)
+            {
+                // What is listed stays, and nothing is added to it: the next groups are those of another list.
+                (Said.Text, Said.Visibility) = (DuplicatesText.ListChanged, Visibility.Visible);
+                (More.Visibility, More.IsEnabled, Afresh.Visibility) = (Visibility.Collapsed, true, Visibility.Visible);
+                Groups.UpdateLayout();
+                Afresh.Focus(FocusState.Programmatic);
+                Afresh.StartBringIntoView();
+                return;
+            }
+
             var reading = backend.Library.Status is { } status && DuplicatesText.IsReading(status);
             Summary.Text = (list.Totals is { } totals ? DuplicatesText.Summary(totals) : null) ?? "";
             foreach (var group in added)
@@ -112,7 +127,7 @@ public sealed partial class DuplicatesView : UserControl
                 var view = new DuplicateGroupView(group, Summary.Foreground);
                 view.RevealAsked += copy => _ = RevealAsync(view, copy);
                 Groups.Children.Add(view);
-                _ = PictureAsync(view, backend, turn.Token);
+                _ = PictureAsync(view, backend, list.Lifetime);     // not the turn's: the next page would end the pictures of this one
             }
 
             if (list.Groups.Count == 0)

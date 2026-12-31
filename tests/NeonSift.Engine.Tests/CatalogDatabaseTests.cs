@@ -178,7 +178,7 @@ public sealed class CatalogDatabaseTests : IDisposable
 
         Assert.Equal(s_latest, upgraded.SchemaVersion);
         Assert.Equal("3", upgraded.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Assets;")));
-        Assert.Equal((1L, 1L, 700L), upgraded.Read(connection => AssetStore.CountDuplicates(connection)));
+        Assert.Equal((1L, 1L, 700L, 3L), upgraded.Read(connection => AssetStore.CountDuplicates(connection)));       // the last: files 1 and 2 are the group
         var group = Assert.Single(upgraded.Read(connection => AssetStore.ListDuplicates(connection, 0, 50)));
         Assert.Equal(["a.jpg", @"copy\a.jpg"], group.Select(copy => copy.File.RelativePath));
     }

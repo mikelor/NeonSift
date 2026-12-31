@@ -80,7 +80,7 @@ public sealed class DuplicatesTextTests
         Assert.Contains("fingerprint", DuplicatesText.Compared, StringComparison.Ordinal);
         Assert.Contains("does not compare them byte by byte", DuplicatesText.Compared, StringComparison.Ordinal);
 
-        string[] said = [DuplicatesText.Promise, DuplicatesText.Compared, DuplicatesText.Nothing(reading: false).Text, DuplicatesText.Nothing(reading: true).Text];
+        string[] said = [DuplicatesText.Promise, DuplicatesText.Compared, DuplicatesText.ListChanged, DuplicatesText.Nothing(reading: false).Text, DuplicatesText.Nothing(reading: true).Text];
         Assert.All(said, text => Assert.DoesNotContain("byte for byte", text, StringComparison.OrdinalIgnoreCase));
         Assert.All(said, text => Assert.DoesNotContain("exactly the same", text, StringComparison.OrdinalIgnoreCase));
     }

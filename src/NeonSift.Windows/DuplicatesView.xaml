@@ -31,6 +31,8 @@
                 <!-- Why more groups did not come, beside the button that asks for them: it is pressed at the foot of the list. -->
                 <TextBlock x:Name="Said" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
                 <Button x:Name="More" Content="Show more groups" Click="OnMore" Visibility="Collapsed" />
+                <!-- In place of "Show more groups" when the groups changed since the list was opened. -->
+                <Button x:Name="Afresh" Click="OnAgain" Visibility="Collapsed" />
 
                 <!-- In place of the groups when there are none, or the engine did not answer. -->
                 <StackPanel x:Name="Message" MaxWidth="560" Padding="0,24" Spacing="12" HorizontalAlignment="Left" Visibility="Collapsed">

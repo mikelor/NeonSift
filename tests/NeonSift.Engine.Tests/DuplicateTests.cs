@@ -105,6 +105,44 @@ public sealed class DuplicateTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Pages_of_one_list_share_a_revision_and_a_change_to_the_ranking_between_two_pages_shows_in_it()
+    {
+        for (var i = 1; i <= 3; i++)
+        {
+            _photos.WriteFile($"{i}.jpg", seed: i, size: 100 * i);
+            _photos.WriteFile($@"copy\{i}.jpg", seed: i, size: 100 * i);
+        }
+
+        var client = await ScanAsync(6, groups: 3);
+        var first = await client.GetDuplicatesAsync(take: 2, cancellationToken: Token);
+        var same = await client.GetDuplicatesAsync(skip: 2, take: 2, cancellationToken: Token);
+        Assert.NotEmpty(first.Revision);
+        Assert.Equal(first.Revision, same.Revision);
+
+        // A new largest group: every group moves down a place, so a page at offset 2 now
+        // begins with the group that ended the first page. Without the revision that is a repeat.
+        _photos.WriteFile("big.jpg", seed: 9, size: 9000);
+        _photos.WriteFile(@"copy\big.jpg", seed: 9, size: 9000);
+        await client.StartScanAsync(Token);
+        await WaitUntilAsync(async () => (await client.GetDuplicatesAsync(cancellationToken: Token)).TotalGroups == 4);
+
+        var after = await client.GetDuplicatesAsync(skip: 2, take: 2, cancellationToken: Token);
+        Assert.Equal(first.Groups[^1].FileSizeBytes, after.Groups[0].FileSizeBytes);      // the repeat a list must not show
+        Assert.NotEqual(first.Revision, after.Revision);
+
+        // One group goes and another of the same size and number comes: the totals are as they were, the revision is not.
+        File.Delete(_photos.Combine(@"copy\1.jpg"));
+        _photos.WriteFile("other.jpg", seed: 7, size: 100);
+        _photos.WriteFile(@"copy\other.jpg", seed: 7, size: 100);
+        await client.StartScanAsync(Token);
+        await WaitUntilAsync(async () => (await client.GetDuplicatesAsync(cancellationToken: Token)).Revision is var now && now != after.Revision
+            && (await client.GetDuplicatesAsync(cancellationToken: Token)).TotalGroups == 4);
+        var swapped = await client.GetDuplicatesAsync(cancellationToken: Token);
+        Assert.Equal((after.TotalGroups, after.ExtraFiles, after.ExtraBytes), (swapped.TotalGroups, swapped.ExtraFiles, swapped.ExtraBytes));
+        Assert.NotEqual(after.Revision, swapped.Revision);
+    }
+
+    [Fact]
     public async Task A_copy_that_has_gone_from_its_drive_no_longer_counts()
     {
         _photos.WriteFile("a.jpg", seed: 1);

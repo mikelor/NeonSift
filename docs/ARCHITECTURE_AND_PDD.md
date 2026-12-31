@@ -1514,8 +1514,9 @@ nothing looser is listed.
   none of them says "byte for byte". A hash is taken again only when the scan sees a file's
   size or modified time change (`Scanner`, then `AssetStore.Upsert` clears it): a file altered
   with both kept is listed by its old hash until one of them changes. The file is read with
-  full sharing, so one being written while it is hashed gets the hash of what was read, and
-  the right one at the next scan, when its modified time has moved.
+  full sharing, so one being written while it is hashed gets the hash of what was read, which
+  can be a mix of old and new bytes, and the right one at the next scan, when its modified
+  time has moved.
 
 * **What counts as a copy** (`AssetStore.CanBeCopy`): the file is there (`IsMissing = 0`), has
   been hashed, and is not empty. Every empty file has the same hash, and a photo of no bytes
@@ -1527,6 +1528,19 @@ nothing looser is listed.
   carries its folder relative to the volume, the volume's label, and when it was last changed:
   identical files were taken at the same moment, so the date taken would not tell them apart.
   Every page also carries the totals for the whole catalog: groups, extra files, and their bytes.
+* **Pages of one list** (`DuplicatePage.Revision`). Each request is its own snapshot, and pages
+  are by offset, so a group that comes or goes between two requests moves every later group
+  a place: the next page would repeat a group or step over one. Each page therefore says
+  which list it is a page of. The revision is the three totals and the sum of the `AssetId`
+  of every file in a group, read in the page's own snapshot: it changes when a file joins or
+  leaves any group, which is the only way the groups or their order change, and not when a
+  scan commits anything else. A revision of the whole catalog would change with every file a
+  scan reads, and the list could not be paged while one runs. `DuplicateList` adds no page
+  whose revision is not the first page's: it keeps what is listed, says the groups changed,
+  and offers the list again from its start. Two changes whose sums cancel exactly would go
+  unseen; nothing is deleted on the strength of the list. The page size is held to 1 to 200
+  (`DuplicatePage.MaxGroups`) by the engine and by `DuplicateList` alike, since the list
+  counts its place in what it asked for.
 * **A paired device may not call it.** It is not in `TokenGate`'s list of what a device may
   call, so a device is refused with 403. What the list is for is getting to each file, which
   is done on the computer that holds them; phones and browsers have no such screen (F2.19).
@@ -1925,7 +1939,11 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   The screen says, whatever it lists, that NeonSift never deletes or moves a file. Groups come
   50 at a time, with *Show more groups* (`DuplicateList`); none found, and none found while
   photos are still being read, each say so (`DuplicatesText`). The list is asked for afresh
-  each time the screen is opened, and does not change under the person while it is open.
+  each time the screen is opened, and does not change under the person while it is open: if
+  the groups changed before *Show more groups* was pressed, no more are added, the screen
+  says so, and *Show the list again* starts it from the top. After *Show more groups* the
+  keyboard is on the first new group. Pictures still loading are kept when the next page is
+  asked for, and ended when the screen is closed (`DuplicateList.Lifetime`).
 * **Find similar photos** is in the viewer and in a photo's menu, within the filters in use.
 * **Without a model** filters and folders work, and a search says *Search is not ready* with
   the engine's own reason.

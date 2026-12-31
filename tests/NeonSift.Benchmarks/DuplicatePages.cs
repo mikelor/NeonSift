@@ -38,7 +38,7 @@ internal static class DuplicatePages
                 },
                 CancellationToken.None);
 
-            var (groups, files, bytes) = database.Read(c => AssetStore.CountDuplicates(c));
+            var (groups, files, bytes, _) = database.Read(c => AssetStore.CountDuplicates(c));
             var all = database.Read(AssetStore.CountAll);
             Console.WriteLine($"{all:N0} files, {groups:N0} groups, {files:N0} extra files, {bytes / 1e9:F1} GB; milliseconds: median (slowest) of 15");
             var plan = database.Read(c =>

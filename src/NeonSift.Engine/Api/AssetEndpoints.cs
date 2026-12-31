@@ -12,7 +12,6 @@ namespace NeonSift.Engine.Api;
 internal static class AssetEndpoints
 {
     private const int MaxPageSize = 500;
-    private const int MaxDuplicateGroups = 200;
 
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -102,7 +101,7 @@ internal static class AssetEndpoints
         CatalogDatabase database, VolumeCatalog volumes, CancellationToken cancellationToken, int skip = 0, int take = 50)
     {
         skip = Math.Max(0, skip);
-        take = Math.Clamp(take, 1, MaxDuplicateGroups);
+        take = Math.Clamp(take, 1, DuplicatePage.MaxGroups);
 
         var mounts = await volumes.GetMountsAsync(cancellationToken);
         // One snapshot for the three: a scan that commits between them would otherwise give
@@ -125,7 +124,8 @@ internal static class AssetEndpoints
 
         return TypedResults.Ok(new DuplicatePage(
             [.. groups.Select(group => new DuplicateGroup(group[0].File.FileSizeBytes, [.. group.Select(Copy)]))],
-            totals.Groups, skip, totals.ExtraFiles, totals.ExtraBytes));
+            totals.Groups, skip, totals.ExtraFiles, totals.ExtraBytes,
+            string.Create(CultureInfo.InvariantCulture, $"{totals.Groups}.{totals.ExtraFiles}.{totals.ExtraBytes}.{totals.Mark}")));
     }
 
     /// <summary>

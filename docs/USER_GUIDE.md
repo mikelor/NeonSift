@@ -155,7 +155,9 @@ something that kept both is listed by what it held before.
 A resized or re-saved copy of a picture is a different file, and so is a RAW file beside its
 JPEG; neither is listed. A file on a drive that is not connected is still
 listed, and says so; connect the drive to see it in Explorer. While NeonSift is still reading
-your photos the list is not complete, and the screen says so.
+your photos the list is not complete, and the screen says so. If the identical files change
+while the list is open, **Show more groups** adds nothing and the screen offers **Show the
+list again**, so that no group is shown twice or left out.
 
 ## Search and the search model
 

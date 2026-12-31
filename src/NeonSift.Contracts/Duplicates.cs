@@ -18,4 +18,15 @@ public sealed record DuplicateGroup(long FileSizeBytes, IReadOnlyList<DuplicateC
 /// <param name="Skip">How many groups precede this page.</param>
 /// <param name="ExtraFiles">Files beyond the first of each group, in the whole catalog.</param>
 /// <param name="ExtraBytes">The space those files take.</param>
-public sealed record DuplicatePage(IReadOnlyList<DuplicateGroup> Groups, long TotalGroups, int Skip, long ExtraFiles, long ExtraBytes);
+/// <param name="Revision">
+/// Stands for the groups there are, all of them, as this page was read. Two pages with the same
+/// revision are pages of one list; with different ones, the groups or their order changed
+/// between them, and a page of one does not carry on from a page of the other. It is not
+/// a revision of the catalog: a scan that finds no identical file leaves it as it was.
+/// </param>
+public sealed record DuplicatePage(
+    IReadOnlyList<DuplicateGroup> Groups, long TotalGroups, int Skip, long ExtraFiles, long ExtraBytes, string Revision = "")
+{
+    /// <summary>The most groups a page holds. The engine gives no more, whatever is asked for.</summary>
+    public const int MaxGroups = 200;
+}

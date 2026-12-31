@@ -20,6 +20,16 @@ public static class DuplicatesText
     public const string Compared =
         "Files are listed as identical when they are the same size and a fingerprint of their whole contents is the same. NeonSift does not compare them byte by byte.";
 
+    /// <summary>
+    /// Said in place of more groups when the groups changed after the list was opened: the
+    /// rest would repeat a group or step over one.
+    /// </summary>
+    public const string ListChanged =
+        "The identical files changed while this list was open, so the rest would not follow on from what is shown. Show the list again to see it as it is now.";
+
+    /// <summary>On the button that asks for the list again from its start.</summary>
+    public const string ShowAgain = "Show the list again";
+
     /// <summary>Said while photos are still being read, when some groups are already listed.</summary>
     public const string StillReading = "NeonSift is still reading your photos, so more may turn up.";
 
