@@ -62,6 +62,7 @@
                         <MenuFlyoutItem x:Name="MenuSimilar" Text="Find similar photos" Click="OnMenuSimilar" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="MenuSelect" Text="Select" Click="OnMenuSelect" />
+                        <MenuFlyoutItem x:Name="MenuToHere" Text="Select to here" KeyboardAcceleratorTextOverride="Shift+click" Click="OnMenuToHere" />
                         <MenuFlyoutItem Text="Select all" KeyboardAcceleratorTextOverride="Ctrl+A" Click="OnSelectAll" />
                         <MenuFlyoutItem x:Name="MenuNone" Text="Select none" KeyboardAcceleratorTextOverride="Esc" Click="OnSelectNone" />
                     </MenuFlyout>

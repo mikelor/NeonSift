@@ -112,6 +112,18 @@ public sealed class ApiTests : IAsyncDisposable
         var second = await client.GetAssetsAsync(skip: 1, take: 2, cancellationToken: Token);
         Assert.Equal(page.Items.Skip(1).Take(2).Select(asset => asset.AssetId), second.Items.Select(asset => asset.AssetId));
 
+        // The identifiers of a stretch are those of the same places, with a filter and without,
+        // and asking for more than the engine gives is asking for all there are.
+        var ids = await client.GetAssetIdsAsync(1, 2, cancellationToken: Token);
+        Assert.Equal(second.Items.Select(asset => asset.AssetId), ids.Ids);
+        Assert.Equal((4L, 1), (ids.Total, ids.Skip));
+        Assert.Equal(page.Items.Select(asset => asset.AssetId), (await client.GetAssetIdsAsync(0, int.MaxValue, cancellationToken: Token)).Ids);
+        Assert.Empty((await client.GetAssetIdsAsync(40, 10, cancellationToken: Token)).Ids);
+        var snapper = new PhotoFilter(Cameras: ["Snapper 3"]);
+        var filtered = await client.GetAssetIdsAsync(0, 10, snapper, Token);
+        Assert.Equal((await client.GetAssetsAsync(filter: snapper, cancellationToken: Token)).Items.Select(asset => asset.AssetId), filtered.Ids);
+        Assert.Equal([older.AssetId], filtered.Ids);
+
         // No absolute path leaves the engine.
         var json = await _factory.CreateClient().GetStringAsync("/api/v1/assets", Token);
         Assert.DoesNotContain(Path.GetFileName(_photos.Path), json, StringComparison.OrdinalIgnoreCase);

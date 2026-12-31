@@ -359,6 +359,7 @@ API sketch (versioned under `/api/v1`):
 | `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, no text half, or the index cannot be read). The body is limited to 16 KB |
 | `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
+| `GET /assets/ids?skip=…&take=…` | The identifiers alone of a stretch of that same list, same filters and order, at most 50,000 to an answer: what a selection from one photo to another holds (9) |
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
@@ -1801,11 +1802,33 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
 * **A late answer never replaces a newer one.** Every screen asks through `Latest`: beginning
   a new turn cancels the one before, and an answer is used only while its turn is the latest.
 * **One click, or Enter, opens a photo**, as in today's app (#169). Selecting is the tick on a
-  photo, Ctrl+click, Shift+click for a range, Space, Shift+arrows and Ctrl+A. The selection is
-  kept as ranges of positions (`PhotoSelection`), so selecting all 100,000 is one range and
-  asks the engine nothing. A selected photo has a tick and a border, and a screen reader hears
-  *selected*. The count and what can be done with the selection (*Copy*, *Show in Explorer*,
-  *Select none*) stay above the grid. Copying or dragging out takes the first 200.
+  photo, Ctrl+click, Shift+click for a range, Space, Shift+arrows and Ctrl+A; and, with no
+  keyboard, *Select* and *Select to here* in the menu, which press-and-hold opens by touch.
+  A selected photo has a tick and a border, and a screen reader hears *selected*. The count
+  and what can be done with the selection (*Copy*, *Show in Explorer*, *Select none*) stay
+  above the grid. Copying or dragging out takes 200 of them.
+* **The selection is of photos, not of places** (`PhotoSelection`, #169). It holds the
+  photos' identifiers. A place in the list holds another photo as soon as the library
+  changes, and not only when a photo is found: a photo is listed by when it was found until
+  its date is read, and then moves, with the number of photos as it was. A selection of
+  places (which this was until #169) then meant photos nobody chose, and nothing said so;
+  with albums and tags that would have put the wrong photos in them. So:
+  * a photo ticked by itself is remembered as that photo, with what the grid knew of it;
+  * a stretch (Shift) is asked for as identifiers: from the places already fetched when
+    they are all there, and otherwise from the engine in one piece
+    (`PhotoPages.IdsAsync`, `GET /assets/ids`), never part one and part the other;
+  * *all* is kept as a word and not a list: every photo of the list less the ones taken
+    out since, so all of 100,000 is selected and counted at once, asks the engine nothing,
+    and includes a photo that arrives later;
+  * a cell is selected when the photo it shows is, whatever place it is in;
+  * a command takes the photos themselves (`PhotoTargets`): the known ones as they are, the
+    others asked for by identifier, and for *all* the list from its first place;
+  * the selection is let go when another list is shown (another folder, search or
+    filter), since *all* was all of that one. It is kept when the library changes.
+
+  *Not handled:* a selected photo that leaves the library is still counted until the
+  selection is made again. A paired device may ask for the identifiers, as for any page of
+  the photos it may list; phones and browsers have no selection and do not.
 * **One photo large** covers the window: zoom, its details, next and previous, *Show in
   Explorer*, *Open*, *Copy*. The folders and the grid are taken away while it is open, so
   neither Tab nor a screen reader reaches photos behind it, and closing it puts the keyboard

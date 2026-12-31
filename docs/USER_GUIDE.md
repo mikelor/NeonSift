@@ -102,8 +102,17 @@ In the Windows app:
 * **Show in Explorer** opens the photo's folder with the file selected, **Open** opens the
   original in its own program, and **Copy** copies the file, to paste in Explorer or
   another program. NeonSift itself never changes the file.
-* Ctrl or Shift with a click selects several photos, and the right mouse button has the
-  same commands for all of them.
+* To select photos, point at one and press the round tick in its corner. Ctrl with a click
+  does the same; Shift with a click selects from the photo you ticked last to this one; and
+  Ctrl+A selects all of them. With the keyboard, Space selects the photo you are on and Shift
+  with an arrow key selects as you move. By touch, press and hold a photo and choose
+  **Select**; then tick others, or press and hold another and choose **Select to here**.
+  How many are selected stays above the photos with what you can do with them, and
+  **Select none** (or Escape) lets them go. The right mouse button has the same commands.
+* What you selected stays selected while you scroll, and while NeonSift finds more photos
+  or reads their dates and moves them: it is the photos that are selected, not their places.
+  After **Select all**, photos that arrive later are selected too. Choosing another folder,
+  search or filter starts with nothing selected.
 
 ### Show only some of them
 

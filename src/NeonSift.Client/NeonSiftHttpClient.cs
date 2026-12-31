@@ -159,6 +159,13 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty page.");
 
+    public async Task<AssetIdPage> GetAssetIdsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets/ids?skip={skip}&take={take}{Query(filter)}"),
+            NeonSiftJsonContext.Default.AssetIdPage,
+            cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned no identifiers.");
+
     private static string Query(PhotoFilter? filter)
     {
         if (filter is null)

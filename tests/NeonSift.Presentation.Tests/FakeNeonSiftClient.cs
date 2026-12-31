@@ -41,6 +41,9 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new AssetPage([], 0, skip));
 
+    public virtual Task<AssetIdPage> GetAssetIdsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AssetIdPage([], 0, skip));
+
     public virtual Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new FilterChoices([], []));
 

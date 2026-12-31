@@ -30,6 +30,8 @@
          with "Show in Explorer", and the screen says that NeonSift deletes nothing.
      10. with more groups of identical files than one page holds, "Show more groups" brings
          the rest, each group once, and the keyboard is on the first of them.
+     11. photos are selected with the keyboard: one, a stretch, all and none, with the count
+         on screen and "selected" in each photo's name.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -507,6 +509,43 @@ try {
     Close-App $app
     Assert-NoErrors $data
     "10. More identical files than one page: 'Show more groups' lists all 51 groups, each once; $keys"
+
+    # Selecting, with the keyboard: Space for one, Shift with an arrow for a stretch, Ctrl+A for
+    # all, Escape for none. The count stays on screen and a selected photo says so in its name,
+    # which is what a screen reader reads. Keys go to the window in front, so they are tried only there.
+    $data = Join-Path $work 'data3'
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    $app.Refresh()
+    [void] [NeonSiftCheck.Win]::SetForegroundWindow($app.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $chose = 'selecting was not tried, as the window could not be brought to the front'
+    if ([NeonSiftCheck.Win]::GetForegroundWindow() -eq $app.MainWindowHandle) {
+        Add-Type -AssemblyName System.Windows.Forms
+        function Send-Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400 }
+        function Get-Chosen { @(Get-Names $app | Where-Object { $_ -like '*.png, selected' }) }
+        (Find-Named $app 'first.png').SetFocus()
+        Start-Sleep -Milliseconds 300
+        Send-Keys '{HOME}'
+        Send-Keys ' '
+        [void] (Wait-Words $app '1 selected', 'Select none' -seconds 10)
+        if ((Get-Chosen).Count -ne 1) { throw "After Space 1 photo is selected, and $((Get-Chosen).Count) say so in their names." }
+        Send-Keys '+{RIGHT}'
+        [void] (Wait-Words $app '2 selected' -seconds 10)
+        if ((Get-Chosen).Count -ne 2) { throw "After Shift+Right 2 photos are selected, and $((Get-Chosen).Count) say so in their names." }
+        Send-Keys '^a'
+        [void] (Wait-Words $app '3 selected' -seconds 10)
+        if ((Get-Chosen).Count -ne 3) { throw "After Ctrl+A 3 photos are selected, and $((Get-Chosen).Count) say so in their names." }
+        Send-Keys '{ESC}'
+        Start-Sleep -Milliseconds 400
+        if ((Get-Words $app) -like '* selected') { throw 'After Escape the window still says that photos are selected.' }
+        if ((Get-Chosen).Count -ne 0) { throw 'After Escape a photo still says that it is selected.' }
+        [void] (Wait-Words $app (@('All photos', '3 photos') + $names))      # and Escape did not leave the photos
+        $chose = 'Space selects one, Shift+Right a second, Ctrl+A all three and Escape none, each said in the count and in each photo''s name'
+    }
+    Close-App $app
+    Assert-NoErrors $data
+    "11. Selecting: $chose"
 }
 finally {
     foreach ($process in $started) {

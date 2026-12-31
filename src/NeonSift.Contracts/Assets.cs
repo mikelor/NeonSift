@@ -55,3 +55,16 @@ public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Fol
 /// <param name="Total">Photos in the whole catalog, or those the filter lets through when there is one.</param>
 /// <param name="Skip">How many photos precede this page.</param>
 public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip);
+
+/// <summary>
+/// The identifiers of a stretch of the same list <see cref="AssetPage"/> is a page of, and
+/// nothing else about the photos: what a selection made from one place to another holds.
+/// </summary>
+/// <param name="Ids">The photos' identifiers, in the list's order.</param>
+/// <param name="Total">Photos in the whole list.</param>
+/// <param name="Skip">How many photos precede the stretch.</param>
+public sealed record AssetIdPage(IReadOnlyList<long> Ids, long Total, int Skip)
+{
+    /// <summary>The most identifiers one answer holds. The engine gives no more, whatever is asked for.</summary>
+    public const int MaxIds = 50_000;
+}

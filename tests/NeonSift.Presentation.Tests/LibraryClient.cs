@@ -95,12 +95,28 @@ internal sealed class LibraryClient : FakeNeonSiftClient
             return Task.FromException<AssetPage>(failure);
         }
 
+        var passing = Passing(filter);
+        return Task.FromResult(new AssetPage([.. passing.Skip(skip).Take(take)], passing.Count, skip));
+    }
+
+    /// <summary>Every stretch of identifiers asked for, as (skip, take).</summary>
+    public List<(int Skip, int Take)> Stretches { get; } = [];
+
+    /// <summary>Like the engine, it gives no more than <see cref="AssetIdPage.MaxIds"/> at once.</summary>
+    public override Task<AssetIdPage> GetAssetIdsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default)
+    {
+        Stretches.Add((skip, take));
+        var passing = Passing(filter);
+        return Task.FromResult(new AssetIdPage([.. passing.Skip(skip).Take(Math.Clamp(take, 1, AssetIdPage.MaxIds)).Select(asset => asset.AssetId)], passing.Count, skip));
+    }
+
+    private List<AssetInfo> Passing(PhotoFilter? filter)
+    {
         // Camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
         var day = (AssetInfo asset) => asset.CapturedAt is { } taken ? DateOnly.FromDateTime(taken) : (DateOnly?)null;
-        var passing = Assets.Where(asset => (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
+        return Assets.Where(asset => (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
             && (filter?.CapturedFrom is null || day(asset) >= filter.CapturedFrom)
             && (filter?.CapturedTo is null || day(asset) <= filter.CapturedTo)).ToList();
-        return Task.FromResult(new AssetPage([.. passing.Skip(skip).Take(take)], passing.Count, skip));
     }
 
     /// <summary>The filter the latest page was asked for with.</summary>

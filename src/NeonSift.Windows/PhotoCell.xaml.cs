@@ -109,7 +109,7 @@ public sealed partial class PhotoCell : UserControl
             return;
         }
 
-        var selected = slot.Index < slot.Pages.Count && grid.Selection.IsSelected(slot.Index);
+        var selected = slot.Index < slot.Pages.Count && grid.Selection.IsSelected(slot.Asset);      // the photo, not the place: another one may be here now
         VisualStateManager.GoToState(this, selected ? "Chosen" : _over || grid.Selection.Count > 0 ? "Offered" : "Plain", useTransitions: false);
         SayName(selected);
     }

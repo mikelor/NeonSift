@@ -142,6 +142,50 @@ public sealed class PhotoPages
         }
     }
 
+    /// <summary>
+    /// Which photos are in the places from one to another, both included, as the engine has
+    /// them now: what a selection made across them holds. Places already fetched are not asked
+    /// for; the rest are, the identifiers alone, however many pages they span.
+    /// </summary>
+    public async Task<IReadOnlyList<long>> IdsAsync(int from, int to, CancellationToken cancellationToken = default)
+    {
+        (from, to) = (Math.Max(0, Math.Min(from, to)), Math.Min(Count - 1, Math.Max(from, to)));
+        if (to < from)
+        {
+            return [];
+        }
+
+        var known = new List<long>(to - from + 1);
+        lock (_gate)
+        {
+            for (var index = from; index <= to && _slots.TryGetValue(index, out var slot) && slot.Asset is { } asset; index++)
+            {
+                known.Add(asset.AssetId);
+            }
+        }
+
+        if (known.Count == to - from + 1 || _client is null)
+        {
+            return known;
+        }
+
+        // Not every place is here. All of them are asked for in one reading at a time, so that
+        // the stretch is of one list and not part what is on screen and part what is in the engine.
+        var ids = new List<long>(to - from + 1);
+        while (ids.Count < to - from + 1)
+        {
+            var got = await _client.GetAssetIdsAsync(from + ids.Count, Math.Min(AssetIdPage.MaxIds, to - from + 1 - ids.Count), Filter, cancellationToken).ConfigureAwait(true);
+            if (got.Ids.Count == 0)
+            {
+                break;      // the list is shorter than it was
+            }
+
+            ids.AddRange(got.Ids);
+        }
+
+        return ids;
+    }
+
     /// <summary>Fetches the page a place is on, once. Never fails: a page is tried again until it is there or nobody looks.</summary>
     public Task NeedAsync(int index)
     {

@@ -67,6 +67,12 @@ public interface INeonSiftClient
     /// </summary>
     Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The identifiers of a stretch of that same list, in its order. The engine caps
+    /// <paramref name="take"/> at <see cref="AssetIdPage.MaxIds"/>.
+    /// </summary>
+    Task<AssetIdPage> GetAssetIdsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default);
+
     /// <summary>The cameras and file types there are photos of.</summary>
     Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default);
 

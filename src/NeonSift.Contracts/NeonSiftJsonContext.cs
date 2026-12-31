@@ -14,6 +14,7 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(IReadOnlyList<VolumeInfo>))]
 [JsonSerializable(typeof(IngestionStatus))]
 [JsonSerializable(typeof(AssetPage))]
+[JsonSerializable(typeof(AssetIdPage))]
 [JsonSerializable(typeof(AssetDetail))]
 [JsonSerializable(typeof(FilterChoices))]
 [JsonSerializable(typeof(DuplicatePage))]

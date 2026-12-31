@@ -391,6 +391,22 @@ internal static class AssetStore
         return (volumes, requeued);
     }
 
+    /// <summary>The identifiers of a stretch of the catalog, in the order of <see cref="List"/>.</summary>
+    public static long[] ListIds(SqliteConnection connection, int skip, int take, SqliteTransaction? transaction = null)
+    {
+        // The same ORDER BY as List, word for word, so that a place here is the same place there.
+        using var command = connection.Command(
+            "SELECT AssetId FROM Assets ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT @take OFFSET @skip;", transaction);
+        using var reader = command.With("@take", take).With("@skip", skip).ExecuteReader();
+        var ids = new List<long>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt64(0));
+        }
+
+        return [.. ids];
+    }
+
     /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
     public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
     {
@@ -715,9 +731,11 @@ internal static class AssetStore
     /// Assets in the catalog. Every page of the grid asks, so this is the plain count SQLite
     /// answers from an index, not <see cref="Count"/>, which reads every row.
     /// </summary>
-    public static long CountAll(SqliteConnection connection)
+    public static long CountAll(SqliteConnection connection) => CountAll(connection, null);
+
+    public static long CountAll(SqliteConnection connection, SqliteTransaction? transaction)
     {
-        using var command = connection.Command("SELECT COUNT(*) FROM Assets;");
+        using var command = connection.Command("SELECT COUNT(*) FROM Assets;", transaction);
         return (long)command.ExecuteScalar()!;
     }
 

@@ -1,7 +1,11 @@
+using NeonSift.Contracts;
+
 namespace NeonSift.Presentation.Tests;
 
 public sealed class PhotoSelectionTests
 {
+    private static AssetInfo Photo(long id) => LibraryClient.Photo(id);
+
     [Fact]
     public void Photos_apart_are_selected_and_unselected_one_at_a_time()
     {
@@ -9,125 +13,150 @@ public sealed class PhotoSelectionTests
         var changes = 0;
         selection.Changed += () => changes++;
 
-        selection.Toggle(5);
-        selection.Toggle(9);
-        selection.Toggle(6);
-        Assert.Equal([(5, 6), (9, 9)], selection.Stretches);
+        selection.Toggle(Photo(50), at: 5);
+        selection.Toggle(Photo(90), at: 9);
+        selection.Toggle(Photo(60), at: 6);
+        Assert.Equal([50L, 60L, 90L], selection.Ids.Order());
         Assert.Equal(3, selection.Count);
-        Assert.True(selection.IsSelected(6));
-        Assert.False(selection.IsSelected(7));
-        Assert.Equal(5, selection.First);
+        Assert.True(selection.IsSelected(60));
+        Assert.False(selection.IsSelected(70));
+        Assert.Equal(6, selection.Anchor);
 
-        selection.Toggle(5);
-        Assert.Equal([(6, 6), (9, 9)], selection.Stretches);
-        Assert.Equal([6, 9], selection.Indexes());
+        selection.Toggle(Photo(50), at: 5);
+        Assert.Equal([60L, 90L], selection.Ids.Order());
+        Assert.Equal(5, selection.Anchor);          // unselecting a photo is also where the next stretch begins
         Assert.Equal(4, changes);
     }
 
     [Fact]
-    public void Unselecting_inside_a_stretch_leaves_both_sides_selected()
+    public void A_selection_is_of_photos_and_not_of_the_places_they_were_in()
     {
+        // Photo 60 was ticked in place 6. Then the library changed and another photo is there.
         var selection = new PhotoSelection();
-        selection.All(10);
-        selection.Toggle(4);
-        selection.Toggle(0);
-        selection.Toggle(9);
-        Assert.Equal([(1, 3), (5, 8)], selection.Stretches);
-        Assert.Equal(7, selection.Count);
+        selection.Toggle(Photo(60), at: 6);
+
+        Assert.True(selection.IsSelected(Photo(60)));       // wherever it is shown now
+        Assert.False(selection.IsSelected(Photo(61)));      // the photo that took its place
+        Assert.False(selection.IsSelected(photo: null));    // a place whose photo has not arrived
+        Assert.Equal(1, selection.Count);
     }
 
     [Fact]
-    public void A_stretch_runs_from_the_photo_last_touched_and_replaces_the_rest_unless_kept()
+    public void A_stretch_runs_from_the_place_last_touched_and_replaces_the_rest_unless_kept()
     {
         var selection = new PhotoSelection();
-        selection.Toggle(2);
-        selection.Toggle(20);                    // the anchor
-        selection.ExtendTo(24, from: 0);
-        Assert.Equal([(20, 24)], selection.Stretches);
+        selection.Toggle(Photo(2), at: 2);
+        selection.Toggle(Photo(20), at: 20);                    // the anchor
+        Assert.Equal((20, 24), selection.Stretch(24, from: 0));
+        selection.Extend([20, 21, 22, 23, 24]);
+        Assert.Equal([20L, 21L, 22L, 23L, 24L], selection.Ids.Order());
 
-        selection.ExtendTo(17, from: 0);         // the other way, from the same anchor
-        Assert.Equal([(17, 20)], selection.Stretches);
+        Assert.Equal((17, 20), selection.Stretch(17, from: 0)); // the other way, from the same anchor
+        selection.Extend([17, 18, 19, 20]);
+        Assert.Equal([17L, 18L, 19L, 20L], selection.Ids.Order());
 
-        selection.Toggle(40);
-        selection.ExtendTo(42, from: 0, keep: true);
-        Assert.Equal([(17, 20), (40, 42)], selection.Stretches);
+        selection.Toggle(Photo(40), at: 40);
+        Assert.Equal((40, 42), selection.Stretch(42, from: 0));
+        selection.Extend([40, 41, 42], keep: true);
         Assert.Equal(7, selection.Count);
+        Assert.True(selection.IsSelected(18));
     }
 
     [Fact]
-    public void With_nothing_touched_yet_a_stretch_begins_where_the_caller_says()
+    public void With_nothing_touched_yet_a_stretch_begins_where_the_caller_says_and_stays_there()
     {
         var selection = new PhotoSelection();
-        selection.ExtendTo(8, from: 3);
-        selection.ExtendTo(1, from: 99);         // the anchor stays where the first stretch began
-        Assert.Equal([(1, 3)], selection.Stretches);
+        Assert.Equal((3, 7), selection.Stretch(7, from: 3));
         Assert.Equal(3, selection.Anchor);
+        Assert.Equal((1, 3), selection.Stretch(1, from: 9));    // the anchor is set: the caller's place is not asked again
     }
 
     [Fact]
-    public void Stretches_that_touch_or_overlap_become_one()
+    public void A_photo_selected_twice_over_is_counted_once_and_keeps_what_is_known_of_it()
     {
         var selection = new PhotoSelection();
-        selection.Toggle(10);
-        selection.ExtendTo(12, from: 0);
-        selection.Toggle(14);
-        selection.ExtendTo(16, from: 0, keep: true);
-        Assert.Equal([(10, 12), (14, 16)], selection.Stretches);
+        selection.Toggle(Photo(5), at: 0);
+        selection.Extend([4, 5, 6], keep: true);
 
-        selection.Toggle(13);                    // fills the gap
-        Assert.Equal([(10, 16)], selection.Stretches);
-        Assert.Equal(7, selection.Count);
-
-        selection.Toggle(30);
-        selection.ExtendTo(5, from: 0, keep: true);
-        Assert.Equal([(5, 30)], selection.Stretches);
-        Assert.Equal(26, selection.Count);
+        Assert.Equal(3, selection.Count);
+        var targets = selection.Targets(on: null, most: 10);
+        Assert.Equal(Photo(5), targets.Photos.Single(photo => photo.Id == 5).Photo);        // known since it was ticked
+        Assert.Null(targets.Photos.Single(photo => photo.Id == 4).Photo);                   // only which photo it is
     }
 
     [Fact]
-    public void All_of_a_hundred_thousand_is_one_stretch_and_clearing_says_so_once()
+    public void All_of_a_hundred_thousand_is_a_word_and_not_a_list()
     {
         var selection = new PhotoSelection();
         var changes = 0;
         selection.Changed += () => changes++;
 
         selection.All(100_000);
+        Assert.True(selection.IsAll);
         Assert.Equal(100_000, selection.Count);
-        Assert.Single(selection.Stretches);
+        Assert.Empty(selection.Ids);
         Assert.True(selection.IsSelected(99_999));
-        Assert.False(selection.IsSelected(100_000));
-        Assert.Equal([0, 1, 2], selection.Indexes().Take(3));
+        Assert.True(selection.IsSelected(photo: null));     // a place not fetched yet is one of all
+
+        selection.Toggle(Photo(7), at: 7);                  // taken out of all
+        Assert.Equal(99_999, selection.Count);
+        Assert.False(selection.IsSelected(7));
+        Assert.Equal([7L], selection.Except);
+
+        selection.Toggle(Photo(7), at: 7);                  // and put back
+        Assert.Equal(100_000, selection.Count);
+        Assert.Empty(selection.Except);
 
         selection.Clear();
         selection.Clear();
+        Assert.False(selection.IsAll);
         Assert.Equal(0, selection.Count);
-        Assert.Null(selection.First);
         Assert.Null(selection.Anchor);
-        Assert.Equal(2, changes);
-
-        selection.All(0);
-        Assert.Empty(selection.Stretches);
+        Assert.Equal(4, changes);                           // the second clearing changed nothing
     }
 
     [Fact]
-    public void Ctrl_and_Shift_together_add_a_stretch_from_the_photo_last_toggled()
+    public void All_follows_the_list_as_it_grows_and_shrinks_and_chosen_photos_do_not()
+    {
+        var all = new PhotoSelection();
+        all.All(10);
+        var changes = 0;
+        all.Changed += () => changes++;
+        all.Resize(12);                     // two photos were found: they are selected too
+        Assert.Equal(12, all.Count);
+        all.Resize(12);
+        Assert.Equal(1, changes);
+        all.Resize(0);                      // the folder was removed
+        Assert.False(all.IsAll);
+        Assert.Equal(0, all.Count);
+
+        var some = new PhotoSelection();
+        some.Toggle(Photo(1), at: 0);
+        some.Toggle(Photo(2), at: 1);
+        some.Resize(5000);
+        Assert.Equal(2, some.Count);
+
+        var none = new PhotoSelection();
+        none.All(0);
+        Assert.False(none.IsAll);
+    }
+
+    [Fact]
+    public void A_stretch_with_Ctrl_puts_back_what_was_taken_out_of_all()
     {
         var selection = new PhotoSelection();
-        selection.Toggle(5);
-        selection.ExtendTo(9, from: 0, keep: true);
-        Assert.Equal([(5, 9)], selection.Stretches);
-        Assert.Equal(5, selection.Anchor);                  // a stretch does not move where stretches begin
-
-        selection.Toggle(20);                               // Ctrl+click elsewhere: stretches begin here now
-        Assert.Equal(20, selection.Anchor);
-        selection.ExtendTo(22, from: 0, keep: true);
-        Assert.Equal([(5, 9), (20, 22)], selection.Stretches);
+        selection.All(10);
+        selection.Toggle(Photo(3), at: 3);
+        selection.Toggle(Photo(4), at: 4);
         Assert.Equal(8, selection.Count);
-        Assert.Equal(20, selection.Anchor);
 
-        selection.ExtendTo(18, from: 0, keep: true);        // the other way, and what was selected stays
-        Assert.Equal([(5, 9), (18, 22)], selection.Stretches);
-        Assert.Equal(20, selection.Anchor);
+        selection.Extend([3, 4, 5], keep: true);
+        Assert.True(selection.IsAll);
+        Assert.Equal(10, selection.Count);
+
+        selection.Extend([3, 4, 5]);        // without Ctrl a stretch is the whole selection
+        Assert.False(selection.IsAll);
+        Assert.Equal(3, selection.Count);
     }
 
     [Fact]
@@ -143,40 +172,43 @@ public sealed class PhotoSelectionTests
     public void A_command_is_for_the_photo_it_was_asked_on_unless_that_one_is_selected()
     {
         var selection = new PhotoSelection();
-        selection.ExtendTo(9, from: 5);
+        selection.Toggle(Photo(3), at: 3);
+        selection.Toggle(Photo(8), at: 8);
 
-        Assert.Equal([2], selection.Targets(at: 2, most: 200));                 // a right-click beside the selection
-        Assert.Equal([5, 6, 7, 8, 9], selection.Targets(at: 7, most: 200));     // on it: all of it
-        Assert.Equal([5, 6, 7, 8, 9], selection.Targets(at: null, most: 200));  // the buttons over the grid
-        Assert.Equal([5, 6], selection.Targets(at: null, most: 2));             // no more than can be copied at once
+        var beside = selection.Targets(Photo(5), most: 200);
+        Assert.Equal([(5L, Photo(5))], beside.Photos);
+        Assert.Equal((false, 1), (beside.FromTheStart, beside.Asked));
+
+        var within = selection.Targets(Photo(8), most: 200);
+        Assert.Equal([3L, 8L], within.Photos.Select(photo => photo.Id).Order());
+        Assert.Equal(2, within.Asked);
+
+        var first = selection.Targets(on: null, most: 1);
+        Assert.Single(first.Photos);
+        Assert.Equal(2, first.Asked);       // asked for both, though it takes one
+    }
+
+    [Fact]
+    public void A_command_for_all_is_for_the_list_from_its_start()
+    {
+        var selection = new PhotoSelection();
+        selection.All(500);
+        selection.Toggle(Photo(1), at: 0);
+
+        var targets = selection.Targets(on: null, most: 200);
+        Assert.True(targets.FromTheStart);
+        Assert.Empty(targets.Photos);
+        Assert.Equal(499, targets.Asked);
+
+        // The one taken out is not selected, so a command asked on it is for it alone.
+        Assert.Equal([(1L, Photo(1))], selection.Targets(Photo(1), most: 200).Photos);
     }
 
     [Fact]
     public void A_command_for_the_selection_is_for_nothing_when_nothing_is_selected()
     {
-        var selection = new PhotoSelection();
-        Assert.Empty(selection.Targets(at: null, most: 200));
-        Assert.Equal([3], selection.Targets(at: 3, most: 200));
-
-        // All of 100,000 selected: only as many as asked for are counted out.
-        selection.All(100_000);
-        Assert.Equal(200, selection.Targets(at: 50_000, most: 200).Count);
-    }
-
-    [Fact]
-    public void Unselecting_a_photo_with_Ctrl_makes_it_where_the_next_stretch_begins()
-    {
-        var selection = new PhotoSelection();
-        selection.ExtendTo(10, from: 2);
-        selection.Toggle(6);                                // unselects it
-        Assert.Equal([(2, 5), (7, 10)], selection.Stretches);
-        Assert.Equal(6, selection.Anchor);
-
-        selection.ExtendTo(8, from: 0, keep: true);
-        Assert.Equal([(2, 10)], selection.Stretches);
-
-        selection.ExtendTo(4, from: 0);                     // Shift alone: only the stretch
-        Assert.Equal([(4, 6)], selection.Stretches);
-        Assert.Equal(6, selection.Anchor);
+        var targets = new PhotoSelection().Targets(on: null, most: 200);
+        Assert.Empty(targets.Photos);
+        Assert.Equal((false, 0), (targets.FromTheStart, targets.Asked));
     }
 }

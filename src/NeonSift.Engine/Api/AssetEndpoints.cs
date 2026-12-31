@@ -16,6 +16,7 @@ internal static class AssetEndpoints
     public static IEndpointRouteBuilder MapAssetEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapGet("/assets", ListAssetsAsync).WithName("ListAssets");
+        routes.MapGet("/assets/ids", ListAssetIds).WithName("ListAssetIds");
         routes.MapGet("/assets/filters", GetFilterChoices).WithName("GetFilterChoices");
         routes.MapGet("/assets/folders", GetSubfolders).WithName("GetSubfolders");
         routes.MapGet("/assets/{assetId:long}", GetAssetAsync).WithName("GetAsset");
@@ -44,6 +45,37 @@ internal static class AssetEndpoints
             : filtered.Page(connection, filter, skip, take));
 
         return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))], total, skip));
+    }
+
+    /// <summary>
+    /// The identifiers of a stretch of the list <see cref="ListAssetsAsync"/> pages, with the
+    /// same filter and in the same order: for a selection made from one photo to another, which
+    /// holds which photos they are and needs nothing else about them.
+    /// </summary>
+    private static Results<Ok<AssetIdPage>, JsonHttpResult<ApiError>> ListAssetIds(
+        CatalogDatabase database, FilteredLists filtered,
+        int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
+    {
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
+        if (PhotoFilterRules.Problem(filter) is { } problem)
+        {
+            return Refused(problem);
+        }
+
+        skip = Math.Max(0, skip);
+        take = Math.Clamp(take, 1, AssetIdPage.MaxIds);
+
+        // One reading for the identifiers and the count, as for a page.
+        var (ids, total) = database.Read(connection =>
+        {
+            using var snapshot = connection.BeginTransaction(deferred: true);
+            return filter == PhotoFilter.None
+                ? (AssetStore.ListIds(connection, skip, take, snapshot), AssetStore.CountAll(connection, snapshot))
+                : filtered.Stretch(connection, filter, skip, take);
+        });
+
+        return TypedResults.Ok(new AssetIdPage(ids, total, skip));
     }
 
     private static JsonHttpResult<ApiError> Refused(string problem) => TypedResults.Json(
