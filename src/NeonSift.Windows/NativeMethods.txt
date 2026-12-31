@@ -15,3 +15,10 @@ ICON_BIG
 ICON_SMALL
 TerminateProcess
 GetCurrentProcess
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+INetFwPolicy2
+NET_FW_PROFILE_TYPE2
+NET_FW_ACTION
+NET_FW_MODIFY_STATE

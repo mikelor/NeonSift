@@ -2051,6 +2051,50 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   the test library: access on and off, with the engine started again each time and the
   settings back on Devices; a code and its square, and hiding it. **Not tried yet:** pairing
   a phone, the list with a device in it, and removing one.
+* **Windows Firewall on the Devices screen.** A phone that the firewall stops sees only
+  that the computer does not answer, so while access is on, and the app started the engine
+  itself, Devices reads the firewall and says what it found. Reading needs no permission:
+  which kinds of network the computer is on now and how the firewall is set for each come
+  from `INetFwPolicy2` (CsWin32, on a thread of the pool), and the rules from the registry,
+  where Windows keeps them as text (`...\SharedAccess\Parameters\FirewallPolicy\FirewallRules`,
+  and the policy store). What they mean is `Firewall.Look` in `NeonSift.Presentation`,
+  tested: a firewall that is off lets everything in, "block all" lets nothing in, a rule
+  that blocks beats one that allows, and what no rule speaks of is blocked. A computer can
+  be on two kinds of network at once (a VPN is often Public beside a Private Wi-Fi), and
+  NeonSift does not know which one the phone is on, so shut on any of them is said, as
+  "open on this, not on that". An allowance for some addresses only is not counted, unless
+  they are "the local network". Where policy has Windows ignore rules made on the computer
+  (`LocalPolicyModifyState` says so), only policy's rules are counted and no rule is
+  offered. **Allow through Windows Firewall** runs `netsh advfirewall firewall add rule`
+  for the engine's program, TCP, the LAN port, `remoteip=LocalSubnet`, on the Private and
+  Domain kinds that are shut, started with the `runas` verb so that Windows itself asks
+  for an administrator (`Firewall.Fix`, tested, builds the command and gives none for a
+  path it could misread). **It never opens a Public network** (the screen says how to make
+  the network Private in Windows) **and removes or changes no rule**: where a rule blocks
+  the engine, which Windows adds when its own question is closed or answered No, the
+  screen names the rule and says where to delete it. The firewall is read again just
+  before the command, which is not run if anything moved, and again after it, and what
+  was read is what is said. Not being able to read the firewall is logged and said in one
+  quiet line. **Limits:** other firewalls and VPNs are not seen, so the screen says only
+  that Windows Firewall "is not stopping" devices; rules that Windows keeps for a service
+  or a Store app, and rules from an MDM store, are not weighed; the rules are read from the
+  registry, whose text Windows does not document (a line not understood is left out, which
+  errs toward "in the way"). The rule stays when access is turned off and after an
+  uninstall or a move, which have no administrator to remove it: with access off the
+  engine listens on loopback only, so it opens nothing, but it names a program in a folder
+  the user can write to, so whatever runs as the user and takes the engine's place gets
+  that allowance (one port, local subnet). Seen on the X2 Elite, in a debug build: the
+  answers read from the real firewall (not stopping; open on Public and shut on Private,
+  which was this computer's real fault; shut on both, with the button for Private alone).
+  The button was pressed once there (30 December 2026), for a stand-in engine path with a
+  space in it and no rule, on a Private and a Public network: Windows asked for an
+  administrator, and after Yes the screen read back "now lets paired devices reach
+  NeonSift on a Private network", with the warning kept for the Public one and no button.
+  Windows held one new rule (`Action=Allow`, `Dir=In`, `Protocol=6`, `Profile=Private`, the
+  port, `RA4=LocalSubnet`, `RA6=LocalSubnet`, the program, the name) and nothing else was
+  added or removed. **Not tried yet:** answering No, a standard user with another
+  account's administrator, Narrator, high contrast. CI publishes the Native AOT build;
+  this screen was not opened in it.
 * **Settings, About** says what NeonSift is, shows its own license, names the two things it
   uses and does not contain (with whether each is on this computer), and lists everything it
   is built from. A line opens to its license, one at a time, and to its own third-party
@@ -2348,7 +2392,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      older version, a removal, and the x64 MSI (CI builds it).
    * **The firewall:** turning on access from other devices makes Windows ask, once, whether
      NeonSift may be reached on private networks; saying no leaves the phone unable to
-     connect, and the guide says where to change the answer.
+     connect, and the guide says where to change the answer. From v0.2 the Devices screen
+     reads the firewall and offers the rule itself; see "Windows Firewall on the Devices
+     screen".
    * **The Android app** is not on the v0.1 release: an APK people install has to be signed
      with a key that is kept safe and used for every later version, and that key does not
      exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release`); a Release build is what was tried on the phone in sprint 11, on

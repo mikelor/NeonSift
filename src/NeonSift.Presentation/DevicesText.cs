@@ -12,6 +12,12 @@ namespace NeonSift.Presentation;
 /// <param name="Fingerprint">The certificate's fingerprint, to compare on the other device.</param>
 public sealed record AccessView(bool On, string State, string? Switch, string Note, string? Problem = null, string? Reach = null, string? Fingerprint = null);
 
+/// <summary>What the Devices screen says about Windows Firewall while access from other devices is on.</summary>
+/// <param name="Problem">That the firewall is in the way, and where; null when it is not.</param>
+/// <param name="Button">The label of the button that lets NeonSift through; null when there is nothing to fix, or nothing this app can fix.</param>
+/// <param name="Note">What the button does, where the setting is when the app cannot change it, or what else to look at when the firewall is not in the way.</param>
+public sealed record FirewallView(string? Problem, string? Button, string Note);
+
 /// <summary>What a second passing means for a pairing code that is on the screen.</summary>
 public enum CodeStep
 {
@@ -72,6 +78,94 @@ public static class DevicesText
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"This computer answers the NeonSift app on a paired phone at {string.Join(", ", lan.Addresses)}, port {lan.Port}."),
             Fingerprint: lan.CertificateFingerprint);
+    }
+
+    /// <summary>The button that lets NeonSift through Windows Firewall.</summary>
+    public const string AllowButton = "Allow through Windows Firewall";
+
+    /// <summary>On that button while Windows asks and the rule is added.</summary>
+    public const string Allowing = "Waiting for Windows…";
+
+    /// <summary>Said when the person answered No to Windows' question.</summary>
+    public const string NotAllowed = "Nothing was changed.";
+
+    /// <summary>Said when Windows would not say how its firewall is set.</summary>
+    public const string FirewallUnread = "NeonSift could not check Windows Firewall. If a phone gets no answer, look in Windows Security, under Firewall & network protection.";
+
+    /// <summary>Said when the firewall is not as it was when the button was shown: nothing is run on what is no longer so.</summary>
+    public const string FirewallMoved = "Windows Firewall or the network changed a moment ago, so nothing was done. This screen now shows how it is.";
+
+    private const string PublicAdvice =
+        "Windows treats a Public network as one not to trust, such as a café's, and NeonSift does not open those. If this network is your own, " +
+        "set it to Private in Windows Settings, under Network & internet, then open this screen again.";
+
+    /// <summary>
+    /// What to say about Windows Firewall: nothing a phone shows tells a person that the
+    /// firewall is why "the computer did not answer", so this screen does.
+    /// </summary>
+    /// <param name="canFix">Whether the app has a command that opens what it may open.</param>
+    public static FirewallView Firewall(FirewallCheck check, bool canFix)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        if (!check.Blocked)
+        {
+            // Not "lets them through": another firewall may be doing the stopping, with this one off.
+            return new(null, null,
+                "Windows Firewall is not stopping paired devices. If a phone still gets no answer, check that it is on the same network as this computer, " +
+                "and that a VPN or another security program on this computer is not in the way.");
+        }
+
+        var shut = Networks(check.Shut);
+        var problem = check.Open == FirewallNets.None
+            ? $"Windows Firewall is stopping other devices from reaching NeonSift. This computer is on {shut} now, where NeonSift is not let through, so a phone gets no answer."
+            : $"Windows Firewall lets other devices reach NeonSift on {Networks(check.Open)} but not on {shut}, and this computer is on both now. A phone on {shut} gets no answer.";
+        var left = check.Shut & ~check.Fixable;
+        if (check.Fixable != FirewallNets.None && canFix)
+        {
+            return new(problem, AllowButton,
+                $"Windows asks for an administrator's permission. NeonSift then adds one rule: its engine may answer devices on the same local network, on {Networks(check.Fixable)}. " +
+                "No other program is let through, and no rule is removed or changed." +
+                (left == FirewallNets.None ? "" : $" It leaves {Networks(left)} as it is. {Why(check, left)}"));
+        }
+
+        return new(problem, null, check.Fixable != FirewallNets.None
+            ? "NeonSift cannot add the rule from here. NeonSift's engine can be allowed in Windows Security, under Firewall & network protection."
+            : Why(check, left));
+    }
+
+    /// <summary>Why this app does not open a kind of network, and where the person can.</summary>
+    private static string Why(FirewallCheck check, FirewallNets left) =>
+        check.LocalRulesIgnored
+            ? "This computer is set, by whoever looks after it, to ignore firewall rules made on it, so NeonSift cannot add one. They can allow NeonSift's engine."
+        : (left & check.BlocksAll) != FirewallNets.None
+            ? "Windows is set to block all incoming connections there. That is changed in Windows Security, under Firewall & network protection."
+        : (left & check.ShutByRule) != FirewallNets.None
+            ? "A firewall rule blocks it" + (check.Blocking.Count == 0 ? "" : " (" + string.Join(", ", check.Blocking.Select(name => $"\"{name}\"")) + ")") +
+              ", and NeonSift removes no rules. Windows adds such a rule when its question about a program is closed or answered No. It is removed in " +
+              "Windows Defender Firewall with Advanced Security, under Inbound Rules, or by whoever looks after this computer."
+        : PublicAdvice;
+
+    /// <summary>
+    /// Said once Windows was asked to change the firewall, from what was read afterwards:
+    /// what is so now, not what was hoped.
+    /// </summary>
+    /// <param name="now">The firewall as read after the change; null when it could not be read.</param>
+    /// <param name="failed">Whether the command said it failed.</param>
+    /// <param name="was">The networks the button was to open.</param>
+    /// <param name="log">Where what went wrong is written.</param>
+    public static string Allowed(FirewallCheck? now, bool failed, FirewallNets was, string log)
+    {
+        return now is null ? (failed ? $"Windows Firewall could not be changed. {log}" : "Windows Firewall was changed, but NeonSift could not read it again.")
+            : (now.Shut & was) != FirewallNets.None ? (failed ? $"Windows Firewall could not be changed. {log}" : "Windows Firewall was changed, but it still stops other devices on " + Networks(now.Shut & was) + ".")
+            : now.Blocked ? "Windows Firewall now lets paired devices reach NeonSift on " + Networks(was) + "."
+            : "Windows Firewall now lets paired devices reach NeonSift.";
+    }
+
+    /// <summary>"a Private network", "Private and Public networks": the kinds as Windows names them.</summary>
+    private static string Networks(FirewallNets nets)
+    {
+        var names = Presentation.Firewall.Each(nets).Select(net => net.ToString()).ToList();
+        return names.Count == 1 ? $"a {names[0]} network" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1] + " networks";
     }
 
     /// <summary>How long the code on screen is still good for.</summary>

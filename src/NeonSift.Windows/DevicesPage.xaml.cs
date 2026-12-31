@@ -24,6 +24,10 @@ public sealed partial class DevicesPage : UserControl
     private readonly Latest _listing = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _clock;
     private LanStatus? _lan;
+    private FirewallCheck? _firewall;       // null when access is off, the engine is another program's, or Windows would not say
+    private bool _firewallUnread;           // the last of those: said, quietly
+    private FirewallCommand? _fix;          // what lets the engine through, when there is something this app can do
+    private bool _allowing;                 // Windows is asking, or the rule is being added
     private IReadOnlyList<DeviceInfo> _devices = Array.Empty<DeviceInfo>();
     private PairingCode? _code;
     private bool _busy;         // switching, asking for a code or removing: one thing at a time
@@ -64,9 +68,16 @@ public sealed partial class DevicesPage : UserControl
         {
             var lan = await _backend.Client.GetLanStatusAsync(turn.Token);
             var devices = await _backend.Client.GetDevicesAsync(turn.Token);
+            var (firewall, unread) = await FirewallAsync(lan);
             if (turn.IsLatest)
             {
                 (_lan, _devices) = (lan, devices);
+                if (!_allowing)     // the button reads the firewall itself, and says what it read
+                {
+                    Read(lan, firewall, unread);
+                    FirewallSaid.Text = "";     // what was said was about the firewall as it was
+                }
+
                 Show();
             }
         }
@@ -90,6 +101,46 @@ public sealed partial class DevicesPage : UserControl
                 Fail($"The devices could not be shown. {Backend.SeeLog}");
             }
         }
+    }
+
+    /// <summary>
+    /// The engine's program, as the firewall's rules name it. A debug build can be told to
+    /// look at another one, to see what this screen says about a program it did not start.
+    /// </summary>
+    private static string EngineProgram =>
+#if DEBUG
+        Environment.GetEnvironmentVariable("NEONSIFT_FIREWALL_PROGRAM") is { Length: > 0 } other ? other :
+#endif
+        AppPaths.EnginePath;
+
+    /// <summary>
+    /// Whether Windows Firewall lets a phone reach the engine. Asked only while access is on
+    /// and this app started the engine, so the program is the one it knows. Not being able
+    /// to tell is noted and nothing is said: a guess would be worse.
+    /// </summary>
+    private async Task<(FirewallCheck? Check, bool Unread)> FirewallAsync(LanStatus lan)
+    {
+        if (lan is not { Enabled: true, Port: { } port } || _backend.LanAccess is null)
+        {
+            return (null, false);
+        }
+
+        try
+        {
+            return (await Task.Run(() => WindowsFirewall.Look(EngineProgram, port)), false);
+        }
+        catch (Exception ex)
+        {
+            _backend.Note("Windows Firewall could not be read", ex);
+            return (null, true);
+        }
+    }
+
+    /// <summary>Keeps what was read of the firewall, and the command that would open what this app may open.</summary>
+    private void Read(LanStatus lan, FirewallCheck? firewall, bool unread)
+    {
+        (_firewall, _firewallUnread) = (firewall, unread);
+        _fix = firewall is not null && lan.Port is { } port ? Firewall.Fix(firewall, EngineProgram, port, Environment.SystemDirectory) : null;
     }
 
     // What was shown before stays under the note: it is likely still so.
@@ -126,6 +177,20 @@ public sealed partial class DevicesPage : UserControl
         Fingerprint.Text = access.Fingerprint ?? "";
         AutomationProperties.SetName(Fingerprint, $"Certificate fingerprint {access.Fingerprint}");     // heard with what it is
         FingerprintPart.Visibility = Seen(access.Fingerprint is not null);
+
+        var firewall = access.On && _firewall is { } check ? DevicesText.Firewall(check, _fix is not null) : null;
+        var allowHadKeyboard = AllowFirewall.FocusState != FocusState.Unfocused;
+        var unread = access.On && _firewallUnread;
+        FirewallPart.Visibility = Seen(firewall is not null || unread);
+        FirewallBar.Message = firewall?.Problem ?? "";
+        FirewallBar.IsOpen = firewall?.Problem is not null;
+        Offer(AllowFirewall, firewall?.Button is null ? null : _allowing ? DevicesText.Allowing : firewall.Button);
+        FirewallNote.Text = firewall?.Note ?? (unread ? DevicesText.FirewallUnread : "");
+        AutomationProperties.SetFullDescription(AllowFirewall, firewall?.Note ?? "");     // heard with the button: the permission asked, and what is left shut
+        if (allowHadKeyboard && firewall?.Button is null)
+        {
+            TurnOff.Focus(FocusState.Programmatic);     // the button did its work and is gone
+        }
 
         PairPart.Visibility = Seen(access.On);
         if (!access.On)
@@ -204,6 +269,65 @@ public sealed partial class DevicesPage : UserControl
         finally
         {
             _busy = _switching = false;
+            Show();
+        }
+    }
+
+    private async void OnAllowFirewall(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _fix is not { } shown || _lan is not { } lan || _firewall is not { } before)
+        {
+            return;
+        }
+
+        _busy = _allowing = true;
+        FirewallSaid.Text = "";
+        Show();
+        try
+        {
+            // Read again first: the command is run with an administrator's permission, so it
+            // is the one for the firewall as it is now, or none.
+            var (fresh, unread) = await FirewallAsync(lan);
+            Read(lan, fresh, unread);
+            if (_fix != shown)
+            {
+                Live.Say(FirewallSaid, DevicesText.FirewallMoved);
+                return;
+            }
+
+            var failed = false;
+            try
+            {
+                if (!await WindowsFirewall.ChangeAsync(shown, _backend.Closing))
+                {
+                    Live.Say(FirewallSaid, DevicesText.NotAllowed);
+                    return;
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                _backend.Report("Windows Firewall could not be changed", ex);
+                failed = true;
+            }
+
+            // And again after: what is said is what was read, not what was hoped.
+            var (now, nowUnread) = await FirewallAsync(lan);
+            Read(lan, now, nowUnread);
+            Live.Say(FirewallSaid, DevicesText.Allowed(now, failed, before.Fixable, Backend.SeeLog));
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex)
+        {
+            // An event handler is the end of the line: what nothing expected is said here, not left to end the app.
+            _backend.Report("Windows Firewall could not be changed", ex);
+            Live.Say(FirewallSaid, DevicesText.Allowed(null, failed: true, before.Fixable, Backend.SeeLog));
+        }
+        finally
+        {
+            _busy = _allowing = false;
             Show();
         }
     }
