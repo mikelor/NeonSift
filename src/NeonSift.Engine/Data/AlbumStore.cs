@@ -31,12 +31,14 @@ internal static class AlbumStore
 
     private const string NotMissing = "m.AssetId NOT IN (SELECT AssetId FROM Assets INDEXED BY IX_Assets_Missing WHERE IsMissing = 1)";
 
-    // Counted from the photos the album shows.
+    // Counted from the photos the album shows, a pair once: both its files are in the album
+    // (PairStore), and the one behind the other is not counted. Those are read from an index of
+    // their own, once for a statement, as the missing are.
     private const string Columns =
         $"""
         a.AlbumId, a.Name, a.CreatedUtc,
         (SELECT COUNT(*) FROM AlbumPhotos p JOIN MarkedPhotos m ON m.PhotoId = p.PhotoId
-         WHERE p.AlbumId = a.AlbumId AND m.AssetId IS NOT NULL AND {NotMissing})
+         WHERE p.AlbumId = a.AlbumId AND m.AssetId IS NOT NULL AND {NotMissing} AND m.AssetId NOT IN ({PairStore.Behind}))
         """;
 
     /// <summary>Above this many photos an album's cover is looked for from the newest photo of the library down (<see cref="Cover"/>).</summary>
@@ -56,8 +58,8 @@ internal static class AlbumStore
         const string Taken = "COALESCE(CapturedAt, FirstSeenUtc)";
         using var command = connection.Command(
             photos > ManyPhotos
-                ? $"SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE AssetId IN ({Present}) ORDER BY {Taken} DESC, AssetId DESC LIMIT 1;"
-                : $"SELECT AssetId FROM Assets WHERE AssetId IN ({Present}) ORDER BY {Taken} DESC, AssetId DESC LIMIT 1;",
+                ? $"SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE {PairStore.Shown} AND AssetId IN ({Present}) ORDER BY {Taken} DESC, AssetId DESC LIMIT 1;"
+                : $"SELECT AssetId FROM Assets WHERE {PairStore.Shown} AND AssetId IN ({Present}) ORDER BY {Taken} DESC, AssetId DESC LIMIT 1;",
             transaction);
         return command.With("@album", albumId).ExecuteScalar() as long?;
     }
@@ -211,6 +213,16 @@ internal static class AlbumStore
             }
         }
 
+        // A pair goes in as one photo: the file behind the one named goes with it, and is not counted.
+        foreach (var behind in PairStore.BehindOf(connection, transaction, assetIds.Distinct()))
+        {
+            if (MarkedPhotoStore.Mark(connection, transaction, behind) is { } photoId)
+            {
+                photo.Value = photoId;
+                insert.ExecuteNonQuery();
+            }
+        }
+
         return (added, already, notFound);
     }
 
@@ -251,6 +263,13 @@ internal static class AlbumStore
             {
                 notIn++;
             }
+        }
+
+        // And the file behind each comes out with it.
+        foreach (var behind in PairStore.BehindOf(connection, transaction, assetIds.Distinct()))
+        {
+            asset.Value = behind;
+            delete.ExecuteNonQuery();
         }
 
         return (removed, notIn, notFound);

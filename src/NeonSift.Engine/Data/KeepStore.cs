@@ -246,6 +246,9 @@ internal static class KeepStore
 
         // Those that wait are looked for at once: a photo edited since, or one whose content was read after it was looked for above.
         MarkedPhotoStore.Reattach(connection, transaction);
+
+        // A file may name the JPEG of a pair alone: its RAW is in the album with it, as when it is added by hand.
+        PairStore.Share(connection, transaction);
         var detached = new HashSet<long>();
         using (var list = connection.Command("SELECT PhotoId FROM MarkedPhotos WHERE AssetId IS NULL;", transaction))
         {

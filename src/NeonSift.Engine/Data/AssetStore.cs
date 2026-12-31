@@ -58,6 +58,10 @@ internal sealed record AssetListing(
     double? Longitude,
     long FileSizeBytes);
 
+/// <summary>
+/// Photos, with those that can be browsed and searched, count a pair once: they are what a
+/// person is told the library holds. Missing, pending and failed are of files, each one.
+/// </summary>
 internal sealed record CatalogCounts(long Assets, long Missing, long Pending, long Failed, long Browsable, long Searchable);
 
 /// <summary>SQL for the <c>Assets</c> table.</summary>
@@ -398,7 +402,7 @@ internal static class AssetStore
     {
         // The same ORDER BY as List, word for word, so that a place here is the same place there.
         using var command = connection.Command(
-            "SELECT AssetId FROM Assets ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT @take OFFSET @skip;", transaction);
+            $"SELECT AssetId FROM Assets WHERE {PairStore.Shown} ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT @take OFFSET @skip;", transaction);
         using var reader = command.With("@take", take).With("@skip", skip).ExecuteReader();
         var ids = new List<long>();
         while (reader.Read())
@@ -418,10 +422,10 @@ internal static class AssetStore
     {
         // Each time is taken modulo a prime before it is added: the sum of 100,000 whole times in milliseconds does not fit.
         using var command = connection.Command(
-            """
+            $"""
             SELECT COUNT(*), IFNULL(SUM(AssetId), 0),
                    IFNULL(SUM(CAST(julianday(COALESCE(CapturedAt, FirstSeenUtc)) * 86400000 AS INTEGER) % 1000000007), 0)
-            FROM Assets;
+            FROM Assets WHERE {PairStore.Shown};
             """, transaction);
         using var reader = command.ExecuteReader();
         reader.Read();
@@ -432,11 +436,12 @@ internal static class AssetStore
     public static long? PlaceOf(SqliteConnection connection, long assetId, SqliteTransaction? transaction = null)
     {
         // The photos before it: the same order as List, said as a comparison.
+        // A file behind another has no place: the list holds the photo it is behind.
         using var command = connection.Command(
             """
             SELECT (SELECT COUNT(*) FROM Assets a
-                    WHERE (COALESCE(a.CapturedAt, a.FirstSeenUtc), a.AssetId) > (COALESCE(p.CapturedAt, p.FirstSeenUtc), p.AssetId))
-            FROM Assets p WHERE p.AssetId = @id;
+                    WHERE a.PairedWith IS NULL AND (COALESCE(a.CapturedAt, a.FirstSeenUtc), a.AssetId) > (COALESCE(p.CapturedAt, p.FirstSeenUtc), p.AssetId))
+            FROM Assets p WHERE p.AssetId = @id AND p.PairedWith IS NULL;
             """, transaction);
         return command.With("@id", assetId).ExecuteScalar() is long place ? place : null;
     }
@@ -464,12 +469,13 @@ internal static class AssetStore
     /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
     public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
     {
-        // The ORDER BY must stay word for word what IX_Assets_Browse indexes, or every page
-        // sorts the whole table.
+        // The ORDER BY and the WHERE must stay word for word what IX_Assets_Browse indexes, or
+        // every page sorts the whole table.
         using var command = connection.Command(
             $"""
             SELECT {ListingColumns}
             FROM Assets
+            WHERE {PairStore.Shown}
             ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC
             LIMIT @take OFFSET @skip;
             """);
@@ -514,7 +520,7 @@ internal static class AssetStore
         // all that is asked about, so no row is read whatever the filters are (design 8.5).
         const string Taken = "COALESCE(CapturedAt, FirstSeenUtc)";
         var command = connection.CreateCommand();
-        var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE 1");
+        var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE " + PairStore.Shown);
 
         // One parameter for each choice: the text holds only their numbers, never a value.
         string In(string name, IEnumerable<string> values) =>
@@ -544,7 +550,11 @@ internal static class AssetStore
         if (filter.FileTypes.Count > 0)
         {
             var anyRaw = filter.FileTypes.Contains(PhotoFilter.AnyRaw) ? "(MediaType >= 'raw:' AND MediaType < 'raw;') OR " : "";     // ';' follows ':'
-            sql.Append(" AND (" + anyRaw + "MediaType IN (" + In("type", filter.FileTypes) + "))");
+            var types = In("type", filter.FileTypes);
+
+            // A pair is found by either of its files: the photo shown, or a RAW that is behind it.
+            var behind = "AssetId IN (SELECT PairedWith FROM Assets INDEXED BY IX_Assets_Behind WHERE PairedWith IS NOT NULL AND (" + anyRaw + "MediaType IN (" + types + ")))";
+            sql.Append(" AND (" + anyRaw + "MediaType IN (" + types + ") OR " + behind + ")");
         }
 
         if (filter.CapturedFrom is not null || filter.CapturedTo is not null)
@@ -587,7 +597,7 @@ internal static class AssetStore
         List<string> Distinct(string column)
         {
             using var command = connection.Command(
-                $"SELECT DISTINCT {column} FROM Assets INDEXED BY IX_Assets_Filter;");
+                $"SELECT DISTINCT {column} FROM Assets INDEXED BY IX_Assets_Filter WHERE {PairStore.Shown};");
             using var reader = command.ExecuteReader();
             var values = new List<string>();
             while (reader.Read())
@@ -602,7 +612,22 @@ internal static class AssetStore
             return values;
         }
 
-        return new FilterChoices(Distinct(CameraName), Distinct("MediaType"));
+        // The kinds of file behind a photo are kinds to choose too: a pair is found by either of its files.
+        var types = Distinct("MediaType");
+        using (var behind = connection.Command("SELECT DISTINCT MediaType FROM Assets INDEXED BY IX_Assets_Behind WHERE PairedWith IS NOT NULL;"))
+        {
+            using var reader = behind.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!types.Contains(reader.GetString(0)))
+                {
+                    types.Add(reader.GetString(0));
+                }
+            }
+        }
+
+        types.Sort(StringComparer.OrdinalIgnoreCase);
+        return new FilterChoices(Distinct(CameraName), types);
     }
 
     /// <summary>The names of the folders directly inside a folder that have photos in them, or below them.</summary>
@@ -666,10 +691,11 @@ internal static class AssetStore
         return found;
     }
 
-    /// <summary>How many assets the catalog holds under a watched folder.</summary>
+    /// <summary>How many photos the catalog holds under a watched folder: as the grid counts them, a RAW and its JPEG once.</summary>
     public static long CountUnder(SqliteConnection connection, Guid volumeId, string relativeRoot)
     {
-        using var command = connection.Command("SELECT COUNT(*) FROM Assets WHERE VolumeId = @volume");
+        // From the filters' index, which holds the shown photos with their drive and path: the table itself is not read.
+        using var command = connection.Command($"SELECT COUNT(*) FROM Assets INDEXED BY IX_Assets_Filter WHERE {PairStore.Shown} AND VolumeId = @volume");
         command.With("@volume", volumeId.ToDbText());
         if (VolumeStore.PathRange(relativeRoot) is { } range)
         {
@@ -794,14 +820,14 @@ internal static class AssetStore
     }
 
     /// <summary>
-    /// Assets in the catalog. Every page of the grid asks, so this is the plain count SQLite
-    /// answers from an index, not <see cref="Count"/>, which reads every row.
+    /// Photos in the catalog, a pair once. Every page of the grid asks, so this is the plain
+    /// count SQLite answers from an index, not <see cref="Count"/>, which reads every row.
     /// </summary>
     public static long CountAll(SqliteConnection connection) => CountAll(connection, null);
 
     public static long CountAll(SqliteConnection connection, SqliteTransaction? transaction)
     {
-        using var command = connection.Command("SELECT COUNT(*) FROM Assets;", transaction);
+        using var command = connection.Command($"SELECT COUNT(*) FROM Assets WHERE {PairStore.Shown};", transaction);
         return (long)command.ExecuteScalar()!;
     }
 
@@ -809,12 +835,12 @@ internal static class AssetStore
     {
         using var command = connection.Command(
             """
-            SELECT COUNT(*),
+            SELECT IFNULL(SUM(PairedWith IS NULL), 0),
                    IFNULL(SUM(IsMissing), 0),
                    IFNULL(SUM(IsMissing = 0 AND PipelineState = 0), 0),
                    IFNULL(SUM(PipelineState = 100), 0),
-                   IFNULL(SUM(PipelineState IN (2, 3)), 0),
-                   IFNULL(SUM(PipelineState = 3), 0)
+                   IFNULL(SUM(PairedWith IS NULL AND PipelineState IN (2, 3)), 0),
+                   IFNULL(SUM(PairedWith IS NULL AND PipelineState = 3), 0)
             FROM Assets;
             """);
         using var reader = command.ExecuteReader();

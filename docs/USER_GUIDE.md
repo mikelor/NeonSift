@@ -86,6 +86,19 @@ them (free in the Microsoft Store as "HEIF Image Extensions" and "AV1 Video Exte
 camera RAW files through the preview picture the camera stored in them. A file that cannot
 be read is listed with the reason and does not stop the rest.
 
+**A RAW file and its JPEG are one photo.** When a camera saved both, with the same name in
+the same folder (`IMG_0001.JPG` and `IMG_0001.CR2`), NeonSift lists the photo once and shows
+the JPEG. Counts, searches, albums and tags treat the two files as one photo, and a filter
+on a RAW kind of file finds it. A HEIC takes the JPEG's place when there is no JPEG. If the
+JPEG is deleted, the RAW is the photo from the next scan on, still in its albums and under
+its tags. Files in two different folders are two photos, and so is a picture you exported
+as PNG or TIFF. The screens do not yet say which photos are such pairs, or name the RAW
+file; both files are untouched on your disk.
+
+If you move one of the two files to another folder and leave the other, they are two
+photos from the next scan on, and an album or tag the photo had then lists both. Take out
+the one you do not want there.
+
 ## Browse
 
 **Photos** shows everything, newest first, grouped by month. Scroll, or select a photo to

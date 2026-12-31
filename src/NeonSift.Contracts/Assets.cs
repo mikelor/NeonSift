@@ -22,6 +22,11 @@ namespace NeonSift.Contracts;
 /// compared with it. False from an engine older than this field, which hides "find similar"
 /// there and nothing else.
 /// </param>
+/// <param name="Paired">
+/// The other files of this photo: the RAW a camera wrote beside this JPEG or HEIF, in the same
+/// folder under the same name. They are not listed as photos of their own. Null when there are
+/// none, and from an engine older than pairs.
+/// </param>
 public sealed record AssetInfo(
     long AssetId,
     Guid VolumeId,
@@ -41,7 +46,16 @@ public sealed record AssetInfo(
     double? Latitude,
     double? Longitude,
     string? FailureReason,
-    bool IsSearchable = false);
+    bool IsSearchable = false,
+    IReadOnlyList<PairedFile>? Paired = null);
+
+/// <summary>A file that belongs to a photo and is not the one shown for it.</summary>
+/// <param name="AssetId">The file's own identifier, as for a photo: its details are <c>GET /assets/{id}</c>.</param>
+/// <param name="FileName">The file's name without its folder; the folder is the photo's.</param>
+/// <param name="MediaType">For example <c>raw:cr3</c>.</param>
+/// <param name="FileSizeBytes">Size of the file.</param>
+/// <param name="IsMissing">The volume is there but the file is not.</param>
+public sealed record PairedFile(long AssetId, string FileName, string MediaType, long FileSizeBytes, bool IsMissing);
 
 /// <summary>One photo with what the inspector shows beside it.</summary>
 /// <param name="Asset">The photo as the grid lists it.</param>

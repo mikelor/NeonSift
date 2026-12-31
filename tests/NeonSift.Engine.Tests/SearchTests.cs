@@ -616,6 +616,29 @@ public sealed class SearchServiceTests
     }
 
     [Fact]
+    public async Task Find_similar_from_a_file_behind_another_compares_with_the_photo_it_is_behind()
+    {
+        await using var harness = await LibraryAsync();
+        var (red, behind) = (harness.Asset("red.jpg")!, harness.Asset("dark-red.jpg")!);
+        await harness.Database.WriteDurablyAsync(
+            (connection, transaction) =>
+            {
+                using var set = connection.CreateCommand();
+                set.Transaction = transaction;
+                set.CommandText = FormattableString.Invariant($"UPDATE Assets SET PairedWith = {red.AssetId} WHERE AssetId = {behind.AssetId};");
+                return set.ExecuteNonQuery();
+            }, Token);
+
+        var fromPhoto = Names(await FoundAsync(harness, new SearchRequest(SimilarToAssetId: red.AssetId, TopK: 3)));
+        var fromBehind = Names(await FoundAsync(harness, new SearchRequest(SimilarToAssetId: behind.AssetId, TopK: 3)));
+
+        Assert.NotEmpty(fromBehind);
+        Assert.Equal(fromPhoto, fromBehind);
+        Assert.DoesNotContain("red.jpg", fromBehind);
+        Assert.DoesNotContain("dark-red.jpg", fromBehind);
+    }
+
+    [Fact]
     public async Task Find_similar_starts_from_a_photos_own_vector_and_leaves_that_photo_out()
     {
         await using var harness = await LibraryAsync();

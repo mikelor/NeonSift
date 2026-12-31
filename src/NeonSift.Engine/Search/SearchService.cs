@@ -79,7 +79,7 @@ internal sealed partial class SearchService(
             if (names.Listings.TryGetValue(id, out var listing))
             {
                 // A photo found by name alone has no score: nothing was compared with it.
-                hits.Add(new SearchHit(AssetEndpoints.ToInfo(listing, mounts.ContainsKey(listing.VolumeId)), scores.GetValueOrDefault(id), names.Found.Contains(id)));
+                hits.Add(new SearchHit(AssetEndpoints.ToInfo(listing, mounts.ContainsKey(listing.VolumeId), names.Behind.GetValueOrDefault(id)), scores.GetValueOrDefault(id), names.Found.Contains(id)));
             }
         }
 
@@ -94,7 +94,8 @@ internal sealed partial class SearchService(
     /// <param name="Order">Every photo of the answer, best first: found by name, by the picture, or both.</param>
     /// <param name="Found">Those of them a name found.</param>
     /// <param name="Exact">The tags and albums whose whole name is what was typed.</param>
-    internal readonly record struct Named(List<long> Order, HashSet<long> Found, List<SearchName> Exact, Dictionary<long, AssetListing> Listings);
+    internal readonly record struct Named(
+        List<long> Order, HashSet<long> Found, List<SearchName> Exact, Dictionary<long, AssetListing> Listings, Dictionary<long, List<BehindFile>> Behind);
 
     /// <summary>How far down a list a photo may be and still count: the constant of reciprocal rank fusion, as it is usually set.</summary>
     private const int RankDamping = 60;
@@ -149,7 +150,16 @@ internal sealed partial class SearchService(
         first.UnionWith(NameStore.Exactly(connection, text, MostByName));
         if (first.Count == 0 && labeled.Count == 0 && called.Count == 0)
         {
-            return new([], [], exactLabels, []);
+            return new([], [], exactLabels, [], []);
+        }
+
+        // A name that found the RAW of a pair found the photo: the file shown for it. Read only when a name found something.
+        var shownFor = PairStore.ShownFor(connection);
+        if (shownFor.Count > 0)
+        {
+            first = [.. first.Select(id => shownFor.GetValueOrDefault(id, id))];
+            labeled = [.. labeled.Select(id => shownFor.GetValueOrDefault(id, id))];
+            holding = [.. holding.Select(id => shownFor.GetValueOrDefault(id, id)).Distinct()];
         }
 
         // Where each photo a name or a picture found is in the library's own order, newest
@@ -189,7 +199,7 @@ internal sealed partial class SearchService(
         found.UnionWith(byName);
         order.AddRange(merged.OrderByDescending(pair => pair.Value).ThenBy(pair => place.GetValueOrDefault(pair.Key, int.MaxValue)).Select(pair => pair.Key).Take(top - order.Count));
 
-        return new(order, found, exactLabels, AssetStore.GetListings(connection, [.. order]));
+        return new(order, found, exactLabels, AssetStore.GetListings(connection, [.. order]), PairStore.FilesBehind(connection, order));
     }
 
     /// <summary>The search of what is in the pictures: by words through the model, or by a photo's own vector.</summary>
@@ -285,7 +295,9 @@ internal sealed partial class SearchService(
         }
         else
         {
-            var assetId = request.SimilarToAssetId!.Value;
+            // Asked of a RAW that is behind its JPEG: the photo is the JPEG, and it is the one compared with.
+            var like = request.SimilarToAssetId!.Value;
+            var assetId = database.Read(connection => PairStore.ShownOf(connection, like)) ?? like;
             var stored = snapshot.VectorOf(assetId);
             if (stored.IsEmpty)
             {
@@ -300,7 +312,9 @@ internal sealed partial class SearchService(
             except = assetId;
         }
 
-        if (snapshot.Translate(photos) is not { } filter)
+        // A pair is found by the kind of either file; the index holds the one shown, so the others are read now.
+        var alsoOfType = photos.FileTypes.Count > 0 ? database.Read(connection => PairStore.ShownWithKind(connection, photos.FileTypes)) : null;
+        if (snapshot.Translate(photos, alsoOfType) is not { } filter)
         {
             return Found([], snapshot, started);       // no searchable photo is on those volumes, or from those cameras
         }
@@ -338,14 +352,18 @@ internal sealed partial class SearchService(
         }
 
         var mounts = await volumes.GetMountsAsync(cancellationToken).ConfigureAwait(false);
-        var listings = database.Read(connection => AssetStore.GetListings(connection, [.. scored.Select(hit => hit.AssetId)]));
+        var (listings, behind) = database.Read(connection =>
+        {
+            long[] ids = [.. scored.Select(hit => hit.AssetId)];
+            return (AssetStore.GetListings(connection, ids), PairStore.FilesBehind(connection, ids));
+        });
 
         var hits = new List<SearchHit>(scored.Length);
         foreach (var hit in scored)
         {
             if (listings.TryGetValue(hit.AssetId, out var listing))
             {
-                hits.Add(new SearchHit(AssetEndpoints.ToInfo(listing, mounts.ContainsKey(listing.VolumeId)), hit.Score));
+                hits.Add(new SearchHit(AssetEndpoints.ToInfo(listing, mounts.ContainsKey(listing.VolumeId), behind.GetValueOrDefault(hit.AssetId)), hit.Score));
             }
         }
 

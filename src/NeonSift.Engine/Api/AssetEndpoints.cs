@@ -41,11 +41,15 @@ internal static class AssetEndpoints
         take = Math.Clamp(take, 1, MaxPageSize);
 
         var mounts = await volumes.GetMountsAsync(cancellationToken);
-        var (rows, total) = database.Read(connection => filter == PhotoFilter.None
-            ? (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection))
-            : filtered.Page(connection, filter, skip, take));
+        var (rows, total, behind) = database.Read(connection =>
+        {
+            var (page, all) = filter == PhotoFilter.None
+                ? (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection))
+                : filtered.Page(connection, filter, skip, take);
+            return (page, all, PairStore.FilesBehind(connection, [.. page.Select(row => row.AssetId)]));
+        });
 
-        return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))], total, skip));
+        return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId), behind.GetValueOrDefault(row.AssetId)))], total, skip));
     }
 
     /// <summary>
@@ -135,8 +139,8 @@ internal static class AssetEndpoints
     {
         long[] asked = [.. (id ?? []).Take(AssetBatch.MaxIds)];
         var mounts = await volumes.GetMountsAsync(cancellationToken);
-        var rows = database.Read(connection => AssetStore.ListByIds(connection, asked));
-        return TypedResults.Ok(new AssetBatch([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId)))]));
+        var (rows, behind) = database.Read(connection => (AssetStore.ListByIds(connection, asked), PairStore.FilesBehind(connection, asked)));
+        return TypedResults.Ok(new AssetBatch([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId), behind.GetValueOrDefault(row.AssetId)))]));
     }
 
     private static JsonHttpResult<ApiError> Refused(string problem) => TypedResults.Json(
@@ -169,7 +173,7 @@ internal static class AssetEndpoints
             var row = AssetStore.GetListing(connection, assetId);
             var label = row is null ? null : VolumeStore.ListVolumes(connection).FirstOrDefault(v => v.VolumeId == row.VolumeId)?.Label;
             IReadOnlyList<TagInfo> tags = row is null ? [] : [.. TagStore.OfAsset(connection, assetId).Select(TagEndpoints.ToInfo)];
-            return (row, label, tags);
+            return (row, label, tags, behind: PairStore.FilesBehind(connection, [assetId]).GetValueOrDefault(assetId));
         });
 
         if (found.row is not { } asset)
@@ -180,7 +184,7 @@ internal static class AssetEndpoints
         // The folder is relative to the volume: enough to find the file once the volume is
         // connected, without telling a client where on the engine's machine it is mounted.
         return TypedResults.Ok(new AssetDetail(
-            ToInfo(asset, mounts.ContainsKey(asset.VolumeId)),
+            ToInfo(asset, mounts.ContainsKey(asset.VolumeId), found.behind),
             found.label ?? string.Empty,
             Path.GetDirectoryName(asset.RelativePath) ?? string.Empty,
             asset.FileSizeBytes,
@@ -275,7 +279,8 @@ internal static class AssetEndpoints
         return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
-    internal static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline)
+    /// <param name="behind">The files kept behind this photo (the RAW of a RAW+JPEG pair), when it has any.</param>
+    internal static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline, List<BehindFile>? behind = null)
     {
         var browsable = row.ContentHash is not null && row.PipelineState is (PipelineState.Thumbnailed or PipelineState.Embedded);
 
@@ -305,6 +310,7 @@ internal static class AssetEndpoints
             row.Latitude,
             row.Longitude,
             row.FailureReason,
-            IsSearchable: row.ContentHash is not null && row.PipelineState is PipelineState.Embedded);
+            IsSearchable: row.ContentHash is not null && row.PipelineState is PipelineState.Embedded,
+            Paired: behind is null ? null : [.. behind.Select(file => new PairedFile(file.AssetId, Path.GetFileName(file.RelativePath), file.MediaType, file.FileSizeBytes, file.IsMissing))]);
     }
 }
