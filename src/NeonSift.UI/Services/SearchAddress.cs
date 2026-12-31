@@ -53,6 +53,11 @@ public static class SearchAddress
             Add("type", type);
         }
 
+        foreach (var tag in filter.Tags)
+        {
+            Add("tag", tag.ToString(CultureInfo.InvariantCulture));
+        }
+
         Add("from", Day(filter.CapturedFrom));
         Add("to", Day(filter.CapturedTo));
         return address.ToString();
@@ -93,7 +98,8 @@ public static class SearchAddress
             [.. All("camera", PhotoFilter.MaxNameLength)],
             [.. All("type", PhotoFilter.MaxNameLength)],
             Day(Value("from")),
-            Day(Value("to"))));
+            Day(Value("to")),
+            Tags: [.. All("tag", 19).Select(id => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var tag) ? tag : 0).Where(tag => tag > 0).Distinct()]));
     }
 
     /// <summary>A day as an address and a date field write it.</summary>

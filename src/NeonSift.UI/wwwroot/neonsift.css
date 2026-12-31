@@ -73,7 +73,7 @@ a { color: inherit; }
 .ns-mark { position: absolute; left: .4rem; bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); pointer-events: none; }
 .ns-mark-offline { color: var(--ns-amber); }
 .ns-mark-missing { color: var(--ns-coral); }
-.ns-mark-failed, .ns-mark-pending { color: var(--ns-muted); }
+.ns-mark-failed, .ns-mark-pending, .ns-mark-named { color: var(--ns-muted); }
 .ns-cell-offline img { filter: saturate(.35) brightness(.8); }
 .ns-cell-missing img { filter: grayscale(1) brightness(.55); }
 

@@ -22,7 +22,10 @@ public sealed class CatalogDatabaseTests : IDisposable
 
         Assert.True(File.Exists(database.Path));
         Assert.Equal(Migrator.Embedded.Count, database.SchemaVersion);
-        Assert.Equal(["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "MarkedPhotos", "ModelFiles", "Models", "PhotoTags", "Roots", "Tags", "Volumes"], database.Read(Tables));
+        // The two indexes of names keep their own tables beside them; those are the index's, not the catalog's.
+        Assert.Equal(
+            ["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "LabelNames", "MarkedPhotos", "ModelFiles", "Models", "PhotoNames", "PhotoTags", "Roots", "Tags", "Volumes"],
+            database.Read(Tables).Where(table => !table.StartsWith("LabelNames_", StringComparison.Ordinal) && !table.StartsWith("PhotoNames_", StringComparison.Ordinal)));
         Assert.Equal("wal", database.Read(connection => Scalar(connection, "PRAGMA journal_mode;")));
     }
 

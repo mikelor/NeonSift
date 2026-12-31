@@ -240,6 +240,69 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AlbumPhotosResult, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<TagInfo>> GetTagsAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/tags", NeonSiftJsonContext.Default.IReadOnlyListTagInfo, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned no tags.");
+
+    public async Task<IReadOnlyList<TagInfo>> GetTagsOfAsync(IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/tags/of", new TagPhotosRequest(assetIds), NeonSiftJsonContext.Default.TagPhotosRequest, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.IReadOnlyListTagInfo, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned no tags.");
+    }
+
+    public async Task<TagPhotosResult> TagAsync(string name, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/tags/photos", new TagPhotosRequest(assetIds, name), NeonSiftJsonContext.Default.TagPhotosRequest, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.TagPhotosResult, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned nothing for a tag.");
+    }
+
+    public async Task<TagPhotosResult?> UntagAsync(long tagId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/tags/{tagId}/photos/remove"),
+            new TagPhotosRequest(assetIds), NeonSiftJsonContext.Default.TagPhotosRequest, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.TagPhotosResult, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<TagInfo?> RenameTagAsync(long tagId, string name, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PutAsJsonAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/tags/{tagId}"),
+            new TagNameRequest(name), NeonSiftJsonContext.Default.TagNameRequest, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.TagInfo, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> DeleteTagAsync(long tagId, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.DeleteAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/tags/{tagId}"), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
     private static string Query(PhotoFilter? filter)
     {
         if (filter is null)
@@ -278,6 +341,11 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         Add("capturedFrom", Day(filter.CapturedFrom));
         Add("capturedTo", Day(filter.CapturedTo));
         Add("album", filter.Album?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var tag in filter.Tags)
+        {
+            Add("tag", tag.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         return query.ToString();
     }
 

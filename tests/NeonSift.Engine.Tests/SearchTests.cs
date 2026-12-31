@@ -589,15 +589,16 @@ public sealed class SearchServiceTests
         await using var harness = await LibraryAsync();
         harness.Backend.TextAnswer = s_towardsRed;
 
-        // The fake model's threshold is 0.1, which not every photo reaches for "red".
-        var byDefault = await FoundAsync(harness, new SearchRequest("red"));
+        // The fake model's threshold is 0.1, which not every photo reaches for "red". The word
+        // typed is in no name, so only the pictures answer.
+        var byDefault = await FoundAsync(harness, new SearchRequest("crimson"));
         Assert.InRange(byDefault.Hits.Count, 2, 4);
         Assert.All(byDefault.Hits, hit => Assert.True(hit.Score >= 0.1f));
         Assert.Equal(["red.jpg", "dark-red.jpg"], Names(byDefault).Take(2).Order(StringComparer.Ordinal).Reverse());
-        Assert.Equal(5, (await FoundAsync(harness, new SearchRequest("red", MinScore: 0f))).Hits.Count);
-        Assert.Equal(2, (await FoundAsync(harness, new SearchRequest("red", TopK: 2))).Hits.Count);
-        Assert.Single((await FoundAsync(harness, new SearchRequest("red", TopK: -3))).Hits);
-        Assert.Empty((await FoundAsync(harness, new SearchRequest("red", MinScore: 1.5f))).Hits);
+        Assert.Equal(5, (await FoundAsync(harness, new SearchRequest("crimson", MinScore: 0f))).Hits.Count);
+        Assert.Equal(2, (await FoundAsync(harness, new SearchRequest("crimson", TopK: 2))).Hits.Count);
+        Assert.Single((await FoundAsync(harness, new SearchRequest("crimson", TopK: -3))).Hits);
+        Assert.Empty((await FoundAsync(harness, new SearchRequest("crimson", MinScore: 1.5f))).Hits);
     }
 
     [Fact]
@@ -689,6 +690,261 @@ public sealed class SearchServiceTests
         Assert.Equal(["blue.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Album: album)))));
     }
 
+    private static Task<long> TagAsync(IngestionHarness harness, string name, params string[] files) =>
+        harness.Database.WriteDurablyAsync(
+            (c, t) => NeonSift.Engine.Data.TagStore.Add(c, t, name, files.Select(file => harness.Asset(file)!.AssetId)).TagId!.Value, Token);
+
+    [Fact]
+    public async Task A_search_with_a_tag_chosen_finds_only_photos_that_have_it_also_inside_an_album()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = [1, 1, 1, 1, 1, 1, 1, 1];     // near everything
+        var sky = await TagAsync(harness, "sky", "blue.jpg", "undated-blue.jpg");
+        var warm = await TagAsync(harness, "warm", "red.jpg");
+        var album = await harness.Database.WriteDurablyAsync(
+            (c, t) =>
+            {
+                var made = NeonSift.Engine.Data.AlbumStore.Create(c, t, "Trip", DateTimeOffset.UtcNow)!.Value;
+                NeonSift.Engine.Data.AlbumStore.Add(c, t, made, [harness.Asset("red.jpg")!.AssetId, harness.Asset("blue.jpg")!.AssetId], DateTimeOffset.UtcNow);
+                return made;
+            }, Token);
+
+        Assert.Equal(["blue.jpg", "undated-blue.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Tags: [sky])))).Order());
+        Assert.Equal(["blue.jpg", "red.jpg", "undated-blue.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Tags: [sky, warm])))).Order());
+        Assert.Equal(["blue.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Album: album, Tags: [sky])))));
+        Assert.Empty((await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Tags: [987])))).Hits);
+        Assert.Equal(["red.jpg"], Names(await FoundAsync(harness, new SearchRequest(SimilarToAssetId: harness.Asset("dark-red.jpg")!.AssetId, Filter: new PhotoFilter(Tags: [warm])))));
+    }
+
+    [Fact]
+    public async Task Typing_a_tags_name_finds_its_photos_first_newest_first_then_what_the_pictures_show()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = s_towardsBlue;
+        var holiday = await TagAsync(harness, "Holiday", "green.jpg", "red.jpg");
+
+        var found = await FoundAsync(harness, new SearchRequest("  holiday ", MinScore: 0.5f));
+
+        // The two tagged photos, the newer first, though neither is blue; then the blue ones the words came near.
+        Assert.Equal(["red.jpg", "green.jpg"], Names(found)[..2]);
+        Assert.Equal(2, found.Named);
+        Assert.Equal(new SearchName(SearchName.Tag, "Holiday", holiday), Assert.Single(found.Names!));
+        Assert.Equal(["blue.jpg", "undated-blue.jpg"], Names(found)[2..].Order());
+        Assert.Null(found.NotDescribed);
+        Assert.Equal(4, found.Hits.Select(hit => hit.Asset.AssetId).Distinct().Count());
+
+        // A photo found both ways is there once, among the named; and no more come back than were asked for.
+        await TagAsync(harness, "holiday", "blue.jpg");
+        found = await FoundAsync(harness, new SearchRequest("holiday", MinScore: 0.5f));
+        Assert.Equal(["red.jpg", "green.jpg", "blue.jpg", "undated-blue.jpg"], Names(found));
+        Assert.Equal(3, found.Named);
+        Assert.Equal(["red.jpg", "green.jpg"], Names(await FoundAsync(harness, new SearchRequest("holiday", TopK: 2, MinScore: 0.5f))));
+
+        // The filters hold for what a name finds too.
+        found = await FoundAsync(harness, new SearchRequest("holiday", MinScore: 0.5f, Filter: new PhotoFilter(CapturedFrom: new DateOnly(2024, 1, 1))));
+        Assert.Equal(["red.jpg"], Names(found));
+
+        // Words that are no name are searched as before, and say nothing of names.
+        found = await FoundAsync(harness, new SearchRequest("holidays", MinScore: 0.5f));
+        Assert.Equal((0, (IReadOnlyList<SearchName>?)null), (found.Named, found.Names));
+        Assert.Equal(2, found.Hits.Count);
+    }
+
+    [Fact]
+    public async Task An_albums_name_finds_its_photos_and_follows_a_rename_and_a_deletion()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = s_towardsBlue;
+        var album = await harness.Database.WriteDurablyAsync(
+            (c, t) =>
+            {
+                var made = NeonSift.Engine.Data.AlbumStore.Create(c, t, "Été 2024", DateTimeOffset.UtcNow)!.Value;
+                NeonSift.Engine.Data.AlbumStore.Add(c, t, made, [harness.Asset("red.jpg")!.AssetId], DateTimeOffset.UtcNow);
+                return made;
+            }, Token);
+        var tag = await TagAsync(harness, "été 2024", "green.jpg");
+
+        // A tag and an album of one name: the photos of both, and both are named. Accents fold as for the names themselves.
+        var found = await FoundAsync(harness, new SearchRequest("e\u0301te\u0301 2024", MinScore: 0.5f));
+        Assert.Equal(["red.jpg", "green.jpg"], Names(found)[..2]);
+        Assert.Equal([new SearchName(SearchName.Tag, "été 2024", tag), new SearchName(SearchName.Album, "Été 2024", album)], found.Names);
+
+        await harness.Database.WriteDurablyAsync((c, t) => NeonSift.Engine.Data.AlbumStore.Rename(c, t, album, "Summer"), Token);
+        await harness.Database.WriteDurablyAsync((c, t) => NeonSift.Engine.Data.TagStore.Rename(c, t, tag, "grass"), Token);
+        Assert.Equal(0, (await FoundAsync(harness, new SearchRequest("été 2024", MinScore: 0.5f))).Named);
+        Assert.Equal(["red.jpg"], Names(await FoundAsync(harness, new SearchRequest("summer", MinScore: 0.5f)))[..1]);
+        Assert.Equal(["green.jpg"], Names(await FoundAsync(harness, new SearchRequest("GRASS", MinScore: 0.5f)))[..1]);
+
+        await harness.Database.WriteDurablyAsync((c, t) => NeonSift.Engine.Data.AlbumStore.Delete(c, t, album), Token);
+        await harness.Database.WriteDurablyAsync((c, t) => NeonSift.Engine.Data.TagStore.Delete(c, t, tag), Token);
+        Assert.Equal(0, (await FoundAsync(harness, new SearchRequest("summer", MinScore: 0.5f))).Named);
+        Assert.Equal(0, (await FoundAsync(harness, new SearchRequest("grass", MinScore: 0.5f))).Named);
+    }
+
+    [Fact]
+    public async Task Without_a_model_a_name_still_finds_its_photos_and_the_answer_says_pictures_were_not_searched()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Photo(harness, "one.jpg", 200, 10, 10, new DateTime(2024, 6, 1, 12, 0, 0));
+        Photo(harness, "two.jpg", 10, 200, 10, new DateTime(2024, 6, 2, 12, 0, 0));
+        await harness.RunAsync(Token);
+        await TagAsync(harness, "keep", "one.jpg");
+
+        var found = await FoundAsync(harness, new SearchRequest("Keep"));
+
+        Assert.Equal(["one.jpg"], Names(found));
+        Assert.Equal(1, found.Named);
+        Assert.Contains("is not installed", found.NotDescribed, StringComparison.Ordinal);
+
+        // Words that are no name are refused as before, and so is what was asked wrongly.
+        Assert.Equal("search_unavailable", (await RefusedAsync(harness, new SearchRequest("anything"), 503)).Code);
+        Assert.Equal("invalid_query", (await RefusedAsync(harness, new SearchRequest("keep", SimilarToAssetId: 1), 400)).Code);
+    }
+
+    private static string Named(IngestionHarness harness, string relativePath, DateTime taken, string? make = null, string? model = null, string? lens = null) =>
+        TestImages.WriteJpeg(
+            harness.Photos.Combine(relativePath), new PixelBuffer(32, 24, new byte[32 * 24 * 3]),
+            TestImages.Exif(make: make, model: model, lens: lens, dateTimeOriginal: taken.ToString("yyyy:MM:dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
+
+    private static async Task<IngestionHarness> NamedLibraryAsync()
+    {
+        var harness = await IngestionHarness.CreateAsync(Token, thumbnails: true);
+        Named(harness, "Trips/Lisbon 2019/P1000123.jpg", new DateTime(2019, 5, 1, 12, 0, 0), "Panasonic", "DC-GH5", "LEICA DG 12-60");
+        Named(harness, "Trips/Oslo/P1000200.jpg", new DateTime(2021, 5, 1, 12, 0, 0), "Panasonic", "DC-G9");
+        Named(harness, "Caf\u00e9/cr\u00e8me.jpg", new DateTime(2022, 5, 1, 12, 0, 0));
+        Named(harness, "beach.jpg", new DateTime(2018, 5, 1, 12, 0, 0));
+        Named(harness, "beach-party.jpg", new DateTime(2024, 5, 1, 12, 0, 0));
+        await harness.RunAsync(Token);
+        return harness;
+    }
+
+    [Fact]
+    public async Task Part_of_a_files_or_a_folders_name_finds_it_and_so_does_a_cameras_or_a_lenss()
+    {
+        await using var harness = await NamedLibraryAsync();
+
+        // Anywhere in the name, in any case; every word, in any order; the closest three characters are enough.
+        var found = await FoundAsync(harness, new SearchRequest("p1000"));
+        Assert.Equal(["P1000123.jpg", "P1000200.jpg"], Names(found).Order());
+        Assert.All(found.Hits, hit => Assert.True(hit.ByName));
+        Assert.All(found.Hits, hit => Assert.Equal(0f, hit.Score));
+        Assert.Equal((2, (IReadOnlyList<SearchName>?)null), (found.Named, found.Names));
+        Assert.Contains("is not installed", found.NotDescribed, StringComparison.Ordinal);
+        Assert.Equal(["P1000123.jpg"], Names(await FoundAsync(harness, new SearchRequest("LISBON"))));
+        Assert.Equal(["P1000123.jpg"], Names(await FoundAsync(harness, new SearchRequest("1000 lisbon"))));
+        Assert.Equal(["P1000200.jpg"], Names(await FoundAsync(harness, new SearchRequest("osl"))));
+
+        // The camera and the lens, as the photo itself says them.
+        Assert.Equal(["P1000123.jpg"], Names(await FoundAsync(harness, new SearchRequest("gh5"))));
+        Assert.Equal(["P1000123.jpg", "P1000200.jpg"], Names(await FoundAsync(harness, new SearchRequest("panasonic"))).Order());
+        Assert.Equal(["P1000123.jpg"], Names(await FoundAsync(harness, new SearchRequest("leica 12-60"))));
+
+        // With or without the accents, typed as one character or as a letter and a mark.
+        Assert.Equal(["cr\u00e8me.jpg"], Names(await FoundAsync(harness, new SearchRequest("creme"))));
+        Assert.Equal(["cr\u00e8me.jpg"], Names(await FoundAsync(harness, new SearchRequest("CAFE\u0301"))));
+        Assert.Equal(["cr\u00e8me.jpg"], Names(await FoundAsync(harness, new SearchRequest("caf\u00e9 cr\u00e8me"))));
+
+        // The filters hold.
+        Assert.Equal(["P1000200.jpg"], Names(await FoundAsync(harness, new SearchRequest("p1000", Filter: new PhotoFilter(CapturedFrom: new DateOnly(2020, 1, 1))))));
+        Assert.Equal(["P1000200.jpg"], Names(await FoundAsync(harness, new SearchRequest("p1000", TopK: 1))));
+    }
+
+    [Fact]
+    public async Task A_file_called_exactly_what_was_typed_comes_before_those_that_only_hold_it()
+    {
+        await using var harness = await NamedLibraryAsync();
+
+        // The older photo is the one called that; with the extension typed too.
+        Assert.Equal(["beach.jpg", "beach-party.jpg"], Names(await FoundAsync(harness, new SearchRequest("Beach"))));
+        Assert.Equal(["beach.jpg"], Names(await FoundAsync(harness, new SearchRequest("beach.jpg"))));
+        Assert.Equal(["beach-party.jpg", "beach.jpg"], Names(await FoundAsync(harness, new SearchRequest("bea"))).Order());
+    }
+
+    [Theory]
+    [InlineData("lisbon AND oslo")]
+    [InlineData("p1000\"* OR beach")]
+    [InlineData("NEAR(lisbon oslo)")]
+    [InlineData("path:beach")]
+    [InlineData("\"\"\" ^^^ ***")]
+    [InlineData("lisbon -oslo")]
+    [InlineData("li")]
+    public async Task What_is_typed_is_looked_for_as_it_is_and_never_read_as_the_indexs_own_language(string typed)
+    {
+        await using var harness = await NamedLibraryAsync();
+
+        // None of these is in a name as typed, so nothing is found by name, and nothing is thrown.
+        Assert.Equal("search_unavailable", (await RefusedAsync(harness, new SearchRequest(typed), 503)).Code);
+    }
+
+    [Fact]
+    public void Words_are_asked_for_in_quotation_marks_and_short_ones_are_left_out()
+    {
+        Assert.Null(NeonSift.Engine.Data.NameStore.Query("a of to"));
+        Assert.Equal("\"lisbon\" \"2019\"", NeonSift.Engine.Data.NameStore.Query("  lisbon  in\t2019 "));
+        Assert.Equal("\"say\"\"it\"", NeonSift.Engine.Data.NameStore.Query("say\"it"));
+        Assert.Equal("(\"caf\u00e9\") OR (\"cafe\u0301\")", NeonSift.Engine.Data.NameStore.Query("caf\u00e9"));
+    }
+
+    [Fact]
+    public async Task The_index_of_names_follows_a_file_that_moved_and_one_that_came_and_keeps_one_that_went_missing()
+    {
+        await using var harness = await NamedLibraryAsync();
+        static long Indexed(Microsoft.Data.Sqlite.SqliteConnection connection)
+        {
+            using var command = connection.Command("SELECT (SELECT COUNT(*) FROM PhotoNames) - (SELECT COUNT(*) FROM Assets);");
+            return (long)command.ExecuteScalar()!;
+        }
+
+        Directory.CreateDirectory(harness.Photos.Combine("Norway"));
+        File.Move(harness.Photos.Combine("Trips/Oslo/P1000200.jpg"), harness.Photos.Combine("Norway/P1000200.jpg"));
+        File.Delete(harness.Photos.Combine("beach.jpg"));
+        Named(harness, "Trips/Bergen.jpg", new DateTime(2023, 5, 1, 12, 0, 0));
+        await harness.RunAsync(Token);
+
+        Assert.Equal(["P1000200.jpg"], Names(await FoundAsync(harness, new SearchRequest("norway"))));
+        Assert.Equal("search_unavailable", (await RefusedAsync(harness, new SearchRequest("oslo"), 503)).Code);
+        Assert.Equal(["Bergen.jpg"], Names(await FoundAsync(harness, new SearchRequest("bergen"))));
+        Assert.Equal(0, harness.Database.Read(Indexed));
+
+        // A photo whose file has gone stays in the library, shown as missing, and so it is still found by its name.
+        Assert.Equal(["beach.jpg", "beach-party.jpg"], Names(await FoundAsync(harness, new SearchRequest("beach"))));
+
+        // A second scan that changes nothing writes nothing to the index.
+        await harness.RunAsync(Token);
+        Assert.Equal(0, harness.Database.Read(Indexed));
+    }
+
+    [Fact]
+    public async Task What_names_find_and_what_the_pictures_show_are_one_list_and_a_photo_in_both_rises()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = s_towardsBlue;
+
+        // The file called "red", then the one whose name holds it and the bluest picture, turn about.
+        var found = await FoundAsync(harness, new SearchRequest("red", MinScore: 0.5f));
+        Assert.Equal(["red.jpg", "dark-red.jpg", "blue.jpg", "undated-blue.jpg"], Names(found));
+        Assert.Equal([true, true, false, false], found.Hits.Select(hit => hit.ByName));
+        Assert.Equal(2, found.Named);
+        Assert.Null(found.NotDescribed);
+        Assert.Equal(0f, found.Hits[0].Score);
+        Assert.True(found.Hits[2].Score >= 0.5f);
+
+        // Every picture is near enough here; the one whose name also holds the word is above them all.
+        harness.Backend.TextAnswer = s_towardsRed;
+        found = await FoundAsync(harness, new SearchRequest("blue", MinScore: -1f));
+        Assert.Equal(["blue.jpg", "undated-blue.jpg", "red.jpg"], Names(found)[..3]);
+        Assert.Equal(5, found.Hits.Count);
+        Assert.Equal(2, found.Named);
+        Assert.Equal(3, (await FoundAsync(harness, new SearchRequest("blue", TopK: 3, MinScore: -1f))).Hits.Count);
+
+        // Part of a tag's name: its photos come before those a file's name gives.
+        await TagAsync(harness, "Bluebell wood", "green.jpg");
+        harness.Backend.TextAnswer = s_towardsBlue;
+        found = await FoundAsync(harness, new SearchRequest("blue", MinScore: 1.5f));
+        Assert.Equal(["blue.jpg", "green.jpg", "undated-blue.jpg"], Names(found));
+        Assert.Null(found.Names);
+    }
+
     [Fact]
     public async Task A_photo_embedded_after_a_search_is_found_by_the_next_and_a_removed_one_is_not()
     {
@@ -763,7 +1019,7 @@ public sealed class SearchServiceTests
         File.Delete(Path.Combine(harness.ModelsDirectory, "text.bin"));
         await harness.RestartAsync(Token);
 
-        var error = await RefusedAsync(harness, new SearchRequest("red"), 503);
+        var error = await RefusedAsync(harness, new SearchRequest("crimson"), 503);
         var similar = await FoundAsync(harness, new SearchRequest(SimilarToAssetId: harness.Asset("red.jpg")!.AssetId, TopK: 1));
 
         Assert.Contains("text.bin is missing", error.Message, StringComparison.Ordinal);
@@ -776,7 +1032,7 @@ public sealed class SearchServiceTests
         await using var harness = await LibraryAsync();
         harness.Backend.BeforeText = _ => throw new InferenceException("ONNX Runtime could not run the model: out of memory");
 
-        var error = await RefusedAsync(harness, new SearchRequest("red"), 503);
+        var error = await RefusedAsync(harness, new SearchRequest("crimson"), 503);
 
         Assert.Equal("search_unavailable", error.Code);
         Assert.Contains("out of memory", error.Message, StringComparison.Ordinal);
@@ -788,7 +1044,7 @@ public sealed class SearchServiceTests
         await using var harness = await LibraryAsync();
         harness.Backend.BeforeText = _ => throw new ArgumentException("piece id 70000 is out of range");
 
-        var error = await RefusedAsync(harness, new SearchRequest("red"), 503);
+        var error = await RefusedAsync(harness, new SearchRequest("crimson"), 503);
 
         Assert.Equal("search_unavailable", error.Code);
         Assert.DoesNotContain("70000", error.Message, StringComparison.Ordinal);

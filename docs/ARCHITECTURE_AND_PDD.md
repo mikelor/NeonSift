@@ -217,10 +217,10 @@ come first.
 |---|---|---|
 | F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, with several drives, cameras or file types at once, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. **Built**; every page but the first after the catalog changes is under 10 ms (8.5) |
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
-| F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
+| F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. **Built** (8.5, 9): a word of three characters or more is looked for anywhere in a name; a name search takes under 15 ms at 100,000 photos. |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. **Built** (8.5, 9) |
 | F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. **Built** (#170, #171) |
-| F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. |
+| F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. **Built** (8.5, 9; #172, #173) |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
@@ -1595,8 +1595,8 @@ part of a `PhotoFilter` (`Album`), so its photos are the photo list: pages, iden
 selection, months, the other filters with it. A search in an album reads which photos it
 holds when it is asked (`ScanFilter.Only`), since that is not in the search index. Deleting
 an album removes its rows and nothing else; a photo that was only in it stops being
-remembered at the next `Reattach`. The screens are below (`AlbumsPage`, #171). Not built
-yet: album names in search (#173), export (#174).
+remembered at the next `Reattach`. The screens are below (`AlbumsPage`, #171). An album's
+name is found by a search (the index of names, below). Not built yet: export (#174).
 
 * **Names** are unique whatever the case of their letters, and an album may be renamed to
   its own name written another way. The engine compares them itself, in normalization form
@@ -1639,6 +1639,84 @@ Counting what is missing reads a partial index of the missing photos alone
 (`IX_Assets_Missing`), which is empty in a healthy library; before it, the list took 0.4 s.
 The cover of a small album sorts its photos, and that of an album over 2,000 walks the
 library from the newest until it meets one of them.
+
+**Tags in the engine** (v0.2, `TagStore`, `TagEndpoints`, #172). A tag is a word of the
+person's own on marked photos, as an album is a name on them, and so it survives what an
+album survives. Differences from albums:
+
+* **A tag exists while it is on a photo.** Putting a name on photos makes the tag if there
+  is none of that name (`POST /tags/photos`); taking it off its last photo removes it, and
+  so there is no empty tag to list or to clean up. `PUT /tags/{id}` renames it on every
+  photo and `DELETE /tags/{id}` takes it off every photo; neither touches a photo or a file.
+* **Names** are compared as album names are: form C, whatever the case. At most 50
+  characters, no line breaks or tabs.
+* **A filter** (`PhotoFilter.Tags`, `tag=` in the address, several at once): a photo with
+  any one of them gets through, as with cameras. It counts toward the 100 choices a filter
+  may hold, and it works in an album and in a search (`ScanFilter.Only`).
+* A photo's own tags come with its details (`AssetDetail.Tags`); the tags of many photos at
+  once, each with how many of them it is on, are `POST /tags/of`, for the Windows app's
+  question about a selection.
+* **Paired devices** may list the tags and filter by them (`GET /tags`, in `TokenGate`) and
+  change nothing: every other tag route is the owner's (decision 11).
+
+**The index of names** (v0.2, `011_name_index.sql`, `NameStore`, #164, #165, #173; F2.1).
+Two FTS5 tables with the trigram tokenizer and `remove_diacritics 1`: `PhotoNames` holds
+each photo's path, camera and lens under its `AssetId`, and `LabelNames` holds the names of
+tags (row `TagId * 2`) and albums (row `AlbumId * 2 + 1`). Triggers on `Assets`, `Tags` and
+`Albums` keep them in step, so the scanner, a repair by hand and a test all index what they
+write; a photo's row is indexed again only when one of its names changed.
+
+* **What is found.** Each word of three characters or more has to be in the name, anywhere
+  in it, in any order, whatever the case and with or without accents. Shorter words are
+  not looked for: the index is of every three characters in a row. Each word is put in
+  quotation marks before the index sees it (`NameStore.Query`), so nothing typed is read as
+  the index's own query language. An accented letter is asked for both as one character and
+  as a letter and a mark, since files copied from a Mac carry the second form.
+* **How it is merged with the pictures** (`SearchService.ByName`). First, what is called
+  exactly what was typed: the photos of a tag or an album of that name (the answer names
+  them in `SearchResponse.Names`) and a file of that name with or without its extension,
+  newest first. Then the rest by reciprocal rank fusion (k = 60) of two lists: the photos a
+  name found (those under a tag or in an album whose name holds the words, then those whose
+  path, camera or lens does, each newest first) and the photos the model found. The two
+  kinds of score do not compare, so only a photo's place in each list counts, and one that
+  is in both rises. `SearchHit.ByName` says which hits a name found; one found by name
+  alone has a score of 0. The lowest score asked for does not apply to them.
+* **Not by the index's own rank.** Every match holds the words, so `bm25` says little more
+  than which name is shortest, and working it out reads every match. Matches are taken
+  newest first, at most 2,000 of them when nothing narrows the library. Within filters
+  every match is read, since the few the filters let through could all be among those left
+  out.
+* **With no model** a search by words is answered from names alone, with
+  `SearchResponse.NotDescribed` saying why the pictures were not searched; when no name
+  matches either, the refusal is the one there was before (503). A fault in the index is
+  logged and the answer is the pictures' alone.
+* **A photo whose file is missing** is still in the library, shown as missing, and so it is
+  still found by its name.
+* Shortcuts, noted in the code: the 2,000 is of the photos added last, not the best 2,000;
+  `GET /tags` and the label search answer with everything at once.
+
+Measured 2026-12-30 on the X2 Elite (`measure-names` in `NeonSift.Benchmarks`), a made-up
+catalog of 100,000 photos whose paths are about 55 characters, read from the catalog
+directly (no request, no JSON, no model):
+
+| | |
+|---|---|
+| The index, of a catalog of 133 MB | 52 MB, and 8 MB for its copy of the names |
+| Building it for a library already there (the migration) | 1.9 s |
+| 10,000 rows written again with no name changed; with their folder changed | 0.37 s; 0.74 s, so about 37 µs a photo |
+| A file's name, or part of it (1 to 100 photos found) | 6 ms (95th: 7) |
+| A word in thousands of names, the newest 2,000 | 1 to 4 ms (95th: 5) |
+| Two words, each in thousands of names | 14 ms (95th: 15) |
+| Four words that are each in every name | 7 ms (95th: 7) |
+| The same within filters, every match read: one word in every name; four | 48 ms (95th: 53); 130 ms (95th: 141) |
+| Words in no name | under 0.1 ms |
+| A tag's or an album's name, among 200 tags | 0.1 ms |
+
+The index is the largest thing in the catalog after the embeddings: 0.5 KB a photo. Most of
+it is folder names said again for every photo in the folder. Indexing each folder once and
+the file names apart would shrink it, at the price of a search in two steps; that is not
+done. The four-words-in-every-name case within filters is the one that goes over the
+100 ms of 5.2, and it takes words like the name of the folder everything is in.
 
 `007_model_files.sql` adds `Models.FilesKey` and `ModelFiles`, the hash of each model file with
 its size and time, so a file is read in full once and not at every start. It rebuilds `Models`,
@@ -1895,6 +1973,25 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   On a phone or in a browser (`Albums.razor`) the albums are listed and an album opens in
   the photo grid with the viewer; nothing there changes one, and there is no search or
   filter inside an album yet.
+* **Tags** (`TagDialogs`, `TagsText`, `TagPhotos`, #172). *Tags* is above the grid for a
+  selection, in a photo's menu and beside an open photo. It opens one question: the tags
+  those photos have, each with how many of them it is on and a button that takes it off,
+  and a box that adds one, which offers the tags there are as a name is typed
+  (`TagsText.Suggestions`). Each change is made as it is asked for and said aloud; the
+  question stays open until *Done*. Which photos are meant is worked out as for albums, so
+  *Select all* means every photo of the list, 50,000 to a request. An open photo lists its
+  tags among its facts. *Tag* in the toolbar is a filter like *Camera*, with several tags
+  at once; under its list, *Rename or remove tags…* opens every tag with *Rename* and
+  *Remove*, and removing is a second step in the same row that says how many photos have
+  it and that they stay, with *Keep* as the button the keyboard is on. A tag removed while
+  it is a filter is taken out of the filters. Photos shown for a tag are asked for again
+  when tags change. On a phone or in a browser the tags a photo has are among its facts
+  and *Tag* is among the filters (and in the address, `tag=`); nothing there changes one.
+* **Found by name** (#166). A photo a name found has *By name* on it in the grid, and its
+  tooltip gives its file name with the reason; a screen reader hears *found by name*. The
+  line over the results says how many were found by name, and when the words are the name
+  of a tag or an album, that they are and that its photos come first. When only names
+  could be searched it says so and points at Settings, Engine (`SearchText.Summary`).
 * **The selection is of photos, not of places** (`PhotoSelection`, #169). It holds the
   photos' identifiers. A place in the list holds another photo as soon as the library
   changes, and not only when a photo is found: a photo is listed by when it was found until

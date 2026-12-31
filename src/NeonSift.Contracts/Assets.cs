@@ -48,7 +48,8 @@ public sealed record AssetInfo(
 /// <param name="VolumeLabel">The label of the volume that holds the file.</param>
 /// <param name="Folder">The file's folder relative to the volume, for example <c>2024\Trip</c>; empty for the volume's top level.</param>
 /// <param name="FileSizeBytes">Size of the original file.</param>
-public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Folder, long FileSizeBytes);
+/// <param name="Tags">The tags on the photo, by name. Null from an engine older than tags.</param>
+public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Folder, long FileSizeBytes, IReadOnlyList<TagInfo>? Tags = null);
 
 /// <summary>One page of the catalog, newest first.</summary>
 /// <param name="Items">The photos on this page.</param>

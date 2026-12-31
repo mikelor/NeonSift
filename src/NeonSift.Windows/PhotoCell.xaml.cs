@@ -20,6 +20,9 @@ internal interface IPhotoGrid
 
     /// <summary>The tick on a photo was clicked or touched.</summary>
     void Ticked(int index);
+
+    /// <summary>Whether the search on screen found this photo by a name, and not by what is in the picture.</summary>
+    bool FoundByName(long assetId);
 }
 
 /// <summary>What one place in the grid draws. The grid reuses these, so a cell shows many photos in its life.</summary>
@@ -118,7 +121,8 @@ public sealed partial class PhotoCell : UserControl
     {
         if (_slot?.Asset is { } asset && Container is { } container)
         {
-            AutomationProperties.SetName(container, selected ? $"{PhotoText.Label(asset)}, selected" : PhotoText.Label(asset));
+            var label = PhotoText.Label(asset, _grid?.FoundByName(asset.AssetId) == true);
+            AutomationProperties.SetName(container, selected ? $"{label}, selected" : label);
         }
     }
 
@@ -135,9 +139,12 @@ public sealed partial class PhotoCell : UserControl
         MonthText.Text = slot.Month ?? "";
         MonthTag.Visibility = slot.Month is null ? Visibility.Collapsed : Visibility.Visible;
 
-        var mark = asset is null ? null : PhotoText.Mark(asset);
+        // What is wrong with it comes first; otherwise, that a search found it by a name. Then
+        // the name is what the person wants to see, and the tooltip gives it with the reason.
+        var named = asset is not null && grid.FoundByName(asset.AssetId);
+        var mark = asset is null ? null : PhotoText.Mark(asset) ?? (named ? SearchText.FoundByName : null);
         MarkText.Text = mark?.Text ?? "";
-        ToolTipService.SetToolTip(Frame, mark?.Explanation ?? asset?.FileName);
+        ToolTipService.SetToolTip(Frame, mark == SearchText.FoundByName ? $"{asset!.FileName}\n{mark.Explanation}" : mark?.Explanation ?? asset?.FileName);
         VisualStateManager.GoToState(this, mark?.Kind switch
         {
             null => "NoMark",

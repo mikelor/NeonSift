@@ -16,6 +16,45 @@ public sealed class SearchTextTests : IDisposable
         new([.. Enumerable.Range(1, hits).Select(i => new SearchHit(LibraryClient.Photo(i, new DateTime(2026, 1, 1)), 0.5f))], searched, ms, "model");
 
     [Fact]
+    public void A_search_says_how_many_photos_a_name_found_and_what_the_words_are_the_name_of()
+    {
+        var some = Found(12, 30000) with { Named = 3 };
+        Assert.Equal("12 photos found among 30,000, closest first, in 45 ms. 3 were found by name.", SearchText.Summary(some));
+        Assert.Equal("12 photos found among 30,000, closest first, in 45 ms. 1 was found by name.", SearchText.Summary(some with { Named = 1 }));
+        Assert.Equal("12 photos found among 30,000, closest first, in 45 ms. All were found by name.", SearchText.Summary(some with { Named = 12 }));
+        Assert.Equal("1 photo found among 30,000, in 45 ms. It was found by name.", SearchText.Summary(Found(1, 30000) with { Named = 1 }));
+
+        Assert.Equal(
+            "12 photos found among 30,000, closest first, in 45 ms. 3 were found by name. “Holiday” is a tag; its photos come first.",
+            SearchText.Summary(some with { Names = [new SearchName(SearchName.Tag, "Holiday", 4)] }));
+        Assert.EndsWith(
+            " “Summer” is a tag and an album; its photos come first.",
+            SearchText.Summary(some with { Names = [new SearchName(SearchName.Tag, "Summer", 4), new SearchName(SearchName.Album, "summer", 2)] }));
+    }
+
+    [Fact]
+    public void When_only_names_could_be_searched_the_answer_says_so_and_where_to_look()
+    {
+        var names = Found(3, 0, 2) with { Named = 3, NotDescribed = "The search model is not installed." };
+
+        Assert.Equal(
+            "3 photos found by name, in 2 ms. What is in the pictures was not searched: Settings, Engine shows what that needs.",
+            SearchText.Summary(names));
+        Assert.StartsWith("1 photo found by name, in 2 ms. “Holiday” is an album; its photos come first. What is in the pictures", SearchText.Summary(
+            Found(1, 0, 2) with { Named = 1, NotDescribed = "no model", Names = [new SearchName(SearchName.Album, "Holiday", 4)] }));
+    }
+
+    [Fact]
+    public void A_photo_a_name_found_is_marked_and_read_out_as_such()
+    {
+        var photo = LibraryClient.Photo(1, new DateTime(2026, 1, 1));
+
+        Assert.Equal("By name", SearchText.FoundByName.Text);
+        Assert.Equal(PhotoText.Label(photo) + ", found by name", PhotoText.Label(photo, byName: true));
+        Assert.Equal(PhotoText.Label(photo), PhotoText.Label(photo, byName: false));
+    }
+
+    [Fact]
     public void A_search_says_how_many_it_found_among_how_many_and_how_fast()
     {
         Assert.Equal("1 photo found among 30,000, in 45 ms", SearchText.Summary(Found(1, 30000)));

@@ -54,6 +54,8 @@
                             ToolTipService.ToolTip="Put the selected photos in an album. Their files stay where they are" />
                     <Button x:Name="TakeOutChosen" Content="Take out" Padding="10,3" Visibility="Collapsed" Click="OnTakeOutChosen"
                             ToolTipService.ToolTip="Take the selected photos out of this album. They stay in your library" />
+                    <Button x:Name="TagChosen" Content="Tags" Padding="10,3" Click="OnTagChosen"
+                            ToolTipService.ToolTip="See the tags on the selected photos, add one or take one off" />
                     <Button x:Name="CopyChosen" Content="Copy" Padding="10,3" Click="OnCopyChosen"
                             ToolTipService.ToolTip="Copy the selected photos' files, to paste in Explorer or another program" />
                     <Button x:Name="RevealChosen" Content="Show in Explorer" Padding="10,3" Click="OnRevealChosen" />
@@ -84,6 +86,7 @@
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="MenuAdd" Text="Add to album…" Click="OnMenuAdd" />
                         <MenuFlyoutItem x:Name="MenuTakeOut" Text="Take out of this album" Visibility="Collapsed" Click="OnMenuTakeOut" />
+                        <MenuFlyoutItem x:Name="MenuTags" Text="Tags…" Click="OnMenuTags" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="MenuSelect" Text="Select" Click="OnMenuSelect" />
                         <MenuFlyoutItem x:Name="MenuToHere" Text="Select to here" KeyboardAcceleratorTextOverride="Shift+click" Click="OnMenuToHere" />

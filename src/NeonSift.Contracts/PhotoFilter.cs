@@ -18,6 +18,7 @@ namespace NeonSift.Contracts;
 /// <param name="CapturedFrom">Only photos taken on or after this day, by the camera's clock. Photos with no capture date are left out.</param>
 /// <param name="CapturedTo">Only photos taken on or before this day. Photos with no capture date are left out.</param>
 /// <param name="Album">Only photos in this album (<see cref="AlbumInfo.AlbumId"/>). An album there is not holds none.</param>
+/// <param name="Tags">Only photos with one of these tags (<see cref="TagInfo.TagId"/>); empty for all. A tag there is not is on none.</param>
 public sealed record PhotoFilter(
     IReadOnlyList<Guid>? Volumes = null,
     string? Folder = null,
@@ -25,7 +26,8 @@ public sealed record PhotoFilter(
     IReadOnlyList<string>? FileTypes = null,
     DateOnly? CapturedFrom = null,
     DateOnly? CapturedTo = null,
-    long? Album = null)
+    long? Album = null,
+    IReadOnlyList<long>? Tags = null)
 {
     /// <summary>The one of <see cref="FileTypes"/> that means a RAW file of any kind.</summary>
     public const string AnyRaw = "raw";
@@ -48,6 +50,8 @@ public sealed record PhotoFilter(
 
     public IReadOnlyList<string> FileTypes { get; init; } = FileTypes ?? [];
 
+    public IReadOnlyList<long> Tags { get; init; } = Tags ?? [];
+
     /// <summary>Equal when the same things are chosen in the same order. Records compare lists by reference, which is not what a filter is.</summary>
     public bool Equals(PhotoFilter? other) =>
         other is not null
@@ -57,7 +61,8 @@ public sealed record PhotoFilter(
         && FileTypes.SequenceEqual(other.FileTypes, StringComparer.Ordinal)
         && CapturedFrom == other.CapturedFrom
         && CapturedTo == other.CapturedTo
-        && Album == other.Album;
+        && Album == other.Album
+        && Tags.SequenceEqual(other.Tags);
 
     public override int GetHashCode()
     {
@@ -76,6 +81,11 @@ public sealed record PhotoFilter(
         hash.Add(CapturedFrom);
         hash.Add(CapturedTo);
         hash.Add(Album);
+        foreach (var tag in Tags)
+        {
+            hash.Add(tag);
+        }
+
         return hash.ToHashCode();
     }
 }

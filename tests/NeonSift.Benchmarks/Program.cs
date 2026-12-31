@@ -46,6 +46,13 @@ if (args is ["measure-duplicates", .. var wanted])
     return await NeonSift.Benchmarks.DuplicatePages.RunAsync(wanted);
 }
 
+// Time the index of names (F2.1): its size, building it, what it adds to a scan, a search by name, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-names [--count 100000]
+if (args is ["measure-names", .. var named])
+{
+    return await NeonSift.Benchmarks.NameTimes.RunAsync(named);
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);

@@ -90,6 +90,21 @@
             </AppBarButton>
             <AppBarButton x:Name="TypeOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
 
+            <!-- Photos with one of the tags ticked. Under the list, the way to rename a tag or remove it everywhere. -->
+            <AppBarButton x:Name="TagButton" Label="Tag" Icon="Tag">
+                <AppBarButton.Flyout>
+                    <Flyout Opening="OnFilterOpening" Closed="OnFilterClosed">
+                        <StackPanel MinWidth="220" MaxWidth="340" Spacing="6">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="380">
+                                <StackPanel x:Name="Tags" Spacing="2" AutomationProperties.Name="Tag" />
+                            </ScrollViewer>
+                            <HyperlinkButton x:Name="ManageTags" Content="Rename or remove tags…" Padding="4,2" Click="OnManageTags" />
+                        </StackPanel>
+                    </Flyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
+            <AppBarButton x:Name="TagOff" Icon="Cancel" LabelPosition="Collapsed" Width="40" Visibility="Collapsed" Click="OnOff" />
+
             <!-- Not a filter: the screen of identical files. The first to go under "More". -->
             <!-- When these two give way is set beside the filters' own order, in the code: FilterSlot.NotAFilter. -->
             <AppBarSeparator x:Name="DuplicatesLine" />

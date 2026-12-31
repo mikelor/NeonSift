@@ -123,7 +123,7 @@ in, the camera and the kind of file. This works with or without a search, and be
 the search model.
 
 In the Windows app the filters are a toolbar under the search box, always there: **Taken**,
-**Drive**, **Folder**, **Camera** and **File type**. Select one to choose from its list;
+**Drive**, **Folder**, **Camera**, **File type** and **Tag**. Select one to choose from its list;
 **Folder** takes you to the folders down the left. A filter in use says what it is set to,
 and the **X** after it takes it off. In a narrow window the filters that do not fit are under
 the **...** button at the end of the toolbar, and a filter in use is the last to go there. With
@@ -200,11 +200,46 @@ photo folders.
 On a phone or in a browser, **Albums** lists your albums and opens them to look through.
 Albums are made and changed in the Windows app only.
 
+## Tags
+
+A tag is a word of your own on a photo: a person, a place, *to print*. A photo can have
+several. Tags are kept in NeonSift's data folder; nothing is written into a photo's file, and
+removing a tag never removes a photo.
+
+In the Windows app:
+
+* **To tag photos**, select them in **Photos** and choose **Tags** above the photos, or
+  open one photo and choose **Tags** beside it. The right mouse button on a photo has
+  **Tags…** too. You see the tags those photos already have, and for several photos, how
+  many of them each tag is on. Type a tag under **Add a tag** and choose **Add**; as you
+  type, the tags you already use are offered. **Take off** beside a tag takes it off those
+  photos. Each change is made at once. Choose **Done** when you have finished.
+* **To see the photos with a tag**, choose **Tag** in the toolbar of filters and tick it.
+  Tick several to see photos with any of them. It works with the other filters, in an
+  album, and with a search.
+* **To rename a tag, or remove it from every photo**, choose **Tag** in the toolbar and
+  then **Rename or remove tags…**. Removing asks once more and says how many photos have
+  the tag; the photos stay. A tag is also gone when you take it off the last photo that
+  had it. Two tags cannot have the same name, whatever the capitals.
+* An open photo lists its tags with its other details.
+
+On a phone or in a browser an open photo shows its tags, and **Tag** is among the filters.
+Tags are added and removed in the Windows app only.
+
 ## Search and the search model
 
 Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
 night*, *birthday cake*. NeonSift shows the photos that match best, best first. The
 filters you have chosen apply to a search too.
+
+The same box finds photos by name. Type part of a file's name, a folder's, a camera's or a
+lens's, a tag or an album's name: *IMG_4012*, *Lisbon*, *GH5*. A word needs three letters
+or more to be looked for in names, capitals do not matter, and neither do accents. When what
+you typed is exactly the name of a tag or an album, or of a file, those photos come first,
+newest first. The other photos found by name are mixed in with the ones found by what is in
+the picture. A photo found by name has **By name** on it, and the line above the photos says
+how many there were. Names are found without the search model; the line then says that
+what is in the pictures was not searched.
 
 From an open photo, **Find similar photos** searches by the picture itself.
 
@@ -213,8 +248,8 @@ browser you can bookmark a search. That also means a browser keeps your searches
 history, like any page you visit; NeonSift itself keeps no record of them, and a private window
 leaves none.
 
-Search needs a model: a 1.4 GB set of files that is not part of NeonSift. Until it is
-there, everything else works and **Engine**, under **Settings**, says "the model is not installed" and which
+Searching by what is in a picture needs a model: a 1.4 GB set of files that is not part of NeonSift. Until it is
+there, everything else works, names included, and **Engine**, under **Settings**, says "the model is not installed" and which
 file is missing.
 
 ### Getting the model

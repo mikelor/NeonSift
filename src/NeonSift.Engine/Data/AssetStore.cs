@@ -572,6 +572,11 @@ internal static class AssetStore
             command.With("@album", album);
         }
 
+        if (filter.Tags.Count > 0)
+        {
+            sql.Append(" AND " + TagStore.With(filter.Tags));
+        }
+
         command.CommandText = sql.Append(" ORDER BY " + Taken + " DESC, AssetId DESC;").ToString();
         return command;
     }

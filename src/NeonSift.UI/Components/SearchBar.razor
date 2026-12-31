@@ -37,7 +37,7 @@
     @if (Query.HasFilters)
     {
         <ul class="ns-chips" role="list" aria-label="Filters in use">
-            @foreach (var chip in FilterText.Chips(Query.Filter, _volumes))
+            @foreach (var chip in FilterText.Chips(Query.Filter, _volumes, _tags))
             {
                 <li @key="chip.Text">
                     <button type="button" class="ns-chip" title="@chip.Detail" aria-label="Remove filter: @(chip.Detail ?? chip.Text)" @onclick="() => RemoveAsync(chip)">
@@ -96,6 +96,13 @@
                             Choices="[.. FileTypes.Select(type => new ChoiceList.Choice(type, FilterText.FileType(type)))]" Chosen="Query.Filter.FileTypes"
                             ChosenChanged="chosen => FilterAsync(Query.Filter with { FileTypes = chosen })" />
             }
+            @* Tags are put on photos in NeonSift on the PC. Here they are seen, and narrow the photos. *@
+            @if (TagChoices.Count > 0)
+            {
+                <ChoiceList Id="ns-choose-tag" Class="ns-filter-tag" Label="Tag" Any="any tag" Several="tags"
+                            Choices="TagChoices" Chosen="[.. Query.Filter.Tags.Select(TagKey)]"
+                            ChosenChanged="chosen => FilterAsync(Query.Filter with { Tags = [.. chosen.Select(long.Parse)] })" />
+            }
         }
     </div>
 </search>
@@ -116,6 +123,7 @@
     private bool _open;
     private bool _tooOld;
     private FilterChoices _choices = new([], []);
+    private IReadOnlyList<TagInfo>? _tags;      // null until the engine has said which there are
     private IReadOnlyList<RootInfo> _roots = [];
     private IReadOnlyList<FolderStep> _folders = [];
     private PhotoFilter? _foldersFor;        // only its volumes and folder
@@ -161,7 +169,34 @@
         {
             // Without the list there is no volume filter; the photos themselves say when the engine is away.
         }
+
+        if (Query.Filter.Tags.Count > 0)
+        {
+            await NameTagsAsync();      // a bookmark names tags by number: the chips need their names
+        }
     }
+
+    // An engine older than tags has none to list, and that is all there is to say of it.
+    private async Task NameTagsAsync()
+    {
+        try
+        {
+            _tags = await Client.GetTagsAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            // The chips say "one chosen" until the names are known.
+        }
+    }
+
+    private static string TagKey(long tagId) => tagId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    // What is chosen is always in its list: a bookmark can name a tag that was removed since.
+    private IReadOnlyList<ChoiceList.Choice> TagChoices =>
+    [
+        .. Query.Filter.Tags.Where(id => (_tags ?? []).All(tag => tag.TagId != id)).Select(id => new ChoiceList.Choice(TagKey(id), FilterText.Tag(_tags, id))),
+        .. (_tags ?? []).Select(tag => new ChoiceList.Choice(TagKey(tag.TagId), TagsText.Row(tag))),
+    ];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -334,6 +369,11 @@
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
             // The lists stay as they were; the photos themselves say when the engine is away.
+        }
+
+        if (!_tooOld)
+        {
+            await NameTagsAsync();      // asked apart: an engine without tags still filters by everything else
         }
 
         _foldersFor = null;

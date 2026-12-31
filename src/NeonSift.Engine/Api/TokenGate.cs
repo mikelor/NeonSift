@@ -72,8 +72,8 @@ internal static partial class TokenGate
             return value is "/api/v1/search";
         }
 
-        // Albums are listed and never changed: only the GET of the list is here (design 12, decision 11).
-        return HttpMethods.IsGet(method) && (value is "/api/v1/system" or "/api/v1/volumes" or "/api/v1/roots" or "/api/v1/assets" or "/api/v1/albums"
+        // Albums and tags are listed and never changed: only the GET of each list is here (design 12, decision 11).
+        return HttpMethods.IsGet(method) && (value is "/api/v1/system" or "/api/v1/volumes" or "/api/v1/roots" or "/api/v1/assets" or "/api/v1/albums" or "/api/v1/tags"
             or "/api/v1/ingestion/status" or "/api/v1/ingestion/events" or "/api/v1/devices/me"
             || value.StartsWith("/api/v1/assets/", StringComparison.Ordinal)
             || value.StartsWith("/api/v1/thumbs/", StringComparison.Ordinal));

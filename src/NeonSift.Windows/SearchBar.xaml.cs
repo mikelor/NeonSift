@@ -27,6 +27,7 @@ public sealed partial class SearchBar : UserControl
     private SearchQuery _query = SearchQuery.None;
     private IReadOnlyList<VolumeInfo> _volumes = [];
     private FilterChoices _choices = new([], []);
+    private IReadOnlyList<TagInfo>? _tags;      // null until the engine has been asked
     private string? _note;      // why the lists may not be all there is, when the engine did not say
     private bool _setting;      // the bar itself is ticking boxes and setting days, not the person
     private string? _set;       // the words the bar itself put in the box, until the box has said so
@@ -51,6 +52,9 @@ public sealed partial class SearchBar : UserControl
     /// <summary>The person asked to choose a folder, which is done in the tree.</summary>
     internal event Action? FolderAsked;
 
+    /// <summary>The person asked for every tag, to rename one or remove it everywhere.</summary>
+    internal event Action? ManageTagsAsked;
+
     /// <summary>The person asked for the files whose contents are identical.</summary>
     internal event Action? DuplicatesAsked;
 
@@ -68,6 +72,7 @@ public sealed partial class SearchBar : UserControl
             _picturing.End();
         };
         _ = NameDrivesAsync();
+        _ = NameTagsAsync();
     }
 
     /// <summary>Shows a search: the one just asked for, or the one Back led to.</summary>
@@ -226,7 +231,7 @@ public sealed partial class SearchBar : UserControl
     // What each says and whether it is in use is FilterText's to say, where it is tested.
     private void ShowSlots()
     {
-        var slots = FilterText.Slots(_query.Filter, _volumes);
+        var slots = FilterText.Slots(_query.Filter, _volumes, _tags);
         foreach (var slot in slots)
         {
             var (button, off) = Buttons(slot.Kind);
@@ -316,7 +321,8 @@ public sealed partial class SearchBar : UserControl
     // Asked of the lists themselves and not counted as they open and close: one taken down
     // without saying it closed would leave a count that never comes back to nought.
     private bool AnyOpen() =>
-        TakenButton.Flyout?.IsOpen == true || DriveButton.Flyout?.IsOpen == true || CameraButton.Flyout?.IsOpen == true || TypeButton.Flyout?.IsOpen == true;
+        TakenButton.Flyout?.IsOpen == true || DriveButton.Flyout?.IsOpen == true || CameraButton.Flyout?.IsOpen == true || TypeButton.Flyout?.IsOpen == true
+        || TagButton.Flyout?.IsOpen == true;
 
     private void OnFilterClosed(object? sender, object e)
     {
@@ -332,6 +338,7 @@ public sealed partial class SearchBar : UserControl
         FilterKind.Drive => "Narrow the photos by the drive they are on",
         FilterKind.Folder => "Choose a folder in the tree",
         FilterKind.Camera => "Narrow the photos by the camera that took them",
+        FilterKind.Tag => "Narrow the photos by the tags you put on them",
         _ => "Narrow the photos by the kind of file",
     };
 
@@ -341,6 +348,7 @@ public sealed partial class SearchBar : UserControl
         FilterKind.Drive => (DriveButton, DriveOff),
         FilterKind.Folder => (FolderButton, FolderOff),
         FilterKind.Camera => (CameraButton, CameraOff),
+        FilterKind.Tag => (TagButton, TagOff),
         _ => (TypeButton, TypeOff),
     };
 
@@ -363,6 +371,46 @@ public sealed partial class SearchBar : UserControl
     private void OnFolder(object sender, RoutedEventArgs e) => FolderAsked?.Invoke();
 
     private void OnDuplicates(object sender, RoutedEventArgs e) => DuplicatesAsked?.Invoke();
+
+    private void OnManageTags(object sender, RoutedEventArgs e)
+    {
+        TagButton.Flyout?.Hide();       // the question is asked over the window, not over this list
+        ManageTagsAsked?.Invoke();
+    }
+
+    /// <summary>Tags were added, renamed or removed: they are asked for again, for the filter's name and its list.</summary>
+    internal void TagsChanged() => _ = NameTagsAsync();
+
+    // The tags' names, for the filter in use, before the filter is ever opened. Asked once; opening the filter asks again.
+    private async Task NameTagsAsync()
+    {
+        if (_backend is not { } backend)
+        {
+            return;
+        }
+
+        try
+        {
+            _tags = await backend.Client.GetTagsAsync(backend.Closing);
+            ShowSlots();
+            if (TagButton.Flyout?.IsOpen == true)
+            {
+                ShowChoices();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex) when (Retries.IsPassing(ex))
+        {
+            backend.Note("The tags could not be listed for the filters", ex);     // asked again when the filter is opened
+        }
+        catch (Exception ex)
+        {
+            backend.Report("The tags could not be listed for the filters", ex);
+        }
+    }
 
     /// <summary>For when the screen of identical files is closed: the keyboard goes back to the button that opened it.</summary>
     internal void FocusDuplicates() => DuplicatesButton.Focus(FocusState.Programmatic);
@@ -405,13 +453,14 @@ public sealed partial class SearchBar : UserControl
         {
             var choices = backend.Client.GetFilterChoicesAsync(turn.Token);
             var volumes = backend.Client.GetVolumesAsync(turn.Token);
-            await Task.WhenAll(choices, volumes);
+            var tags = backend.Client.GetTagsAsync(turn.Token);
+            await Task.WhenAll(choices, volumes, tags);
             if (!turn.IsLatest)
             {
                 return;
             }
 
-            (_choices, _volumes) = (await choices, await volumes);
+            (_choices, _volumes, _tags) = (await choices, await volumes, await tags);
             _note = null;
             ShowChoices();
             ShowSlots();
@@ -499,6 +548,12 @@ public sealed partial class SearchBar : UserControl
         var types = _choices.FileTypes.Any(type => type.StartsWith("raw:", StringComparison.Ordinal)) ? _choices.FileTypes.Prepend(PhotoFilter.AnyRaw).ToArray() : _choices.FileTypes;
         Fill(Types, With(types, filter.FileTypes).Select(type => (type, FilterText.FileType(type))).ToArray(), "No photos yet.",
             now => now.FileTypes, (now, chosen) => now with { FileTypes = chosen });
+
+        var tags = _tags ?? [];
+        var gone = filter.Tags.Where(id => tags.All(tag => tag.TagId != id)).Select(id => (id, FilterText.Tag(_tags, id)));
+        Fill(Tags, gone.Concat(tags.Select(tag => (tag.TagId, TagsText.Row(tag)))).ToArray(), TagsText.ManageNone,
+            now => now.Tags, (now, chosen) => now with { Tags = chosen });
+        ManageTags.Visibility = tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Tick();
     }
 
@@ -546,7 +601,7 @@ public sealed partial class SearchBar : UserControl
         _setting = true;
         From.Date = Day(filter.CapturedFrom);
         To.Date = Day(filter.CapturedTo);
-        foreach (var panel in (StackPanel[])[Drives, Cameras, Types])
+        foreach (var panel in (StackPanel[])[Drives, Cameras, Types, Tags])
         {
             foreach (var box in panel.Children.OfType<CheckBox>())
             {

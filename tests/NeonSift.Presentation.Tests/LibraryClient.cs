@@ -206,6 +206,15 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     /// <summary>Every search asked for, in order.</summary>
     public List<SearchRequest> Searches { get; } = [];
 
+    /// <summary>The tags there are.</summary>
+    public List<TagInfo> Tags { get; } = [];
+
+    /// <summary>When set, the tags cannot be listed: an engine older than tags answers so.</summary>
+    public Exception? TagsFailure { get; set; }
+
+    public override Task<IReadOnlyList<TagInfo>> GetTagsAsync(CancellationToken cancellationToken = default) =>
+        TagsFailure is { } failure ? Task.FromException<IReadOnlyList<TagInfo>>(failure) : Task.FromResult<IReadOnlyList<TagInfo>>([.. Tags]);
+
     /// <summary>When set, answers searches in place of the built-in "everything, in catalog order".</summary>
     public Func<SearchRequest, CancellationToken, Task<SearchResponse>>? OnSearch { get; set; }
 
