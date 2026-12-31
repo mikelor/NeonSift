@@ -143,9 +143,10 @@ internal sealed class LibraryClient : FakeNeonSiftClient
 
     private List<AssetInfo> Passing(PhotoFilter? filter)
     {
-        // Camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
+        // An album, camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
         var day = (AssetInfo asset) => asset.CapturedAt is { } taken ? DateOnly.FromDateTime(taken) : (DateOnly?)null;
-        return Assets.Where(asset => (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
+        return Assets.Where(asset => (filter?.Album is not { } album || (Albums.TryGetValue(album, out var held) && held.Contains(asset.AssetId)))
+            && (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
             && (filter?.CapturedFrom is null || day(asset) >= filter.CapturedFrom)
             && (filter?.CapturedTo is null || day(asset) <= filter.CapturedTo)).ToList();
     }
@@ -166,6 +167,41 @@ internal sealed class LibraryClient : FakeNeonSiftClient
 
     public override Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>(Subfolders.GetValueOrDefault(folder ?? string.Empty) ?? []);
+
+    /// <summary>The albums, each with the photos in it. An album not here is one that was deleted.</summary>
+    public Dictionary<long, HashSet<long>> Albums { get; } = [];
+
+    /// <summary>What listing the albums answers.</summary>
+    public List<AlbumInfo> AlbumList { get; } = [];
+
+    /// <summary>When set, listing the albums fails with this until cleared.</summary>
+    public Exception? AlbumsFailure { get; set; }
+
+    public override Task<IReadOnlyList<AlbumInfo>> GetAlbumsAsync(CancellationToken cancellationToken = default) =>
+        AlbumsFailure is { } failure ? Task.FromException<IReadOnlyList<AlbumInfo>>(failure) : Task.FromResult<IReadOnlyList<AlbumInfo>>([.. AlbumList]);
+
+    /// <summary>How many photos each request to put in or take out named.</summary>
+    public List<int> AlbumRequests { get; } = [];
+
+    public override Task<AlbumPhotosResult?> AddToAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Change(albumId, assetIds, (album, id) => album.Add(id)));
+
+    public override Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Change(albumId, assetIds, (album, id) => album.Remove(id)));
+
+    // Like the engine: a photo the library does not hold is counted as not found, in either direction.
+    private AlbumPhotosResult? Change(long albumId, IReadOnlyList<long> ids, Func<HashSet<long>, long, bool> change)
+    {
+        AlbumRequests.Add(ids.Count);
+        if (!Albums.TryGetValue(albumId, out var album))
+        {
+            return null;
+        }
+
+        var held = ids.Distinct().Where(id => Assets.Any(asset => asset.AssetId == id)).ToList();
+        var changed = held.Count(id => change(album, id));
+        return new AlbumPhotosResult(changed, held.Count - changed, ids.Distinct().Count() - held.Count, new AlbumInfo(albumId, "Album", album.Count, null, DateTimeOffset.UnixEpoch));
+    }
 
     /// <summary>Every search asked for, in order.</summary>
     public List<SearchRequest> Searches { get; } = [];

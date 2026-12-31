@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         // news that waited in line never replaces newer news.
         _backend.Engine.Changed += _ => DispatcherQueue.TryEnqueue(Follow);
 #if DEBUG
-        DebugHooks.Start(this, () => Screens.Content as LibraryPage);
+        DebugHooks.Start(this, () => InAlbums ? (Albums.Content as AlbumsPage)?.OpenAlbum : Screens.Content as LibraryPage);
 #endif
         Follow();
     }
@@ -98,13 +98,17 @@ public sealed partial class MainWindow : Window
                 Settings.Content = null;
             }
 
+            // The albums ask again too. An album that was open is closed: the list is where the person is put.
+            Albums.Content = InAlbums ? NewAlbums() : null;
+
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
             _ = OfferAsync(_session.Generation);
         }
 
         var screens = _session.View is EngineView.Screens or EngineView.ScreensWhileRestarting;
         Strip.Visibility = Menu.Visibility = Show(screens);
-        Screens.Visibility = Show(screens && !InSettings);
+        Screens.Visibility = Show(screens && !InSettings && !InAlbums);
+        Albums.Visibility = Show(screens && InAlbums);
         Settings.Visibility = Show(screens && InSettings);
         Offers.Visibility = Show(screens && !InSettings);
         Restarting.IsOpen = _session.View is EngineView.ScreensWhileRestarting;
@@ -135,7 +139,16 @@ public sealed partial class MainWindow : Window
 
     private bool InSettings => ReferenceEquals(Menu.SelectedItem, MenuSettings);
 
-    // Photos or Settings. The library is hidden, not let go of: it is as it was left on the way back.
+    private bool InAlbums => ReferenceEquals(Menu.SelectedItem, MenuAlbums);
+
+    private AlbumsPage NewAlbums()
+    {
+        var albums = new AlbumsPage(_backend);
+        albums.SettingsAsked += GoToSettings;
+        return albums;
+    }
+
+    // Photos, Albums or Settings. The library is hidden, not let go of: it is as it was left on the way back.
     private void OnMenu(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (_closing || Screens.Content is null)
@@ -159,7 +172,21 @@ public sealed partial class MainWindow : Window
             (Settings.Content as SettingsPage)?.Hidden();
         }
 
-        Screens.Visibility = Offers.Visibility = Show(!InSettings);
+        if (InAlbums)
+        {
+            if (Albums.Content is AlbumsPage albums)
+            {
+                albums.Shown();
+            }
+            else
+            {
+                Albums.Content = NewAlbums();
+            }
+        }
+
+        Offers.Visibility = Show(!InSettings);
+        Screens.Visibility = Show(!InSettings && !InAlbums);
+        Albums.Visibility = Show(InAlbums);
         Settings.Visibility = Show(InSettings);
 
         // What was offered may have been answered in Settings meanwhile: an offer is asked

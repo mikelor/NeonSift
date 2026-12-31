@@ -367,6 +367,13 @@ public sealed partial class SearchBar : UserControl
     /// <summary>For when the screen of identical files is closed: the keyboard goes back to the button that opened it.</summary>
     internal void FocusDuplicates() => DuplicatesButton.Focus(FocusState.Programmatic);
 
+    /// <summary>
+    /// In an open album: the identical files are the whole library's, and are not offered
+    /// from inside one. Nor is Folder, which goes to the tree of folders, and an album has none.
+    /// </summary>
+    internal void ForAlbum() =>
+        (DuplicatesLine.Visibility, DuplicatesButton.Visibility, FolderButton.Visibility) = (Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed);
+
     private void Filter(PhotoFilter filter) => Changed?.Invoke(new SearchChange(_query with { Filter = filter }));
 
     // ---- choosing filters ----

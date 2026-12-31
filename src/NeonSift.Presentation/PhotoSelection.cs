@@ -185,7 +185,7 @@ public sealed class PhotoSelection
         }
 
         return IsAll
-            ? new PhotoTargets([], FromTheStart: true, Count)
+            ? new PhotoTargets([], FromTheStart: true, Count, Except: [.. _named.Keys])
             : new PhotoTargets([.. _named.Take(Math.Max(0, most)).Select(photo => (photo.Key, photo.Value))], FromTheStart: false, Count);
     }
 }
@@ -197,7 +197,12 @@ public sealed class PhotoSelection
 /// out <see cref="PhotoSelection.Except"/>. <paramref name="Photos"/> is then empty.
 /// </param>
 /// <param name="Asked">How many photos the command was asked for, which may be more than it takes.</param>
-public sealed record PhotoTargets(IReadOnlyList<(long Id, AssetInfo? Photo)> Photos, bool FromTheStart, int Asked);
+/// <param name="Except">
+/// When <paramref name="FromTheStart"/>, the photos that were taken out of "all" when the
+/// command was given: a copy, so that the command means the same photos however the
+/// selection changes while it is carried out.
+/// </param>
+public sealed record PhotoTargets(IReadOnlyList<(long Id, AssetInfo? Photo)> Photos, bool FromTheStart, int Asked, IReadOnlyCollection<long>? Except = null);
 
 /// <summary>What a click on a photo does (<see cref="PhotoSelection.Click"/>).</summary>
 public enum PhotoClick

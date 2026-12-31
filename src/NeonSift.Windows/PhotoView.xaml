@@ -63,6 +63,8 @@
                     <Button x:Name="OpenFile" Content="Open" ToolTipService.ToolTip="Open the original in its own program" Click="OnOpenFile" />
                     <Button x:Name="CopyFile" Content="Copy" ToolTipService.ToolTip="Copy the file, to paste in Explorer or another program" Click="OnCopy" />
                 </StackPanel>
+                <Button x:Name="AddToAlbum" Content="Add to album" Click="OnAddToAlbum"
+                        ToolTipService.ToolTip="Put this photo in an album. Its file stays where it is" />
                 <Button x:Name="Similar" Content="Find similar photos" Click="OnSimilar"
                         ToolTipService.ToolTip="Search for photos that look like this one, within the filters in use" />
                 <TextBlock x:Name="Said" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

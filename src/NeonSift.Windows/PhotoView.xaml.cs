@@ -31,6 +31,18 @@ public sealed partial class PhotoView : UserControl
     /// <summary>The person asked for photos that look like the one shown.</summary>
     internal event Action<AssetInfo>? SimilarAsked;
 
+    /// <summary>The person asked to put the photo shown in an album. What came of it is told with <see cref="SayOf"/>.</summary>
+    internal event Action<AssetInfo>? AlbumAsked;
+
+    /// <summary>Says something about the photo shown, under its buttons: nothing when another photo is shown by now.</summary>
+    internal void SayOf(AssetInfo about, string said)
+    {
+        if (_asset == about)
+        {
+            Live.Say(Said, said);
+        }
+    }
+
     internal bool IsOpen => Visibility == Visibility.Visible;
 
     internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
@@ -279,6 +291,14 @@ public sealed partial class PhotoView : UserControl
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
     private void OnAgain(object sender, RoutedEventArgs e) => _ = LoadAsync();
+
+    private void OnAddToAlbum(object sender, RoutedEventArgs e)
+    {
+        if (_asset is { } asset)
+        {
+            AlbumAsked?.Invoke(asset);
+        }
+    }
 
     private void OnSimilar(object sender, RoutedEventArgs e)
     {

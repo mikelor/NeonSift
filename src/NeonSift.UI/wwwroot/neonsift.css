@@ -114,6 +114,16 @@ a { color: inherit; }
 .ns-filters .ns-choice-list label { display: flex; align-items: center; gap: .6rem; padding: .3rem .5rem; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .ns-filters .ns-choice-list label:hover { background: var(--ns-ground); }
 .ns-filters .ns-choice-list input { flex: none; width: 1.05rem; min-height: 0; height: 1.05rem; margin: 0; padding: 0; accent-color: var(--ns-neon); }
+/* The albums: a tile for each, its newest photo over its name. */
+.ns-albums { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1rem; }
+.ns-album { display: flex; flex-direction: column; gap: .15rem; color: var(--ns-text); text-decoration: none; }
+.ns-album img, .ns-album .ns-blank { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--ns-surface); margin-bottom: .35rem; }
+.ns-album-name { font-weight: 600; overflow-wrap: anywhere; }
+.ns-album:focus-visible { outline: 3px solid var(--ns-neon); outline-offset: 3px; }
+.ns-album-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; padding: .75rem 1.25rem .6rem; border-bottom: 1px solid var(--ns-rule); }
+.ns-album-head h1 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.ns-album-head a { color: var(--ns-neon); }
+.ns-album-note { padding: 1rem 1.25rem; }
 .ns-found-count { margin: 0; padding: .6rem 1.25rem; max-width: none; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
 .ns-found-stale + .ns-found-grid { opacity: .55; }
 .ns-found-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); padding-left: var(--ns-gap); }

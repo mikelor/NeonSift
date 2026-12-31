@@ -39,6 +39,7 @@
             <TitleBar.Content>
                 <SelectorBar x:Name="Menu" Visibility="Collapsed" AutomationProperties.Name="NeonSift" SelectionChanged="OnMenu">
                     <SelectorBarItem x:Name="MenuPhotos" Text="Photos" IsSelected="True" />
+                    <SelectorBarItem x:Name="MenuAlbums" Text="Albums" />
                     <SelectorBarItem x:Name="MenuSettings" Text="Settings" />
                 </SelectorBar>
             </TitleBar.Content>
@@ -69,6 +70,10 @@
 
         <!-- The library. Made anew for each engine, so that every screen asks again. -->
         <ContentControl x:Name="Screens" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+
+        <!-- The albums, in place of the library, which stays as it was left. Made when first asked for. -->
+        <ContentControl x:Name="Albums" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
 
         <!-- Settings, in place of the library, which stays as it was left. Made when first asked for. -->

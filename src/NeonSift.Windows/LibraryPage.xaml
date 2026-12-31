@@ -26,19 +26,40 @@
         <local:Divider x:Name="Split" Grid.Row="1" Grid.Column="1" />
 
         <Grid x:Name="Shown" Grid.Row="1" Grid.Column="2" RowDefinitions="Auto,*">
-            <Grid Padding="4,8,16,8" MinHeight="48" ColumnSpacing="10" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
-                <TextBlock x:Name="Place" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+            <Grid x:Name="Header" Padding="4,8,16,8" MinHeight="48" ColumnSpacing="10" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
+                <!-- Only over an open album: the way back to the albums, and what is done with the album itself. -->
+                <Button x:Name="LeaveAlbum" Padding="8,5" Visibility="Collapsed" Click="OnLeaveAlbum" AutomationProperties.Name="Back to the albums"
+                        ToolTipService.ToolTip="Back to the albums">
+                    <FontIcon Glyph="&#xE72B;" FontSize="14" />
+                </Button>
+                <DropDownButton x:Name="AlbumMenu" Grid.Column="2" Content="Album" Padding="10,3" Visibility="Collapsed"
+                                AutomationProperties.Name="This album">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Text="Rename" Click="OnRenameAlbum" />
+                            <MenuFlyoutItem Text="Delete album" Click="OnDeleteAlbum" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <TextBlock x:Name="Place" Grid.Column="1" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           MaxWidth="420"
                            AutomationProperties.HeadingLevel="Level1" />
-                <TextBlock x:Name="Count" Grid.Column="1" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center"
+                <TextBlock x:Name="Count" Grid.Column="3" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center"
                            AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="Said" Grid.Column="2" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                <TextBlock x:Name="Said" Grid.Column="4" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"
                            TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="Chosen" Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="CopyChosen" Grid.Column="4" Content="Copy" Padding="10,3" Visibility="Collapsed" Click="OnCopyChosen"
-                        ToolTipService.ToolTip="Copy the selected photos' files, to paste in Explorer or another program" />
-                <Button x:Name="RevealChosen" Grid.Column="5" Content="Show in Explorer" Padding="10,3" Visibility="Collapsed" Click="OnRevealChosen" />
-                <Button x:Name="NoneChosen" Grid.Column="6" Content="Select none" Padding="10,3" Visibility="Collapsed" Click="OnSelectNone"
-                        ToolTipService.ToolTip="Select none (Escape)" />
+                <TextBlock x:Name="Chosen" Grid.Column="5" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel x:Name="ForChosen" Grid.Column="6" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                    <Button x:Name="AddChosen" Content="Add to album" Padding="10,3" Style="{ThemeResource AccentButtonStyle}" Click="OnAddChosen"
+                            ToolTipService.ToolTip="Put the selected photos in an album. Their files stay where they are" />
+                    <Button x:Name="TakeOutChosen" Content="Take out" Padding="10,3" Visibility="Collapsed" Click="OnTakeOutChosen"
+                            ToolTipService.ToolTip="Take the selected photos out of this album. They stay in your library" />
+                    <Button x:Name="CopyChosen" Content="Copy" Padding="10,3" Click="OnCopyChosen"
+                            ToolTipService.ToolTip="Copy the selected photos' files, to paste in Explorer or another program" />
+                    <Button x:Name="RevealChosen" Content="Show in Explorer" Padding="10,3" Click="OnRevealChosen" />
+                    <Button x:Name="NoneChosen" Content="Select none" Padding="10,3" Click="OnSelectNone"
+                            ToolTipService.ToolTip="Select none (Escape)" />
+                </StackPanel>
             </Grid>
 
             <ItemsView x:Name="Photos" Grid.Row="1" SelectionMode="None" IsItemInvokedEnabled="True" ItemInvoked="OnInvoked"
@@ -60,6 +81,9 @@
                         <MenuFlyoutItem x:Name="MenuReveal" Text="Show in Explorer" Click="OnMenuReveal" />
                         <MenuFlyoutItem x:Name="MenuCopy" Text="Copy" Click="OnMenuCopy" />
                         <MenuFlyoutItem x:Name="MenuSimilar" Text="Find similar photos" Click="OnMenuSimilar" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="MenuAdd" Text="Add to album…" Click="OnMenuAdd" />
+                        <MenuFlyoutItem x:Name="MenuTakeOut" Text="Take out of this album" Visibility="Collapsed" Click="OnMenuTakeOut" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem x:Name="MenuSelect" Text="Select" Click="OnMenuSelect" />
                         <MenuFlyoutItem x:Name="MenuToHere" Text="Select to here" KeyboardAcceleratorTextOverride="Shift+click" Click="OnMenuToHere" />
