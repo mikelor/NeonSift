@@ -641,7 +641,9 @@ The shared part lives in `NeonSift.Presentation` (`Updates.cs`, #210): `ReleaseV
 (parsing and comparing), `UpdateFeed` (the address, reading the answer, the request),
 `UpdateSchedule` (when a look is due), `UpdateChoices` with `UpdateSettingsFile` (the
 switch, the last look and a skipped version, in `update-check.json` in the app's data
-folder, written whole or not at all; an unreadable file means not asked yet), `UpdateChecker`
+folder, written whole or not at all; an unreadable file means not asked yet; a change is made
+to the file as it is at that moment, so a switch turned off or a version skipped while a look
+is under way is kept), `UpdateChecker`
 (one look, with the clock, the store and the request passed in) and `UpdateText` (the
 words). No test opens a network connection. The user guide's "What stays on your machine"
 gains its fourth entry with the switch itself (#211).

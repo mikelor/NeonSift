@@ -53,6 +53,34 @@ public sealed class ReleaseVersion : IComparable<ReleaseVersion>, IEquatable<Rel
 /// <param name="Page">Where a person reads about it and gets it. Always a page of this project's releases.</param>
 public sealed record Release(ReleaseVersion Version, Uri Page);
 
+/// <summary>Reading text that came from outside: an answer from the network, or a file.</summary>
+internal static class UpdateJson
+{
+    /// <summary>
+    /// The text a value holds, or null when it holds none that can be read. A string with half of
+    /// a character pair in it ("\uD800") passes as JSON and throws only when it is read.
+    /// </summary>
+    public static string? Text(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public static string? Text(JsonElement within, string name) =>
+        within.ValueKind == JsonValueKind.Object && within.TryGetProperty(name, out var value) ? Text(value) : null;
+}
+
 /// <summary>
 /// Where the update check asks, and what it reads from the answer (design 6.5): the project's
 /// newest public release on GitHub. Nothing is sent but the request.
@@ -86,8 +114,8 @@ public static class UpdateFeed
             using var document = JsonDocument.Parse(answer);
             var release = document.RootElement;
             if (release.ValueKind != JsonValueKind.Object || Flag(release, "draft") != false || Flag(release, "prerelease") != false ||
-                ReleaseVersion.Parse(Text(release, "tag_name")) is not { IsPreRelease: false } version ||
-                Text(release, "html_url") is not { } page || !page.StartsWith(Pages, StringComparison.Ordinal) ||
+                ReleaseVersion.Parse(UpdateJson.Text(release, "tag_name")) is not { IsPreRelease: false } version ||
+                UpdateJson.Text(release, "html_url") is not { } page || !page.StartsWith(Pages, StringComparison.Ordinal) ||
                 !Uri.TryCreate(page, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps ||
                 !address.AbsoluteUri.StartsWith(Pages, StringComparison.Ordinal))
             {
@@ -100,9 +128,6 @@ public static class UpdateFeed
         {
             return null;
         }
-
-        static string? Text(JsonElement release, string name) =>
-            release.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
         // Null when it is not said: a release that does not say it is no draft is not taken for one.
         static bool? Flag(JsonElement release, string name) =>
@@ -179,7 +204,7 @@ public sealed record UpdateChoices(bool? Enabled = null, DateTimeOffset? LastLoo
             } : null;
             DateTimeOffset? lastLook = root.TryGetProperty(LastLookName, out var looked) && looked.ValueKind == JsonValueKind.String &&
                 looked.TryGetDateTimeOffset(out var when) ? when : null;
-            var skipped = root.TryGetProperty(SkippedName, out var skip) && skip.ValueKind == JsonValueKind.String ? skip.GetString() : null;
+            var skipped = UpdateJson.Text(root, SkippedName);
             return new(enabled, lastLook, skipped);
         }
         catch (JsonException)
@@ -221,13 +246,18 @@ public interface IUpdateStore
 {
     UpdateChoices Read();
 
-    /// <exception cref="IOException">They could not be kept.</exception>
-    void Write(UpdateChoices choices);
+    /// <summary>
+    /// Reads the choices, changes them and keeps the result as one step, so that two changes at
+    /// the same time do not undo one another. Returns what was kept.
+    /// </summary>
+    /// <exception cref="IOException">They could not be kept, whatever the reason.</exception>
+    UpdateChoices Change(Func<UpdateChoices, UpdateChoices> change);
 }
 
 /// <summary>
 /// The choices as a small file of their own in the app's data folder, so that no other setting
-/// is written over. Written whole or not at all.
+/// is written over. Written whole or not at all. An app has one of these and shares it: the
+/// one-step promise of <see cref="Change"/> holds within it, not between two of them.
 /// </summary>
 public sealed class UpdateSettingsFile(string dataDirectory) : IUpdateStore
 {
@@ -241,26 +271,42 @@ public sealed class UpdateSettingsFile(string dataDirectory) : IUpdateStore
     {
         lock (_gate)
         {
-            try
-            {
-                return UpdateChoices.FromJson(File.ReadAllBytes(Path));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return new();       // not there yet, or not readable: not asked yet
-            }
+            return ReadFile();
         }
     }
 
-    public void Write(UpdateChoices choices)
+    public UpdateChoices Change(Func<UpdateChoices, UpdateChoices> change)
     {
-        ArgumentNullException.ThrowIfNull(choices);
+        ArgumentNullException.ThrowIfNull(change);
         lock (_gate)
         {
-            Directory.CreateDirectory(dataDirectory);
-            var temporary = Path + ".new";
-            File.WriteAllBytes(temporary, choices.ToJson());
-            File.Move(temporary, Path, overwrite: true);
+            var choices = change(ReadFile());
+            try
+            {
+                Directory.CreateDirectory(dataDirectory);
+                var temporary = Path + ".new";
+                File.WriteAllBytes(temporary, choices.ToJson());
+                File.Move(temporary, Path, overwrite: true);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                // A file marked read-only, a folder that may not be written to: one kind of failure for the caller.
+                throw new IOException(ex.Message, ex);
+            }
+
+            return choices;
+        }
+    }
+
+    private UpdateChoices ReadFile()
+    {
+        try
+        {
+            return UpdateChoices.FromJson(File.ReadAllBytes(Path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new();       // not there yet, or not readable: not asked yet
         }
     }
 }
@@ -370,7 +416,15 @@ public sealed partial class UpdateChecker(
             return new UpdateFinding.CouldNotLook();
         }
 
-        Remember(choices with { LastLook = now });
+        // The request took time, and the person may have turned the switch off or skipped a
+        // version meanwhile: only the time is written, and what is said goes by the choices as
+        // they are now.
+        choices = Remember(now);
+        if (choices.Enabled != true)
+        {
+            return new UpdateFinding.Off();
+        }
+
         return release is not null && release.Version.CompareTo(mine) > 0
             ? new UpdateFinding.Newer(release, IsSkipped(choices, release.Version))
             : new UpdateFinding.Newest();
@@ -378,14 +432,15 @@ public sealed partial class UpdateChecker(
 
     /// <summary>The person's answer to "may NeonSift look?", from the offer or the switch.</summary>
     /// <exception cref="IOException">It could not be kept.</exception>
-    public void SetEnabled(bool enabled) => store.Write(store.Read() with { Enabled = enabled });
+    public void SetEnabled(bool enabled) => store.Change(choices => choices with { Enabled = enabled });
 
     /// <summary>"Not this version": the app does not mention it by itself again.</summary>
     /// <exception cref="IOException">It could not be kept.</exception>
     public void Skip(ReleaseVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        store.Write(store.Read() with { Skipped = version.ToString() });
+        var skipped = version.ToString();
+        store.Change(choices => choices with { Skipped = skipped });
     }
 
     private static bool IsSkipped(UpdateChoices choices, ReleaseVersion version) =>
@@ -399,11 +454,10 @@ public sealed partial class UpdateChecker(
         {
             using var document = JsonDocument.Parse(answer ?? "");
             var root = document.RootElement;
-            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("tag_name", out var tag) &&
-                tag.ValueKind == JsonValueKind.String && ReleaseVersion.Parse(tag.GetString()) is not null &&
+            return ReleaseVersion.Parse(UpdateJson.Text(root, "tag_name")) is { } version &&
                 ((root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) ||
                  (root.TryGetProperty("prerelease", out var early) && early.ValueKind == JsonValueKind.True) ||
-                 ReleaseVersion.Parse(tag.GetString())!.IsPreRelease);
+                 version.IsPreRelease);
         }
         catch (JsonException)
         {
@@ -412,15 +466,17 @@ public sealed partial class UpdateChecker(
     }
 
     // The look happened whether or not it can be written down; next time it is simply due again.
-    private void Remember(UpdateChoices choices)
+    // Returns the choices as they are now.
+    private UpdateChoices Remember(DateTimeOffset now)
     {
         try
         {
-            store.Write(choices);
+            return store.Change(choices => choices with { LastLook = now });
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (IOException ex)
         {
             LogNotRemembered(ex);
+            return store.Read();
         }
     }
 
@@ -481,7 +537,7 @@ public static class UpdateText
             UpdateFinding.Newest when asked => new("This is the newest version", $"You have version {mine}.", null),
             UpdateFinding.CouldNotLook when asked => new(
                 "Could not look for a newer version",
-                "GitHub did not answer. Check the internet connection and look again later.",
+                "NeonSift could not find out which version is the newest. If this computer is connected to the internet, look again later.",
                 null),
             UpdateFinding.Off when asked => new("Looking for a newer version is turned off", "Turn it on to look.", null),
             _ => null,

@@ -105,6 +105,8 @@ public sealed class UpdateTests : IDisposable
     [InlineData("""{"message":"API rate limit exceeded"}""")]
     [InlineData("""{"tag_name":"v0.3","html_url":"https://github.com/mikelor/NeonSift/releases/tag/v0.3"}""")]      // does not say it is no draft
     [InlineData("""{"tag_name":3,"draft":false,"prerelease":false,"html_url":"https://github.com/mikelor/NeonSift/releases/tag/v0.3"}""")]
+    [InlineData("""{"tag_name":"\uD800","draft":false,"prerelease":false,"html_url":"https://github.com/mikelor/NeonSift/releases/tag/v0.3"}""")]   // half of a character pair
+    [InlineData("""{"tag_name":"v0.3","draft":false,"prerelease":false,"html_url":"https://github.com/mikelor/NeonSift/releases/tag/v0.3\uD800"}""")]
     public void An_answer_that_is_not_a_release_names_none(string answer) => Assert.Null(UpdateFeed.Read(answer));
 
     [Fact]
@@ -171,18 +173,77 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal(new UpdateChoices(), file.Read());         // no file, no folder
 
         var choices = new UpdateChoices(true, s_noon, "0.3");
-        file.Write(choices);
+        Assert.Equal(choices, file.Change(_ => choices));
         Assert.Equal(choices, file.Read());
         Assert.Equal([UpdateSettingsFile.FileName], Directory.GetFiles(_folder).Select(Path.GetFileName));
 
-        file.Write(new UpdateChoices(Enabled: false));
+        file.Change(_ => new UpdateChoices(Enabled: false));
         Assert.Equal(new UpdateChoices(Enabled: false), file.Read());
+
+        // A change is made to what the file says now, not to what was read some time ago.
+        Assert.Equal(new UpdateChoices(Enabled: false, Skipped: "0.3.0"), file.Change(kept => kept with { Skipped = "0.3.0" }));
 
         foreach (var text in new[] { "", "not json", "[]", "{\"enabled\":\"yes\",\"lastLook\":\"soon\",\"skipped\":7}", "{\"enabled\":true" })
         {
             File.WriteAllText(file.Path, text);
             Assert.Equal(new UpdateChoices(), file.Read());
         }
+
+        // Half of a character pair in a text: what can be read is kept, and the switch still works.
+        File.WriteAllText(file.Path, "{\"enabled\":true,\"skipped\":\"\\uD800\"}");
+        Assert.Equal(new UpdateChoices(Enabled: true), file.Read());
+        Assert.Equal(new UpdateChoices(Enabled: false), file.Change(kept => kept with { Enabled = false }));
+    }
+
+    [Fact]
+    public void A_file_that_may_not_be_written_is_one_kind_of_failure()
+    {
+        var file = new UpdateSettingsFile(_folder);
+        file.Change(_ => new UpdateChoices(Enabled: true));
+        File.SetAttributes(file.Path, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Throws<IOException>(() => file.Change(kept => kept with { Enabled = false }));
+            Assert.Equal(new UpdateChoices(Enabled: true), file.Read());
+        }
+        finally
+        {
+            File.SetAttributes(file.Path, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public async Task A_switch_turned_off_while_a_look_is_under_way_stays_off()
+    {
+        var answer = new TaskCompletionSource<string>();
+        var (checker, store, asked, clock) = Checker(_ => answer.Task);
+        checker.SetEnabled(true);
+
+        var look = checker.LookAsync(asked: false, Token);
+        checker.SetEnabled(false);
+        answer.SetResult(Answer("v0.3"));
+
+        Assert.IsType<UpdateFinding.Off>(await look);
+        Assert.False(store.Kept.Enabled);
+        clock.Now += TimeSpan.FromDays(2);
+        Assert.IsType<UpdateFinding.Off>(await checker.LookAsync(asked: false, Token));
+        Assert.Equal(1, asked());
+    }
+
+    [Fact]
+    public async Task A_version_skipped_while_a_look_is_under_way_stays_skipped()
+    {
+        var answer = new TaskCompletionSource<string>();
+        var (checker, store, _, _) = Checker(_ => answer.Task);
+        checker.SetEnabled(true);
+
+        var look = checker.LookAsync(asked: false, Token);
+        checker.Skip(ReleaseVersion.Parse("v0.3")!);
+        answer.SetResult(Answer("v0.3"));
+
+        Assert.True(Assert.IsType<UpdateFinding.Newer>(await look).Skipped);
+        Assert.Equal("0.3.0", store.Kept.Skipped);
+        Assert.NotNull(store.Kept.LastLook);
     }
 
     [Fact]
@@ -253,6 +314,7 @@ public sealed class UpdateTests : IDisposable
     [InlineData("""{"message":"API rate limit exceeded"}""")]
     [InlineData("""{"tag_name":"nightly","draft":false,"prerelease":false,"html_url":"https://github.com/mikelor/NeonSift/releases/tag/nightly"}""")]
     [InlineData("")]
+    [InlineData("""{"tag_name":"\uD800","draft":true,"prerelease":false,"html_url":"https://github.com/mikelor/NeonSift/releases/tag/v0.3"}""")]
     public async Task Nonsense_for_an_answer_is_could_not_look_is_logged_and_does_not_count_as_a_look(string answer)
     {
         var (checker, store, asked, _) = Checker(answer);
@@ -368,7 +430,9 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(UpdateText.For(new UpdateFinding.Off(), "0.2.0", asked: false));
 
         Assert.Equal(new UpdateNotice("This is the newest version", "You have version 0.2.0.", null), UpdateText.For(new UpdateFinding.Newest(), "0.2.0", asked: true));
-        Assert.Equal("Could not look for a newer version", UpdateText.For(new UpdateFinding.CouldNotLook(), "0.2.0", asked: true)!.Headline);
+        var could = UpdateText.For(new UpdateFinding.CouldNotLook(), "0.2.0", asked: true)!;
+        Assert.Equal("Could not look for a newer version", could.Headline);
+        Assert.DoesNotContain("did not answer", could.Detail, StringComparison.Ordinal);     // a refusal is an answer too
         Assert.Equal("Looking for a newer version is turned off", UpdateText.For(new UpdateFinding.Off(), "0.2.0", asked: true)!.Headline);
     }
 
@@ -405,7 +469,8 @@ public sealed class UpdateTests : IDisposable
 
         public UpdateChoices Read() => Kept;
 
-        public void Write(UpdateChoices choices) => Kept = Fails ? throw new IOException("The disk is full.") : choices;
+        public UpdateChoices Change(Func<UpdateChoices, UpdateChoices> change) =>
+            Kept = Fails ? throw new IOException("The disk is full.") : change(Kept);
     }
 
     private sealed class Clock : TimeProvider
