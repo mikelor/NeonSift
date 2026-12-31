@@ -2086,8 +2086,15 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   that allowance (one port, local subnet). Seen on the X2 Elite, in a debug build: the
   answers read from the real firewall (not stopping; open on Public and shut on Private,
   which was this computer's real fault; shut on both, with the button for Private alone).
-  **Not tried yet:** pressing the button, Narrator, high contrast. CI publishes the
-  Native AOT build; this screen was not opened in it.
+  The button was pressed once there (30 December 2026), for a stand-in engine path with a
+  space in it and no rule, on a Private and a Public network: Windows asked for an
+  administrator, and after Yes the screen read back "now lets paired devices reach
+  NeonSift on a Private network", with the warning kept for the Public one and no button.
+  Windows held one new rule (`Action=Allow`, `Dir=In`, `Protocol=6`, `Profile=Private`, the
+  port, `RA4=LocalSubnet`, `RA6=LocalSubnet`, the program, the name) and nothing else was
+  added or removed. **Not tried yet:** answering No, a standard user with another
+  account's administrator, Narrator, high contrast. CI publishes the Native AOT build;
+  this screen was not opened in it.
 * **Settings, About** says what NeonSift is, shows its own license, names the two things it
   uses and does not contain (with whether each is on this computer), and lists everything it
   is built from. A line opens to its license, one at a time, and to its own third-party
