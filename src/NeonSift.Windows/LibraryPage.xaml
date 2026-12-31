@@ -80,5 +80,6 @@
         </Grid>
 
         <local:PhotoView x:Name="Viewer" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" />
+        <local:DuplicatesView x:Name="Duplicates" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" />
     </Grid>
 </UserControl>

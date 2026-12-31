@@ -35,7 +35,11 @@ public sealed partial class SearchBar : UserControl
     private AppBarButton? _next;    // where the keyboard goes once the button it is on is gone
     private string? _likeKey;   // the picture shown of the photo being compared with
 
-    public SearchBar() => InitializeComponent();
+    public SearchBar()
+    {
+        InitializeComponent();
+        (DuplicatesLine.DynamicOverflowOrder, DuplicatesButton.DynamicOverflowOrder) = (FilterSlot.NotAFilter, FilterSlot.NotAFilter);     // under "More" before any filter
+    }
 
     /// <summary>The person asked for another search, or other filters.</summary>
     internal event Action<SearchChange>? Changed;
@@ -46,6 +50,9 @@ public sealed partial class SearchBar : UserControl
 
     /// <summary>The person asked to choose a folder, which is done in the tree.</summary>
     internal event Action? FolderAsked;
+
+    /// <summary>The person asked for the files whose contents are identical.</summary>
+    internal event Action? DuplicatesAsked;
 
     internal void Start(Backend backend)
     {
@@ -354,6 +361,11 @@ public sealed partial class SearchBar : UserControl
     }
 
     private void OnFolder(object sender, RoutedEventArgs e) => FolderAsked?.Invoke();
+
+    private void OnDuplicates(object sender, RoutedEventArgs e) => DuplicatesAsked?.Invoke();
+
+    /// <summary>For when the screen of identical files is closed: the keyboard goes back to the button that opened it.</summary>
+    internal void FocusDuplicates() => DuplicatesButton.Focus(FocusState.Programmatic);
 
     private void Filter(PhotoFilter filter) => Changed?.Invoke(new SearchChange(_query with { Filter = filter }));
 

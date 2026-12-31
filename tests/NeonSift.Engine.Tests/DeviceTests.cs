@@ -403,6 +403,7 @@ public sealed class PairingLogicTests
     [InlineData("GET", "/api/v1/assets/12", true)]
     [InlineData("GET", "/api/v1/assets/filters", true)]
     [InlineData("GET", "/api/v1/assets/folders", true)]
+    [InlineData("GET", "/api/v1/duplicates", false)]
     [InlineData("GET", "/api/v1/thumbs/0123456789abcdef0123456789abcdef_grid", true)]
     [InlineData("GET", "/api/v1/ingestion/events", true)]
     [InlineData("POST", "/api/v1/search", true)]

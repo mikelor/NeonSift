@@ -218,7 +218,7 @@ come first.
 | F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, with several drives, cameras or file types at once, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. **Built**; every page but the first after the catalog changes is under 10 ms (8.5) |
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
 | F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
-| F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. |
+| F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. **Built** (8.5, 9) |
 | F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. |
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
@@ -359,6 +359,7 @@ API sketch (versioned under `/api/v1`):
 | `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, no text half, or the index cannot be read). The body is limited to 16 KB |
 | `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
+| `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
 | `GET /ingestion/events` | SSE stream of ingestion status |
@@ -1500,6 +1501,69 @@ one straight after the other, gave the same times for the same filters. Three ca
 126 ms for a first page beside 108 ms for one, and two volumes with two file types 155 ms, for
 more photos found. Every later page took about 1 ms.
 
+**Identical files** (v0.2, F2.11, `009_identical_files.sql`, `AssetStore.ListDuplicates`,
+`GET /duplicates`). Files are identical when their `ContentHash` and their size are the same;
+nothing looser is listed.
+
+* **What that claims, and what it does not.** `ContentHash` is `XxHash128` over every byte of
+  the file (`XxHash128FileHasher` reads to the end; nothing is sampled). The files themselves
+  are never compared, so "identical" means the same size and the same 128-bit hash. The hash
+  is not cryptographic: two different files a person happens to own colliding is not a
+  practical risk, but files built to collide could. So the screen, the guide and the release
+  notes say what is compared and that it is not byte by byte (`DuplicatesText.Compared`), and
+  none of them says "byte for byte". A hash is taken again only when the scan sees a file's
+  size or modified time change (`Scanner`, then `AssetStore.Upsert` clears it): a file altered
+  with both kept is listed by its old hash until one of them changes. The file is read with
+  full sharing, so one being written while it is hashed gets the hash of what was read, which
+  can be a mix of old and new bytes, and the right one at the next scan, when its modified
+  time has moved.
+
+* **What counts as a copy** (`AssetStore.CanBeCopy`): the file is there (`IsMissing = 0`), has
+  been hashed, and is not empty. Every empty file has the same hash, and a photo of no bytes
+  is a file that failed, not a copy of every other one that did. A file on a drive that is away
+  counts and is marked (`AssetInfo.IsVolumeOnline`); one that has gone from its drive does not.
+  A file that could not be read as a picture still counts: it is the bytes that are compared.
+* **A page is groups, not files**, at most 200, ordered by the space the extra copies take
+  (`(copies - 1) × size`), then by hash so that the order is the same each time. Each file
+  carries its folder relative to the volume, the volume's label, and when it was last changed:
+  identical files were taken at the same moment, so the date taken would not tell them apart.
+  Every page also carries the totals for the whole catalog: groups, extra files, and their bytes.
+* **Pages of one list** (`DuplicatePage.Revision`). Each request is its own snapshot, and pages
+  are by offset, so a group that comes or goes between two requests moves every later group
+  a place: the next page would repeat a group or step over one. Each page therefore says
+  which list it is a page of. The revision is the three totals and the sum of the `AssetId`
+  of every file in a group, read in the page's own snapshot: it changes when a file joins or
+  leaves any group, which is the only way the groups or their order change, and not when a
+  scan commits anything else. A revision of the whole catalog would change with every file a
+  scan reads, and the list could not be paged while one runs. `DuplicateList` adds no page
+  whose revision is not the first page's: it keeps what is listed, says the groups changed,
+  and offers the list again from its start. Two changes whose sums cancel exactly would go
+  unseen; nothing is deleted on the strength of the list. The page size is held to 1 to 200
+  (`DuplicatePage.MaxGroups`) by the engine and by `DuplicateList` alike, since the list
+  counts its place in what it asked for.
+* **A paired device may not call it.** It is not in `TokenGate`'s list of what a device may
+  call, so a device is refused with 403. What the list is for is getting to each file, which
+  is done on the computer that holds them; phones and browsers have no such screen (F2.19).
+* **`IX_Assets_Copies`** is a partial index on `(ContentHash, FileSizeBytes)` holding only the
+  files that count, so finding the groups is one pass over it, already in the order they are
+  grouped by. SQLite still reads each file's row (its plan says `USING INDEX`, not `COVERING
+  INDEX`, as `IsMissing` is not in the index); the times below are with that. A test asks
+  SQLite for the plan of the query `AssetStore` runs and fails if the index is not in it.
+  Its `WHERE` must stay word for word what `CanBeCopy` says, or SQLite does not use it.
+
+Measured 2026-12-30 on the X2 Elite (`measure-duplicates` in `NeonSift.Benchmarks`): 106,000
+files of which 5,000 groups, median (slowest) of 15, in milliseconds:
+
+| | without the index | with it |
+|---|---|---|
+| Count the groups | 477 (645) | 22 (24) |
+| First 50 groups | 471 (659) | 17 (36) |
+| 50 groups in the middle | 480 (820) | 16 (16) |
+| 200 groups, the most a page holds | 467 (678) | 20 (26) |
+
+A page asks for both the count and the groups, so about 40 ms, where it was about a second.
+What the index costs a scan was not measured; it holds two columns of each file.
+
 **What the index costs a scan**, in the same run on battery: 20 MB of a 65 MB catalog at
 100,000 photos. Adding a photo's row takes the same time with it as without. Writing what was
 read from the photo takes 0.15 to 0.18 ms, against 0.07 to 0.09 without, which is about 8 s
@@ -1865,6 +1929,21 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
 * **An error nothing expects** is put in the app's log and said in place of what could not be
   shown, with *Try again* where asking again can help. The words on screen are the app's own
   and name the log; an exception's text is not shown.
+* **Identical files (#168)** is a button at the end of the filters' toolbar, the first thing to
+  go under "More". Its screen covers the library as an open photo does, with what it covers
+  taken away, and Back (the button, Escape, Alt+Left, the mouse's Back) returns to the photos
+  with the keyboard on the button that opened it. It says how many groups there are and the
+  space the extra copies take; then each group with one picture, how many files it is and the
+  size of each; and each file with its name, its folder and drive, when it was last changed,
+  and **Show in Explorer**. A file on a drive that is away says so and its button is off.
+  The screen says, whatever it lists, that NeonSift never deletes or moves a file. Groups come
+  50 at a time, with *Show more groups* (`DuplicateList`); none found, and none found while
+  photos are still being read, each say so (`DuplicatesText`). The list is asked for afresh
+  each time the screen is opened, and does not change under the person while it is open: if
+  the groups changed before *Show more groups* was pressed, no more are added, the screen
+  says so, and *Show the list again* starts it from the top. After *Show more groups* the
+  keyboard is on the first new group. Pictures still loading are kept when the next page is
+  asked for, and ended when the screen is closed (`DuplicateList.Lifetime`).
 * **Find similar photos** is in the viewer and in a photo's menu, within the filters in use.
 * **Without a model** filters and folders work, and a search says *Search is not ready* with
   the engine's own reason.

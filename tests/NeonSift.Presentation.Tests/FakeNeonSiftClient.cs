@@ -44,6 +44,9 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<FilterChoices> GetFilterChoicesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new FilterChoices([], []));
 
+    public virtual Task<DuplicatePage> GetDuplicatesAsync(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new DuplicatePage([], 0, skip, 0, 0));
+
     public virtual Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 

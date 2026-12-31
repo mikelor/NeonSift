@@ -25,6 +25,13 @@ if (args is ["measure-filters", .. var asked])
     return await NeonSift.Benchmarks.FilterPages.RunAsync(asked);
 }
 
+// Time a page of the groups of identical files (F2.11) with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-duplicates [--count 100000]
+if (args is ["measure-duplicates", .. var wanted])
+{
+    return await NeonSift.Benchmarks.DuplicatePages.RunAsync(wanted);
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);

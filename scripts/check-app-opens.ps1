@@ -25,7 +25,11 @@
          that search is not ready, and "Show all photos" brings every photo back;
       8. the search model is offered over the photos, "Get it" goes to its card under
          Settings, Engine, where nothing has been downloaded, and Folders, Devices and About
-         each show what they are for. Nothing is downloaded and no access is turned on.
+         each show what they are for. Nothing is downloaded and no access is turned on;
+      9. a photo kept twice is listed under "Identical files" with both of its places, each
+         with "Show in Explorer", and the screen says that NeonSift deletes nothing.
+     10. with more groups of identical files than one page holds, "Show more groups" brings
+         the rest, each group once, and the keyboard is on the first of them.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -104,19 +108,25 @@ function Close-App([System.Diagnostics.Process] $app) {
 
 # Puts photos in a data folder the way a person does, by having the engine watch their folder,
 # and returns when it has cataloged them. The engine is the published one, run without the app.
-function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
+# A name in $copies is copied, byte for byte, into a folder "Copies" beside it: an identical file.
+function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @()) {
     Add-Type -AssemblyName System.Drawing
     New-Item -ItemType Directory $photos | Out-Null
     $shade = 40
+    $wider = 0
     foreach ($name in $names) {
-        $picture = [System.Drawing.Bitmap]::new(64, 48)
+        # Each a little wider than the last, so that no two are the same file however many there are.
+        $picture = [System.Drawing.Bitmap]::new(64 + $wider++, 48)
         $paint = [System.Drawing.Graphics]::FromImage($picture)
-        $paint.Clear([System.Drawing.Color]::FromArgb($shade, 255 - $shade, 128))
+        $paint.Clear([System.Drawing.Color]::FromArgb($shade % 256, 255 - ($shade % 256), 128))
         $paint.Dispose()
         $picture.Save((Join-Path $photos $name), [System.Drawing.Imaging.ImageFormat]::Png)
         $picture.Dispose()
         $shade += 60
     }
+
+    if ($copies) { New-Item -ItemType Directory (Join-Path $photos 'Copies') | Out-Null }
+    foreach ($name in $copies) { Copy-Item (Join-Path $photos $name) (Join-Path $photos "Copies\$name") }
 
     $token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
     $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $Folder 'engine\NeonSift.Engine.exe'))
@@ -145,8 +155,18 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names) {
     do {
         Start-Sleep -Milliseconds 300
         $cataloged = @(Invoke-RestMethod "$address/api/v1/roots" -Headers $headers)[0].photos
-        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count) photos in 60 s." }
-    } until ($cataloged -eq $names.Count)
+        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count) photos in 60 s." }
+    } until ($cataloged -eq $names.Count + $copies.Count)
+
+    # Cataloged is not yet hashed, and identical files are found by their hashes.
+    if ($copies) {
+        $watch.Restart()
+        do {
+            Start-Sleep -Milliseconds 300
+            $groups = (Invoke-RestMethod "$address/api/v1/duplicates" -Headers $headers).totalGroups
+            if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine found $groups of $($copies.Count) groups of identical files in 60 s." }
+        } until ($groups -eq $copies.Count)
+    }
 
     $engine.StandardInput.Close()
     if (-not $engine.WaitForExit(20000)) { throw 'The engine that cataloged the photos did not stop.' }
@@ -415,6 +435,78 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '8. The model is offered, its card is where "Get it" goes, and Folders, Devices and About show what they are for'
+
+    # Identical files: one photo kept twice. The screen lists both places, says that nothing is
+    # deleted, and goes back to the photos. "Show in Explorer" is found and not pressed: the
+    # check opens no other program's window.
+    $data = Join-Path $work 'data4'
+    Add-Photos $data (Join-Path $work 'Twice') $names -copies 'second.png'
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '4 photos', 'Identical files') + $names))
+    Invoke-Named $app 'Identical files'
+    Wait-Like $app '1 group of identical files. The 1 extra copy takes *'
+    [void] (Wait-Words $app 'Back to the photos' -seconds 20)
+    Wait-Like $app '2 identical files, * each'
+    Wait-Like $app 'NeonSift never deletes or moves a file.*does not compare them byte by byte.'
+    $shown = @(Get-Names $app | Where-Object { $_ -like 'Show second.png in Explorer, *' })
+    if ($shown.Count -ne 2) { throw "The identical files' screen offers to show $($shown.Count) files of 2 in Explorer: $($shown -join ' | ')" }
+    if (-not ($shown -like '*\Twice\Copies on *')) { throw "The copy's folder is not said: $($shown -join ' | ')" }
+    if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the identical files can still be reached.' }
+    # At the size of CI's screen as well: the screen is new, and a button out of view there has got past this check before.
+    $was = Get-Place $app
+    $wide = Set-Size $app 1024 768
+    Wait-Like $app '2 identical files, * each'
+    $shown = @(Get-Names $app | Where-Object { $_ -like 'Show second.png in Explorer, *' })
+    if ($shown.Count -ne 2) { throw "At $wide the identical files' screen offers to show $($shown.Count) files of 2 in Explorer." }
+    [void] (Wait-Words $app 'Back to the photos')
+    [void] [NeonSiftCheck.Win]::MoveWindow($app.MainWindowHandle, $was.Left, $was.Top, $was.Right - $was.Left, $was.Bottom - $was.Top, $true)
+    Start-Sleep -Milliseconds 800
+    Invoke-Named $app 'Back to the photos'
+    [void] (Wait-Words $app (@('All photos', '4 photos') + $names) -seconds 20)
+    Close-App $app
+    Assert-NoErrors $data
+    "9. Identical files: both places a photo is kept are listed, each can be shown in Explorer, also at $wide; nothing is said to be deleted, and what is compared is said"
+
+    # More groups than a page holds (50). "Show more groups" brings the rest; no group is
+    # listed twice; and the keyboard, which was on a button that has gone, is on the first new
+    # group, so that Escape still closes the screen.
+    $data = Join-Path $work 'data5'
+    $many = @(1..51 | ForEach-Object { "p$_.png" })
+    Add-Photos $data (Join-Path $work 'Many') $many -copies $many
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '102 photos', 'Identical files')
+    Invoke-Named $app 'Identical files'
+    Wait-Like $app '51 groups of identical files. The 51 extra copies take *'
+    Wait-Named $app 'Show more groups'
+    $shown = @(Get-Names $app | Where-Object { $_ -like 'Show p*.png in Explorer, *' })
+    if ($shown.Count -ne 100) { throw "The first page of identical files offers $($shown.Count) files, not the 100 of 50 groups." }
+    $app.Refresh()
+    [void] [NeonSiftCheck.Win]::SetForegroundWindow($app.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $front = [NeonSiftCheck.Win]::GetForegroundWindow() -eq $app.MainWindowHandle
+    Invoke-Named $app 'Show more groups'
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 200
+        try { $shown = @(Get-Names $app | Where-Object { $_ -like 'Show p*.png in Explorer, *' }) } catch { $shown = @() }      # the window changed while it was being read
+        if ($watch.Elapsed.TotalSeconds -gt 20) { throw "After 'Show more groups' $($shown.Count) files of 102 are offered." }
+    } until ($shown.Count -eq 102)
+    Start-Sleep -Milliseconds 500
+    if (@($shown | Select-Object -Unique).Count -ne 102) { throw 'A group of identical files is listed twice.' }
+    if ((Get-Names $app) -contains 'Show more groups') { throw '"Show more groups" is still offered when every group is listed.' }
+    # The keyboard is the window in front's, so it is tried only there, and the line says which.
+    $keys = 'the keyboard was not tried, as the window could not be brought to the front'
+    if ($front) {
+        if ((Get-Focused) -notlike 'Show p*.png in Explorer, *') { throw "After 'Show more groups' the keyboard is on '$(Get-Focused)', not on a file of the first new group." }
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        [void] (Wait-Words $app 'All photos', '102 photos' -seconds 20)
+        if ((Get-Focused) -ne 'Identical files') { throw "After Escape the keyboard is on '$(Get-Focused)', not on the button that opened the screen." }
+        $keys = 'the keyboard is on the first of them, and Escape goes back to the photos'
+    }
+    Close-App $app
+    Assert-NoErrors $data
+    "10. More identical files than one page: 'Show more groups' lists all 51 groups, each once; $keys"
 }
 finally {
     foreach ($process in $started) {
