@@ -219,13 +219,13 @@ come first.
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
 | F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. **Built** (8.5, 9) |
-| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. |
+| F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. **Built** (#170, #171) |
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
-| F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**; Albums joins with F2.12 |
+| F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
 
 Order of work:
 
@@ -1595,8 +1595,8 @@ part of a `PhotoFilter` (`Album`), so its photos are the photo list: pages, iden
 selection, months, the other filters with it. A search in an album reads which photos it
 holds when it is asked (`ScanFilter.Only`), since that is not in the search index. Deleting
 an album removes its rows and nothing else; a photo that was only in it stops being
-remembered at the next `Reattach`. Not built here: the Albums screen (#171), album names in
-search (#173), export (#174).
+remembered at the next `Reattach`. The screens are below (`AlbumsPage`, #171). Not built
+yet: album names in search (#173), export (#174).
 
 * **Names** are unique whatever the case of their letters, and an album may be renamed to
   its own name written another way. The engine compares them itself, in normalization form
@@ -1867,6 +1867,27 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   A selected photo has a tick and a border, and a screen reader hears *selected*. The count
   and what can be done with the selection (*Copy*, *Show in Explorer*, *Select none*) stay
   above the grid. Copying or dragging out takes 200 of them.
+* **Albums** (`AlbumsPage`, `AlbumDialogs`, #171) is the third item of the menu: a tile for
+  each album with its newest photo, its name and its count. An open album is `LibraryPage`
+  again, given the album: the same grid, search, filters, selection and viewer, without the
+  folder tree and without *Identical files*, which are the whole library's. The album is
+  not among the filters the person sees: it is added to what the engine is asked
+  (`AlbumPhotos.In`), so *Clear the filters*, Back and the search history can never leave
+  the album, and Back with nothing before it goes to the albums. The filter lists still
+  offer every camera and file type of the library, not only those in the album.
+  *Add to album* is above the grid for a selection, in the menu of a photo and beside an
+  open photo. It asks for an album there is or the name of a new one in one dialog, and a
+  name the engine refuses is said in that dialog, which stays open. Which photos are meant
+  is `AlbumPhotos.IdsAsync`: the selection's identifiers, or, after *Select all*, every
+  photo of the list from its first to its last as the engine has it, less the ones taken
+  out, so pages never scrolled to are in it. They go 50,000 to a request. The selection
+  stays afterwards. *Take out* is offered only in an open album and says that the photos
+  stay in the library. *Rename* and *Delete album* are in the album's menu, on its tile
+  (F2 and Delete too) and over the open album; deleting is a second dialog whose default is
+  Cancel and which says how many photos stay. What is said is `AlbumsText`, tested.
+  On a phone or in a browser (`Albums.razor`) the albums are listed and an album opens in
+  the photo grid with the viewer; nothing there changes one, and there is no search or
+  filter inside an album yet.
 * **The selection is of photos, not of places** (`PhotoSelection`, #169). It holds the
   photos' identifiers. A place in the list holds another photo as soon as the library
   changes, and not only when a photo is found: a photo is listed by when it was found until

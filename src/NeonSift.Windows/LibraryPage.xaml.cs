@@ -56,15 +56,22 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private bool _listingRoots;
     private bool _listAgain;
     private readonly Dictionary<TreeViewNode, Task> _opening = [];
+    private AlbumInfo? _album;      // the album this screen shows the photos of, when it is one's
 
     /// <param name="resume">
     /// The searches of the screen this one takes the place of, when the engine started again:
     /// the person is where they were, with Back and Forward as they were. A new engine has the
     /// same catalog, so the search means the same.
     /// </param>
-    internal LibraryPage(Backend backend, SearchHistory? resume = null)
+    /// <param name="album">
+    /// An album, when this screen shows the photos of one: everything asked of the engine is
+    /// asked within it (<see cref="AlbumPhotos.In"/>), the folders are not shown, and there is
+    /// a way back to the albums.
+    /// </param>
+    internal LibraryPage(Backend backend, SearchHistory? resume = null, AlbumInfo? album = null)
     {
         _backend = backend;
+        _album = album;
         _history = resume ?? new SearchHistory();
         _query = _history.Current;
         _files = new PhotoFiles(backend);
@@ -94,6 +101,18 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         // Look-alikes of a photo, within whatever filters are already chosen.
         Viewer.SimilarAsked += FindSimilar;
+        Viewer.AlbumAsked += photo => _ = AddToAlbumAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said));
+        if (album is not null)
+        {
+            // The folders an album's photos are in are not a way through it. A folder can still be a filter.
+            (Folders.Visibility, Split.Visibility) = (Visibility.Collapsed, Visibility.Collapsed);
+            (TreeColumn.MinWidth, TreeColumn.Width) = (0, new GridLength(0));
+            (LeaveAlbum.Visibility, AlbumMenu.Visibility, TakeOutChosen.Visibility, MenuTakeOut.Visibility) =
+                (Visibility.Visible, Visibility.Visible, Visibility.Visible, Visibility.Visible);
+            Header.Padding = new Thickness(8, 8, 16, 8);
+            Photos.Margin = new Thickness(8, 0, 0, 0);
+            Bar.WithoutDuplicates();
+        }
         Bar.Start(backend);
         Bar.Changed += Go;
         Bar.BackAsked += Back;
@@ -140,6 +159,29 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
     /// <summary>The person asked for a part of Settings from a message here.</summary>
     internal event Action<SettingsPart>? SettingsAsked;
+
+    /// <summary>The album shown, when this screen is one's.</summary>
+    internal AlbumInfo? Album => _album;
+
+    /// <summary>The person asked to go back to the albums.</summary>
+    internal event Action? LeaveAsked;
+
+    /// <summary>The person asked to rename the album shown, or to delete it.</summary>
+    internal event Action<AlbumInfo>? RenameAsked;
+
+    internal event Action<AlbumInfo>? DeleteAsked;
+
+    /// <summary>The album shown has another name now.</summary>
+    internal void Renamed(AlbumInfo album)
+    {
+        _album = album;
+        Place.Text = HeadingOf(_shown);
+    }
+
+    internal void TakeKeyboard() => (LeaveAlbum.Visibility == Visibility.Visible ? LeaveAlbum : (Control)Photos).Focus(FocusState.Programmatic);
+
+    private string HeadingOf(SearchQuery query) =>
+        _album is { } album ? AlbumsText.Heading(album.Name, query, _rootInfos) : LibraryText.Heading(query, _rootInfos);
 
     public PhotoSelection Selection { get; } = new();
 
@@ -289,7 +331,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             if (first && roots.Count > 0)
             {
                 // The search may name a place that the tree could not show until now.
-                Place.Text = LibraryText.Heading(_shown, roots);
+                Place.Text = HeadingOf(_shown);
                 _ = PlaceInTreeAsync(_query.Filter);
             }
         }
@@ -552,6 +594,12 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
+        if (!Viewer.IsOpen && !_history.CanGoBack && _album is not null)
+        {
+            LeaveAsked?.Invoke();       // nothing before this in the album: back is back to the albums
+            return;
+        }
+
         Step(Viewer.IsOpen ? null : _history.Back());
     }
 
@@ -661,7 +709,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private async Task ShowAsync(SearchQuery query)
     {
         var turn = _showing.Begin(_backend.Closing);
-        var heading = LibraryText.Heading(query, _rootInfos);
+        var heading = HeadingOf(query);
+        var asked = AlbumPhotos.In(query, _album?.AlbumId);     // what the engine is asked; the album is not a filter the person sees
         _searching = null;
         try
         {
@@ -672,12 +721,12 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 // What is on screen stays until the answer is in, heading and all, and says
                 // that it is being replaced, whatever the library does meanwhile.
                 Count.Text = _searching = SearchText.Searching(query);
-                found = await _backend.Client.SearchAsync(query.ToRequest(), turn.Token);
-                pages = PhotoPages.Found(found.Hits.Select(hit => hit.Asset).ToArray(), query.Narrowed);
+                found = await _backend.Client.SearchAsync(asked.ToRequest(), turn.Token);
+                pages = PhotoPages.Found(found.Hits.Select(hit => hit.Asset).ToArray(), asked.Narrowed);
             }
             else
             {
-                pages = await PhotoPages.OpenAsync(_backend.Client, query.Narrowed, TimeProvider.System, _backend.Closing, _backend.Note, cancellationToken: turn.Token);
+                pages = await PhotoPages.OpenAsync(_backend.Client, asked.Narrowed, TimeProvider.System, _backend.Closing, _backend.Note, cancellationToken: turn.Token);
             }
 
             if (!turn.IsLatest)
@@ -751,6 +800,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         var note = LibraryText.Note(_shown, list.Count, _found, _searching);
+        if (_album is not null)
+        {
+            note = AlbumsText.Note(note, _shown, list.Count, searched: _found is not null);
+        }
+
         Count.Text = note.Count;
         Tell(note.Heading, note.Text, clear: note.OffersClearing, lead: note.Lead);
     }
@@ -853,7 +907,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             Chosen.Text = chosen;
             FrameworkElementAutomationPeer.FromElement(Chosen)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
-        CopyChosen.Visibility = RevealChosen.Visibility = NoneChosen.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ForChosen.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (count > 0)
         {
             Said.Text = "";
@@ -978,7 +1032,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     {
         _menuAt ??= _current;       // opened from the keyboard
         MenuOpen.IsEnabled = PhotoAt(_menuAt) is not null;
-        MenuReveal.IsEnabled = MenuCopy.IsEnabled = Targets(_menuAt).Asked > 0;
+        MenuReveal.IsEnabled = MenuCopy.IsEnabled = MenuAdd.IsEnabled = MenuTakeOut.IsEnabled = Targets(_menuAt).Asked > 0;
+        MenuTakeOut.Text = AlbumsText.RemoveCommand(Targets(_menuAt).Asked);
         MenuSimilar.IsEnabled = _menuAt is { } on && _list?.Pages.At(on).Asset is { } photo && PhotoText.CanBeCompared(photo);
         MenuSelect.Visibility = _menuAt is null ? Visibility.Collapsed : Visibility.Visible;
         MenuSelect.Text = PhotoAt(_menuAt) is { } asked && Selection.IsSelected(asked) ? "Unselect" : "Select";
@@ -1030,6 +1085,131 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private void OnRevealChosen(object sender, RoutedEventArgs e) => _ = RevealAsync(Targets(null));
 
     private void OnCopyChosen(object sender, RoutedEventArgs e) => _ = CopyAsync(Targets(null));
+
+    // ---- albums ----
+
+    private void OnLeaveAlbum(object sender, RoutedEventArgs e) => LeaveAsked?.Invoke();
+
+    private void OnRenameAlbum(object sender, RoutedEventArgs e)
+    {
+        if (_album is { } album)
+        {
+            RenameAsked?.Invoke(album);
+        }
+    }
+
+    private void OnDeleteAlbum(object sender, RoutedEventArgs e)
+    {
+        if (_album is { } album)
+        {
+            DeleteAsked?.Invoke(album);
+        }
+    }
+
+    /// <summary>The photos an album command is for: all of what is selected, however many.</summary>
+    private PhotoTargets AllTargets(int? at) => Selection.Targets(PhotoAt(at), int.MaxValue);
+
+    private void Say(string said) => Said.Text = said;
+
+    private void OnAddChosen(object sender, RoutedEventArgs e) => _ = AddToAlbumAsync(AllTargets(null), Say);
+
+    private void OnMenuAdd(object sender, RoutedEventArgs e) => _ = AddToAlbumAsync(AllTargets(_menuAt), Say);
+
+    private void OnTakeOutChosen(object sender, RoutedEventArgs e) => _ = TakeOutAsync(AllTargets(null));
+
+    private void OnMenuTakeOut(object sender, RoutedEventArgs e) => _ = TakeOutAsync(AllTargets(_menuAt));
+
+    /// <summary>
+    /// Asks which album, an existing one or a new one, and puts the photos in it. The
+    /// selection stays: the person may want to do something else with the same photos.
+    /// Nothing may leave this: it is not awaited.
+    /// </summary>
+    private async Task AddToAlbumAsync(PhotoTargets targets, Action<string> say)
+    {
+        if (targets.Asked == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var list = _list;
+            if (await AlbumDialogs.PickAsync(XamlRoot, _backend, targets.Asked, not: _album?.AlbumId) is not { } album)
+            {
+                return;
+            }
+
+            say("Adding…");
+            var ids = await AlbumPhotos.IdsAsync(list?.Pages, Selection, targets, _backend.Closing);
+            say(ids.Count == 0 ? "" : AlbumsText.Added(await AlbumPhotos.AddAsync(_backend.Client, album.AlbumId, ids, _backend.Closing), album.Name));
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (ListChangedException)
+        {
+            say(LibraryText.StretchListChanged);
+        }
+        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            _backend.Note("Photos could not be added to an album", ex);
+            say("The photos could not be added to the album. Try again.");
+        }
+        catch (Exception ex)
+        {
+            _backend.Report("Photos could not be added to an album", ex);
+            say($"The photos could not be added to the album. {Backend.SeeLog}");
+        }
+    }
+
+    /// <summary>Takes photos out of the album shown. They stay in the library; the list is asked for again, without them.</summary>
+    private async Task TakeOutAsync(PhotoTargets targets)
+    {
+        if (_album is not { } album || _list is not { } list || targets.Asked == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Said.Text = "Taking out…";
+            var ids = await AlbumPhotos.IdsAsync(list.Pages, Selection, targets, _backend.Closing);
+            if (ids.Count == 0)
+            {
+                Said.Text = "";
+                return;
+            }
+
+            var change = await AlbumPhotos.RemoveAsync(_backend.Client, album.AlbumId, ids, _backend.Closing);
+            Selection.Clear();
+            if (list == _list)
+            {
+                await list.Pages.RefreshAsync();
+            }
+
+            Said.Text = AlbumsText.Removed(change, album.Name);
+            Photos.Focus(FocusState.Programmatic);      // the button pressed went with the selection
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (ListChangedException)
+        {
+            Said.Text = LibraryText.StretchListChanged;
+        }
+        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            _backend.Note("Photos could not be taken out of an album", ex);
+            Said.Text = "The photos could not be taken out of the album. Try again.";
+        }
+        catch (Exception ex)
+        {
+            _backend.Report("Photos could not be taken out of an album", ex);
+            Said.Text = $"The photos could not be taken out of the album. {Backend.SeeLog}";
+        }
+    }
 
     // The photos a command is for, with what the command needs to know of each.
     private Task<List<AssetInfo>> AssetsAsync(PhotoTargets targets, int most) =>

@@ -24,6 +24,14 @@
             <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
         </div>
     }
+    else if (_total == 0 && Filter.Album is not null)
+    {
+        @* An album with nothing to show is not a library with no folders. Nothing is added from here. *@
+        <div class="ns-empty" role="status">
+            <h2>@AlbumsText.EmptyHeading</h2>
+            <p class="ns-muted">@AlbumsText.EmptyTextViewing</p>
+        </div>
+    }
     else if (_total == 0)
     {
         <div class="ns-empty">
@@ -78,7 +86,8 @@
     [Parameter]
     public EventCallback OnClearFilters { get; set; }
 
-    private bool IsFiltered => Filter != PhotoFilter.None;
+    // An album is where the photos are from, not a filter the person chose and can clear.
+    private bool IsFiltered => Filter with { Album = null } != PhotoFilter.None;
 
     private string CellCss => FormattableString.Invariant($"{_cell:0.###}px");
 

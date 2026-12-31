@@ -228,15 +228,15 @@ public sealed class DevicesTests : UiTestContext
     [InlineData("devices", true)]
     [InlineData("engine", true)]
     [InlineData("about?x=1", true)]
-    public void The_menu_is_photos_and_settings_and_settings_shows_its_screens_only_on_them(string address, bool inSettings)
+    public void The_menu_is_photos_albums_and_settings_and_settings_shows_its_screens_only_on_them(string address, bool inSettings)
     {
         Services.GetRequiredService<NavigationManager>().NavigateTo(address);
         var layout = Render<MainLayout>();
 
         var menu = layout.FindAll("nav[aria-label=Sections] a");
-        Assert.Equal([("Photos", ""), ("Settings", "folders")], menu.Select(link => (link.TextContent, link.GetAttribute("href")!)));
-        Assert.Equal(inSettings, menu[1].ClassList.Contains("active"));
-        Assert.Equal(inSettings ? "true" : null, menu[1].GetAttribute("aria-current"));
+        Assert.Equal([("Photos", ""), ("Albums", "albums"), ("Settings", "folders")], menu.Select(link => (link.TextContent, link.GetAttribute("href")!)));
+        Assert.Equal(inSettings, menu[2].ClassList.Contains("active"));
+        Assert.Equal(inSettings ? "true" : null, menu[2].GetAttribute("aria-current"));
         Assert.Equal(inSettings ? 1 : 0, layout.FindAll("nav[aria-label=Settings]").Count);
     }
 

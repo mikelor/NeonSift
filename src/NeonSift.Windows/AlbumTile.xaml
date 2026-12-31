@@ -1,0 +1,19 @@
+<!-- One album in the list of them: its newest photo, its name, how many photos it holds. -->
+<UserControl x:Class="NeonSift.WindowsApp.AlbumTile"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False">
+    <Grid RowDefinitions="*,Auto" Background="{ThemeResource SurfaceBrush}">
+        <Image x:Name="Cover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
+               AutomationProperties.AccessibilityView="Raw" />
+        <!-- An album with no photo to show: no picture is not a broken picture. -->
+        <FontIcon x:Name="NoCover" Glyph="&#xE8B9;" FontSize="40" Foreground="{ThemeResource MutedBrush}" Visibility="Collapsed"
+                  AutomationProperties.AccessibilityView="Raw" />
+        <StackPanel Grid.Row="1" Padding="10,8,10,10" Background="{ThemeResource GroundBrush}">
+            <TextBlock x:Name="AlbumName" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="Photos" Foreground="{ThemeResource MutedBrush}" Style="{ThemeResource CaptionTextBlockStyle}"
+                       AutomationProperties.AccessibilityView="Raw" />
+        </StackPanel>
+    </Grid>
+</UserControl>

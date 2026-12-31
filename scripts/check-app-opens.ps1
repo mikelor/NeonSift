@@ -32,6 +32,9 @@
          the rest, each group once, and the keyboard is on the first of them.
      11. photos are selected with the keyboard: one, a stretch, all and none, with the count
          on screen and "selected" in each photo's name.
+     12. Albums: with none it says so; an album is made, is refused a name that is taken, is
+         given an open photo with "Add to album", opens with that photo, and is deleted in two
+         steps that say the photo stays, which it does.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -546,6 +549,52 @@ try {
     Close-App $app
     Assert-NoErrors $data
     "11. Selecting: $chose"
+
+    # Albums, by the buttons alone, so it is tried wherever the window is.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
+    Select-Named $app 'Albums'
+    Wait-Named $app 'No albums yet', 'New album'
+    Invoke-Named $app 'New album'
+    Wait-Named $app 'Name', 'Make album', 'Cancel'
+    (Find-Named $app 'Name').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Checked')
+    Invoke-Named $app 'Make album'
+    Wait-Named $app 'Checked, 0 photos', '1 album'
+    Invoke-Named $app 'New album'
+    Wait-Named $app 'Name', 'Make album'
+    (Find-Named $app 'Name').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('checked')
+    Invoke-Named $app 'Make album'
+    Wait-Named $app 'There is already an album called “checked”. Choose another name.'
+    Invoke-Named $app 'Cancel'
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names) -seconds 20)
+    Invoke-Named $app 'first.png'
+    Wait-Named $app 'Close the photo', 'Add to album'
+    Invoke-Named $app 'Add to album'
+    Wait-Named $app 'Add 1 photo to an album', 'Checked, 0 photos', 'Add'
+    Select-Named $app 'Checked, 0 photos'
+    Invoke-Named $app 'Add'
+    Wait-Named $app 'Added 1 photo to “Checked”.'
+    Invoke-Named $app 'Close the photo'
+    Select-Named $app 'Albums'
+    Wait-Named $app 'Checked, 1 photo'
+    Invoke-Named $app 'Checked, 1 photo'
+    Wait-Named $app 'Back to the albums', 'This album', '1 photo', 'first.png'
+    Invoke-Named $app 'Back to the albums'
+    Wait-Named $app 'Checked, 1 photo', 'New album'
+    Invoke-Named $app 'Checked, 1 photo'
+    Wait-Named $app 'Back to the albums', 'This album'
+    (Find-Named $app 'This album').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Wait-Named $app 'Rename', 'Delete album'
+    Invoke-Named $app 'Delete album'
+    Wait-Named $app 'Delete the album “Checked”?', 'Only the album is deleted. Its photo stays in your library, and its file stays where it is.', 'Cancel'
+    Invoke-Named $app 'Delete album'
+    Wait-Named $app 'No albums yet', 'The album “Checked” was deleted. Its photos are still in your library.'
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app (@('All photos', '3 photos') + $names) -seconds 20)
+    Close-App $app
+    Assert-NoErrors $data
+    '12. Albums: one is made, a taken name is refused, an open photo is added and shown in it, and it is deleted in two steps with the photos still in the library'
 }
 finally {
     foreach ($process in $started) {

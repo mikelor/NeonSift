@@ -1,0 +1,123 @@
+@page "/albums"
+@page "/albums/{AlbumId:long}"
+@inject INeonSiftClient Client
+@inject NavigationManager Navigation
+
+@* The albums, and one of them open (F2.12). To look at: albums are made and changed in the
+   Windows app, and nothing here changes one. *@
+<PageTitle>@(_open is { } titled ? $"{titled.Name} · NeonSift" : "Albums · NeonSift")</PageTitle>
+
+@if (AlbumId is null)
+{
+    <main class="ns-main">
+        <h1>@AlbumsText.Title</h1>
+        @if (_error is not null)
+        {
+            <div class="ns-empty" role="status">
+                <h2>The engine is not answering</h2>
+                <p class="ns-muted">@_error</p>
+                <button type="button" class="ns-button" @onclick="LoadAsync">Try again</button>
+            </div>
+        }
+        else if (_albums is null)
+        {
+            <p class="ns-muted" role="status">Looking…</p>
+        }
+        else if (_albums.Count == 0)
+        {
+            <div class="ns-empty" role="status">
+                <h2>@AlbumsText.NoneHeading</h2>
+                <p class="ns-muted">@AlbumsText.NoneTextViewing</p>
+            </div>
+        }
+        else
+        {
+            <ul class="ns-albums" aria-label="Albums, by name">
+                @foreach (var album in _albums)
+                {
+                    <li @key="album.AlbumId">
+                        <a class="ns-album" href="albums/@album.AlbumId" aria-label="@AlbumsText.Label(album)">
+                            @if (album.Cover?.ThumbnailKey is { } key)
+                            {
+                                <img src="@Client.GetThumbnailUrl(key)" alt="" loading="lazy" decoding="async" draggable="false" />
+                            }
+                            else
+                            {
+                                <span class="ns-blank" aria-hidden="true"></span>
+                            }
+                            <span class="ns-album-name">@album.Name</span>
+                            <span class="ns-muted">@LibraryText.Photos(album.Photos)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </main>
+}
+else
+{
+    <main class="ns-main ns-main-wide">
+        <div class="ns-album-head">
+            <a href="albums">Albums</a>
+            @if (_open is { } album)
+            {
+                <h1>@album.Name</h1>
+                <span class="ns-muted" role="status">@LibraryText.Photos(album.Photos)</span>
+            }
+        </div>
+        @if (_error is not null)
+        {
+            <div class="ns-empty" role="status">
+                <h2>The engine is not answering</h2>
+                <p class="ns-muted">@_error</p>
+                <button type="button" class="ns-button" @onclick="LoadAsync">Try again</button>
+            </div>
+        }
+        else if (_albums is null)
+        {
+            <p class="ns-muted ns-album-note" role="status">Looking…</p>
+        }
+        else if (_open is null)
+        {
+            <div class="ns-empty" role="status">
+                <h1>@AlbumsText.Gone</h1>
+                <a class="ns-button" href="albums">See the albums</a>
+            </div>
+        }
+        else
+        {
+            <PhotoGrid @key="_open.AlbumId" Filter="new PhotoFilter(Album: _open.AlbumId)" OnFindSimilar="FindSimilar" />
+        }
+    </main>
+}
+
+@code {
+    private IReadOnlyList<AlbumInfo>? _albums;
+    private string? _error;
+
+    /// <summary>The album that is open; none for the list of them.</summary>
+    [Parameter]
+    public long? AlbumId { get; set; }
+
+    private AlbumInfo? _open => AlbumId is { } id ? _albums?.FirstOrDefault(album => album.AlbumId == id) : null;
+
+    // Asked again whenever the screen is come to, the list from an album too: an album may have been changed on the PC meanwhile.
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _error = null;
+            _albums = await Client.GetAlbumsAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException)
+        {
+            _error = "NeonSift could not reach its engine. It may be starting.";
+        }
+    }
+
+    // Look-alikes are searched for in the whole library, on the Photos screen.
+    private void FindSimilar(AssetInfo photo) =>
+        Navigation.NavigateTo(Navigation.BaseUri + SearchAddress.Of(new SearchQuery(SimilarTo: LikePhoto.Of(photo))));
+}

@@ -170,6 +170,36 @@ your photos the list is not complete, and the screen says so. If the identical f
 while the list is open, **Show more groups** adds nothing and the screen offers **Show the
 list again**, so that no group is shown twice or left out.
 
+## Albums
+
+An album keeps photos together under a name: a trip, a person, the ones to print. A photo can
+be in several albums. Putting a photo in an album does not move or copy its file, and taking
+it out, or deleting the album, does not delete it.
+
+In the Windows app:
+
+* **To make an album from photos**, select them in **Photos** (after a search, too) and
+  choose **Add to album** above the photos. Pick an album you have, or type a name for a new
+  one, and choose **Add**. NeonSift says how many were added and how many were in the album
+  already. The right mouse button on a photo, and **Add to album** beside an open photo, do
+  the same for that one photo. After **Select all**, all of the photos listed are added,
+  including the ones you have not scrolled to.
+* **Albums**, at the top of the window, shows your albums by name, each with its newest
+  photo and how many it holds. **New album** makes an empty one. Select an album to open it.
+* **An open album** is the same grid as Photos: you can search in it, filter it, open a
+  photo and select photos. The arrow at its top left goes back to the albums. To take photos
+  out, select them and choose **Take out**; they stay in your library.
+* **To rename or delete an album**, use **Album** above its photos, or the right mouse
+  button on it in the list (F2 and Delete with the keyboard). Deleting asks first and says
+  that the photos stay. Two albums cannot have the same name, whatever the capitals.
+
+A photo whose file NeonSift cannot find any more is kept in its albums and is not shown or
+counted; it is back when the file is. Albums are kept in NeonSift's data folder, not in your
+photo folders.
+
+On a phone or in a browser, **Albums** lists your albums and opens them to look through.
+Albums are made and changed in the Windows app only.
+
 ## Search and the search model
 
 Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
