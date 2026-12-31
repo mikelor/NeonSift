@@ -52,6 +52,9 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     /// <summary>The real volume probe behind a switch, to play a drive being unplugged.</summary>
     internal SwitchableProbe Probe { get; } = new();
 
+    /// <summary>The watch on folders to use in place of the one Windows offers, when a test brings its own.</summary>
+    internal NeonSift.Engine.Ingestion.IFolderWatching? Watching { get; set; }
+
     /// <summary>The engine's scratch data folder.</summary>
     internal string DataDirectory => _data.Path;
 
@@ -59,6 +62,9 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Engine:DataDirectory", _data.Path);
         builder.UseSetting("Engine:VolumePollSeconds", "0.1");
+
+        // Off unless a test turns it on: a test says when its folders are scanned.
+        builder.UseSetting(NeonSift.Engine.Ingestion.LiveFolders.EnabledKey, "false");
         if (Token is not null)
         {
             builder.UseSetting(NeonSift.Contracts.EngineToken.ConfigurationKey, Token);
@@ -87,6 +93,10 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
 
             services.Replace(ServiceDescriptor.Singleton<IVolumeProbe>(Probe));
             services.Replace(ServiceDescriptor.Singleton<INpuProvider>(Npu));
+            if (Watching is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(Watching));
+            }
             services.AddSingleton<IStartupFilter>(new ArrivalPort(this));
         });
     }

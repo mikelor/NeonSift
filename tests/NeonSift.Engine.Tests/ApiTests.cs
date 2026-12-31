@@ -47,7 +47,7 @@ public sealed class ApiTests : IAsyncDisposable
             }
         }
 
-        Assert.Equal(new Idle(12, 0, 0), last);
+        Assert.Equal(new Idle(12, 0, 0, Changes: 1), last);
         Assert.True(root.IsOnline);
 
         var roots = await client.GetRootsAsync(Token);

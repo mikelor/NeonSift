@@ -549,6 +549,6 @@ public sealed class EmbedStageTests
 
         Assert.NotNull(seen);
         Assert.Equal("fake", seen.Backend);
-        Assert.Equal(new NeonSift.Contracts.Idle(4, 4, 4), harness.Service.GetStatus());
+        Assert.Equal(new NeonSift.Contracts.Idle(4, 4, 4, Changes: 1), harness.Service.GetStatus());
     }
 }

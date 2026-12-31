@@ -223,7 +223,7 @@ come first.
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. **Built** (8.5, 9; #172, #173) |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **Built** (8.5; #175, #176): one photo in lists, counts, search, albums and tags; the tile says **RAW+JPEG**, and the details list each file with its kind and size. In the Windows app each file has its own **Show in Explorer** |
-| F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
+| F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. **Built** (#153): disks fixed in the machine are watched, and every connected folder is scanned every 15 minutes. See 8.1, "Folders kept up to date". |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
 
@@ -701,6 +701,90 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   `WM_DEVICECHANGE` / `CM_Register_Notification` because the engine has no window and those
   report devices, not volumes: a card reader keeps its device and drive letter when the card
   is pulled, and a network share raises neither.
+* **Folders kept up to date** (v0.2, F2.15, `LiveFolders`, #153). While the engine runs,
+  a scan follows by itself once changes under a watched folder have settled.
+  * *A change only asks for the scan there already is.* Windows reports changes under a
+    folder (`ReadDirectoryChangesW`, through `FileSystemWatcher`, one watch per watched
+    folder with everything under it). Nothing is worked out from the changes themselves:
+    the scan compares listings with the catalog, so a change that is missed, reported twice
+    or reported for the wrong name costs nothing, and moves, renames and pairs are handled
+    by the code that already handles them. A rescan of 100,000 unchanged files takes under
+    a second (5.2), which is what makes this affordable.
+  * *When.* 2 s after the last change (`LiveFolders.Quiet`), so a thousand photos copied in
+    are one scan; and no later than 30 s after the first (`Longest`), so a copy that takes
+    an hour shows what has arrived so far. The service looks once a second. A scan asked
+    for while one runs is run after it.
+  * *Which changes.* Names, sizes and dates of last writing; not dates of last access, so
+    the engine reading a photo is not a change. A change to something that is not a photo
+    by its name (a sidecar, a log) is passed over; something new or renamed that is a
+    folder counts, since a folder moved in is reported alone. For something deleted it can
+    no longer be asked whether it was a folder: it counts unless its name ends like a
+    file's, one to ten letters after the last dot (`.tmp`, `.xmp`), so that the files other
+    programs delete all day under a watched profile do not each start a scan. A folder
+    with such a name (`Photos.old`) that is deleted is found by the scan every 15 minutes
+    (`FolderChange.Matters`).
+  * *The engine's own folder.* A watched folder may hold the engine's data folder (a
+    watched user profile). Changes under it are passed over, or every thumbnail written
+    would start a scan; and the scan does not walk into it, or thumbnails would be listed
+    as photos and get thumbnails of their own (`FolderChange.IsWithin`, in the watch and in
+    `Scanner`). Before this the scan did list them, once for each press of **Scan for
+    changes**.
+  * *The watched folder renamed.* A watch follows the folder, not its name: when the
+    watched folder is renamed, moved on its disk or replaced, Windows reports nothing and
+    goes on reporting from wherever the folder is now. So at every look each watch is
+    asked whether the folder at its path is still the one it holds (volume serial and file
+    index, `GetFileInformationByHandle`, the folder opened for no access for the length of
+    the question). If not, it is let go of, a scan follows, and what is at the path now is
+    watched.
+  * *A folder above a watched folder cannot be renamed.* Windows refuses to rename or move
+    a folder while anything under it is open, and a watch is an open handle: with
+    `D:\Photos\2024` watched, `D:\Photos` cannot be renamed while the engine runs. The
+    watched folder itself and what is in it can. Nothing short of not watching avoids
+    this (a watch on the whole volume would, and would be told of every change on the
+    disk). It is accepted, and said in the user guide and the release notes; whether it
+    stays so is the owner's to decide.
+  * *A file still being copied* is read as it is, and may fail or be read short. When the
+    copy ends its size or date changes, which is a change, and the scan that follows reads
+    it again because size or date differ from what was stored.
+  * *A flood, or a lost watch.* More changes than the 64 KB buffer holds are reported by
+    Windows as an overflow: that counts as a change, and the scan finds whatever they
+    were. A watch that fails (the folder was removed, the disk went away) is let go of
+    and a scan follows; the folder is watched again at the next look, every 5 s, if it is
+    there. A folder that cannot be opened is logged once and scanned like an unwatched one.
+  * *Ejecting a drive.* A watch is an open handle on the folder, and an open handle is
+    what makes Windows refuse to eject a drive. So only volumes fixed in the machine are
+    watched: not removable media, not a network share or substituted drive (no volume
+    name), and not a disk that says it can be unplugged while the machine runs
+    (`IOCTL_STORAGE_GET_HOTPLUG_INFO`; a USB disk calls itself a fixed drive), nor one
+    that will not say. The alternative, closing the handle when Windows asks
+    (`CM_Register_Notification` with the handle), needs the watch's own handle, which
+    `FileSystemWatcher` does not give out; it would mean writing the watch by hand, and is
+    left until someone needs changes on a USB disk within seconds. Some internal bays
+    report that they can be unplugged; folders there are treated like those on a USB disk.
+    A volume is asked once, when it is first seen connected, not at every look.
+  * *Every connected folder is scanned every 15 minutes*, watched or not, counted from
+    the last scan this service asked for (`Engine:ScanEveryMinutes`, 0 for never; a value
+    that is not a number is logged and 15 is used). For folders that are not watched this
+    is how changes show; for watched ones it finds what no watch reported. A share's
+    listing over the network costs more than a local one and wakes a sleeping disk, so
+    this is not more often; it is the same scan a returning drive starts.
+    `Engine:LiveFolders=false` turns all of this off.
+  * *The screens.* A scan that finds a file gone, back or renamed moves no count, so
+    `Idle` carries `Changes`, the number of scans since the engine started that found
+    something changed, and `LibraryWatcher` raises `ContentChanged` when it moves.
+  * *Drives that go and return.* Every look brings the watches in line with the watched
+    folders that are connected: a folder added, or whose drive is back, is watched (and
+    scanned once, for what changed while nobody watched); one removed, or whose drive left,
+    is let go of.
+  * *Nothing is written.* The watch reads; the volume is opened for no access at all, for
+    the length of one question.
+  * *Measured* (`measure-watch`, Snapdragon X2 Elite on mains, internal NVMe SSD, 100,001
+    files in 195 folders): opening the watch 3.1 ms; held 30 s with nothing changing,
+    16 ms of processor against 16 ms for the same process with no watch, no changes
+    reported; +160 KB private memory and 8 handles; told of a new file in 0.3 ms (median
+    of 20, slowest 2.9 ms). In the compiled app a photo copied into a watched folder of
+    600 was in the grid 2.2 s later. Not measured: the service's own look every 5 s (two
+    reads of small catalog tables), and anything on a disk that is not an SSD.
 * **A drive that does not answer is away.** Windows can take most of a minute to say that a
   network share's server is gone, and every list of photos needs to know which drives are
   there. So each drive is asked on its own, all at once, and one that has not said what it is

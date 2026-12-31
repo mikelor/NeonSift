@@ -19,7 +19,11 @@ public closed record IngestionStatus;
 /// <param name="Assets">Photos in the catalog, including ones on offline volumes.</param>
 /// <param name="Browsable">Photos with a thumbnail.</param>
 /// <param name="Searchable">Photos with an embedding.</param>
-public sealed record Idle(long Assets, long Browsable, long Searchable) : IngestionStatus;
+/// <param name="Changes">
+/// How many scans since the engine started found something changed: a file added, changed, gone,
+/// back or renamed. A list of photos on screen is out of date when this moves, even when no count does.
+/// </param>
+public sealed record Idle(long Assets, long Browsable, long Searchable, long Changes = 0) : IngestionStatus;
 
 /// <summary>Walking watched folders. Processing of files already found runs at the same time.</summary>
 /// <param name="VolumeLabel">The volume being walked.</param>

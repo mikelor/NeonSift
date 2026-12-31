@@ -127,6 +127,36 @@ public sealed class LibraryWatcherTests
     }
 
     [Fact]
+    public async Task The_grid_is_told_when_a_scan_found_a_file_gone_though_no_count_moved()
+    {
+        var client = new LibraryClient();
+        await using var watcher = new LibraryWatcher(client, new Clock(), NullLogger<LibraryWatcher>.Instance);
+        var content = 0;
+        var seen = new SemaphoreSlim(0);
+        watcher.ContentChanged += () => Interlocked.Increment(ref content);
+        watcher.StatusChanged += () => seen.Release();
+        watcher.Start();
+
+        async Task SendAsync(IngestionStatus status)
+        {
+            client.Statuses.Writer.TryWrite(status);
+            Assert.True(await seen.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+        }
+
+        await SendAsync(new Idle(1, 1, 0));
+        Assert.Equal(1, content);
+
+        // A photo's file is deleted: it stays in the catalog, marked missing, and nothing is thumbnailed.
+        await SendAsync(new Scanning("Photos", 0));
+        await SendAsync(new Processing(0, 0, 0, 0, 0, "none"));
+        await SendAsync(new Idle(1, 1, 0, Changes: 1));
+        Assert.Equal(2, content);
+
+        await SendAsync(new Idle(1, 1, 0, Changes: 1));
+        Assert.Equal(2, content);       // a scan that found nothing changed
+    }
+
+    [Fact]
     public async Task A_listener_that_throws_is_logged_once_and_neither_ends_the_watch_nor_keeps_the_others_from_hearing()
     {
         var client = new LibraryClient();

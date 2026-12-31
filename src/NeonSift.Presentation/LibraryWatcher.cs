@@ -46,7 +46,7 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
     private Action? _contentChanged;
     private Task? _running;
     private DateTimeOffset _lastContentChange = DateTimeOffset.MinValue;
-    private (long Assets, long Browsable, int Thumbnailed) _seen;
+    private (long Assets, long Browsable, int Thumbnailed, long Changes) _seen;
     private string? _volumeState;
 
     /// <summary>The latest status, or null before the first one arrives.</summary>
@@ -220,8 +220,9 @@ public sealed partial class LibraryWatcher : IAsyncDisposable
         // No discard arm: IngestionStatus is closed, so a new case has to be decided here.
         var now = status switch
         {
-            Idle idle => (idle.Assets, idle.Browsable, 0),
-            Processing processing => (_seen.Assets, _seen.Browsable, processing.Thumbnailed),
+            // A scan that found a file gone, back or renamed moves no count; it says so by itself.
+            Idle idle => (idle.Assets, idle.Browsable, 0, idle.Changes),
+            Processing processing => (_seen.Assets, _seen.Browsable, processing.Thumbnailed, _seen.Changes),
             Scanning => _seen,
             Paused => _seen,
             Faulted => _seen,
