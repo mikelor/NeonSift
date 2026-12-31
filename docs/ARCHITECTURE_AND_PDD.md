@@ -222,7 +222,7 @@ come first.
 | F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. **Built** (#170, #171) |
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. **Built** (8.5, 9; #172, #173) |
 | F2.14 | **What a person made is kept** | Albums and tags survive a moved or renamed file, a drive that is away, and a folder removed and added again. They can be exported to a file and read back in. |
-| F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **The engine's part is built** (8.5; #175): one photo in lists, counts, search, albums and tags. The screens do not say so yet (#176) |
+| F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **Built** (8.5; #175, #176): one photo in lists, counts, search, albums and tags; the tile says **RAW+JPEG**, and the details list each file with its kind and size. In the Windows app each file has its own **Show in Explorer** |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
@@ -1892,7 +1892,25 @@ one drive took 5.6 to 6.0 s, against 4.3 s on the catalog before migration 014 (
 album or tag on them): each deleted row now also asks which rows were behind it. Opening a
 catalog of 75,109 files with migration 014 took 0.6 s.
 
-**Not done, and not tried:** the screens (#176); a pair across folders; a pair found by the
+**On the screens** (#176; `PhotoText.Pair`, `PairExplanation` and `Files`, in
+`NeonSift.Presentation` and tested there). A pair's tile carries the words **RAW+JPEG**
+(**RAW+HEIF** when that is what is shown), bottom right, beside any mark of what is wrong
+with it and not in its place; the tile's tooltip names the files (`PhotoText.Tip`; in a
+browser it is the tile's own `title`, since the words on the picture take no pointer), and a
+screen reader hears "RAW and JPEG" in the photo's name. In the stylesheet the words are
+`ns-both`: `ns-pair` is the page a browser pairs on. The details say "RAW+JPEG, 2 files" as the format and list
+the files, the shown one first, each with its kind and size and "file missing" when it is;
+the single file size among the facts is left out for a pair, since each file says its own.
+This is in the Windows app (`PhotoCell`, `PhotoView`) and on phones and in browsers
+(`PhotoRow`, `SearchResults`, `PhotoViewer`). In the Windows app each file has its own
+**Show in Explorer**, which takes the place of the one button a single file has; the file's
+path is put together in the app from the engine's answer for that file's own id
+(`PhotoFiles.RevealAsync(long)`), as it is for any photo, and no path goes to the engine.
+**Open** and **Copy** are of the file that is shown. Adding a pair to an album or tagging it
+needed nothing on the screens: the engine puts both files there. **A setting to show the
+files apart was not built**: trying it showed no need that the details do not meet.
+
+**Not done, and not tried:** a pair across folders; a pair found by the
 files' contents; a real camera's files (the tests use files named as RAW that hold no
 picture, and JPEGs made by the tests); a library on a network share.
 

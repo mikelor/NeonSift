@@ -71,6 +71,9 @@ a { color: inherit; }
 .ns-blank { display: grid; place-items: center; padding: .5rem; color: var(--ns-muted); font-size: .8rem; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ns-month { position: absolute; left: 0; top: 0; padding: .15rem .55rem .2rem; background: var(--ns-ground); font-family: var(--ns-display); font-size: .82rem; font-weight: 600; border-bottom-right-radius: 6px; pointer-events: none; }
 .ns-mark { position: absolute; left: .4rem; bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); pointer-events: none; }
+.ns-both { position: absolute; right: calc(.4rem + var(--ns-gap)); bottom: calc(.4rem + var(--ns-gap)); padding: .05rem .45rem .1rem; border-radius: 3px; font-size: .75rem; font-weight: 600; background: var(--ns-ground); color: var(--ns-text); pointer-events: none; }
+.ns-files { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.ns-files li { display: grid; overflow-wrap: anywhere; }
 .ns-mark-offline { color: var(--ns-amber); }
 .ns-mark-missing { color: var(--ns-coral); }
 .ns-mark-failed, .ns-mark-pending, .ns-mark-named { color: var(--ns-muted); }

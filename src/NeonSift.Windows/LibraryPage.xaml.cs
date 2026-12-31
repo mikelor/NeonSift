@@ -51,7 +51,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private long? _from;            // the photo a stretch made with Shift begins at when nothing was ticked: the one the keyboard was on
     private int? _menuAt;
     private GridLead? _lead;        // where the button in the message goes
-    private bool _moving;
+    private readonly KeyboardMoves _moves = new();          // arrow keys pressed whose move of the keyboard has not arrived yet
     private bool _refreshing;
     private bool _refreshAgain;
     private bool _listingRoots;
@@ -77,6 +77,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         _query = _history.Current;
         _files = new PhotoFiles(backend);
         InitializeComponent();
+
+        // Also when a photo handled the press itself: a click is not a move by the arrow key pressed before it.
+        Photos.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _moves.Forget()), handledEventsToo: true);
 
         _stretcher = new PhotoStretcher(Selection);
         Selection.Changed += ShowChosen;
@@ -990,7 +993,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        var (ctrl, _) = Held();
+        var (ctrl, shift) = Held();
         switch (e.Key)
         {
             case VirtualKey.Space when _current is { } at:
@@ -1006,16 +1009,20 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 Selection.Clear();
                 break;
             case VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End:
-                _moving = true;     // the grid moves the keyboard to another photo; OnGridFocus hears where
+                // The grid moves the keyboard to another photo, and OnGridFocus hears where: later, and on a busy
+                // machine after the keys were let go. What was held is what was held now.
+                _moves.Pressed(ctrl, shift, Environment.TickCount64);
                 return;
+            case VirtualKey.Shift or VirtualKey.Control or VirtualKey.Menu or VirtualKey.LeftShift or VirtualKey.RightShift
+                or VirtualKey.LeftControl or VirtualKey.RightControl or VirtualKey.LeftMenu or VirtualKey.RightMenu:
+                return;             // held for the arrow that follows, or still held after it
             default:
+                _moves.Forget();    // Tab and the rest: where the keyboard goes next is not an arrow's doing
                 return;
         }
 
         e.Handled = true;
     }
-
-    private void OnGridKeyUp(object sender, KeyRoutedEventArgs e) => _moving = false;
 
     private void OnGridFocus(object sender, RoutedEventArgs e)
     {
@@ -1025,12 +1032,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         _current = slot.Index;
-        var (ctrl, shift) = Held();
+        // Whether an arrow key brought it here, and what was held then, is KeyboardMoves' to say, where it is tested.
+        var moved = _moves.Arrived(Environment.TickCount64);
+        var (ctrl, shift) = moved ?? Held();
         if (!shift)
         {
             _from = slot.Asset?.AssetId;
         }
-        else if (_moving)
+        else if (moved is not null)
         {
             _ = ExtendAsync(slot.Index, keep: ctrl);
         }

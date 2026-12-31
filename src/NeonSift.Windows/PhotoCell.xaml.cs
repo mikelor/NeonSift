@@ -144,7 +144,11 @@ public sealed partial class PhotoCell : UserControl
         var named = asset is not null && grid.FoundByName(asset.AssetId);
         var mark = asset is null ? null : PhotoText.Mark(asset) ?? (named ? SearchText.FoundByName : null);
         MarkText.Text = mark?.Text ?? "";
-        ToolTipService.SetToolTip(Frame, mark == SearchText.FoundByName ? $"{asset!.FileName}\n{mark.Explanation}" : mark?.Explanation ?? asset?.FileName);
+        var pair = asset is null ? null : PhotoText.Pair(asset);
+        PairText.Text = pair ?? "";
+        PairTag.Visibility = pair is null ? Visibility.Collapsed : Visibility.Visible;
+        var tip = mark == SearchText.FoundByName ? $"{asset!.FileName}\n{mark.Explanation}" : mark?.Explanation ?? asset?.FileName;
+        ToolTipService.SetToolTip(Frame, asset is null || tip is null ? tip : PhotoText.Tip(asset, tip));
         VisualStateManager.GoToState(this, mark?.Kind switch
         {
             null => "NoMark",

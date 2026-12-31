@@ -26,6 +26,43 @@ public sealed class PhotoTextTests : IDisposable
     }
 
     [Fact]
+    public void A_raw_and_its_jpeg_are_said_in_words_and_each_file_is_listed_with_its_kind_and_size()
+    {
+        var alone = LibraryClient.Photo(1, new DateTime(2024, 2, 12, 14, 15, 0));
+        var pair = alone with { Paired = [new PairedFile(8, "photo-1.CR2", "raw:cr2", 25 * 1024 * 1024, false)] };
+        var three = pair with { MediaType = "heif", Paired = [.. pair.Paired, new PairedFile(9, "photo-1.dng", "raw:dng", 512, true)] };
+
+        Assert.Null(PhotoText.Pair(alone));
+        Assert.Null(PhotoText.PairExplanation(alone));
+        Assert.Empty(PhotoText.Files(alone, null));
+        Assert.Null(PhotoText.Pair(alone with { Paired = [] }));
+
+        Assert.Equal("RAW+JPEG", PhotoText.Pair(pair));
+        Assert.Equal("RAW+HEIF", PhotoText.Pair(three));
+        Assert.Equal($"One photo in 2 files: {alone.FileName} and photo-1.CR2", PhotoText.PairExplanation(pair));
+        Assert.Equal($"One photo in 3 files: {alone.FileName}, photo-1.CR2 and photo-1.dng", PhotoText.PairExplanation(three));
+        Assert.Equal($"{alone.FileName}, RAW and JPEG, taken 12 February 2024", PhotoText.Label(pair));
+
+        // Before the details are here the shown file's size is not known; it is not made up.
+        Assert.Equal(
+            [new PhotoFile(1, alone.FileName, "JPEG", true), new PhotoFile(8, "photo-1.CR2", "RAW (CR2), 25.0 MB", true)],
+            PhotoText.Files(pair, null));
+        Assert.Equal(
+            [new PhotoFile(1, alone.FileName, "HEIF, 2.0 MB", true), new PhotoFile(8, "photo-1.CR2", "RAW (CR2), 25.0 MB", true), new PhotoFile(9, "photo-1.dng", "RAW (DNG), 512 bytes, file missing", false)],
+            PhotoText.Files(three, new AssetDetail(three, "Trips", "2024", 2 * 1024 * 1024)));
+
+        // A drive that is away is away for every file of the pair; a missing JPEG is not shown where it is not.
+        Assert.All(PhotoText.Files(pair with { IsVolumeOnline = false }, null), file => Assert.False(file.CanBeShown));
+        Assert.Equal([false, true], PhotoText.Files(pair with { IsMissing = true }, null).Select(file => file.CanBeShown));
+
+        // The facts say it is a pair, and leave each file's size to the list of files.
+        var facts = PhotoText.Facts(pair, new AssetDetail(pair, "Trips", "2024", 2 * 1024 * 1024));
+        Assert.Contains(("Format", "RAW+JPEG, 2 files"), facts);
+        Assert.DoesNotContain(facts, fact => fact.Name == "File size");
+        Assert.Contains(PhotoText.Facts(alone, new AssetDetail(alone, "Trips", "2024", 2 * 1024 * 1024)), fact => fact.Name == "File size");
+    }
+
+    [Fact]
     public void Find_similar_is_offered_only_for_a_photo_the_engine_has_made_searchable()
     {
         Assert.False(PhotoText.CanBeCompared(LibraryClient.Photo(1, searchable: false)));

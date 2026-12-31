@@ -139,6 +139,32 @@ public sealed class PhotoRowTests : UiTestContext
     }
 
     [Fact]
+    public void A_raw_and_its_jpeg_are_one_button_that_says_so_in_words()
+    {
+        var pair = LibraryClient.Photo(1) with { Paired = [new PairedFile(8, "IMG_0001.CR2", "raw:cr2", 25 * 1024 * 1024, false)] };
+        var row = new GridRow(4, [new GridCell(0, pair, null), new GridCell(1, LibraryClient.Photo(2), null), new GridCell(2, pair with { AssetId = 3, IsVolumeOnline = false }, null)]);
+
+        var cells = Render<PhotoRow>(parameters => parameters.Add(p => p.Row, row)).FindAll("button.ns-cell");
+
+        Assert.Equal("RAW+JPEG", cells[0].QuerySelector(".ns-both")!.TextContent);
+
+        // The tooltip is the button's: the words on the picture take no pointer, so one of their own would never show.
+        Assert.Equal("IMG_0001.jpg\nOne photo in 2 files: IMG_0001.jpg and IMG_0001.CR2", cells[0].GetAttribute("title"));
+        Assert.Null(cells[0].QuerySelector(".ns-both")!.GetAttribute("title"));
+        Assert.Contains("RAW and JPEG", cells[0].GetAttribute("aria-label"), StringComparison.Ordinal);
+        Assert.Null(cells[1].QuerySelector(".ns-both"));
+        Assert.Equal("IMG_0002.jpg", cells[1].GetAttribute("title"));
+
+        // Beside what is wrong with it, not in its place.
+        Assert.Equal("Offline", cells[2].QuerySelector(".ns-mark-offline")!.TextContent);
+        Assert.Equal("RAW+JPEG", cells[2].QuerySelector(".ns-both")!.TextContent);
+        Assert.EndsWith("\nOne photo in 2 files: IMG_0001.jpg and IMG_0001.CR2", cells[2].GetAttribute("title"), StringComparison.Ordinal);
+
+        // The pairing page's class is ns-pair, with a page's worth of rules: a tile must never carry it.
+        Assert.Empty(Render<PhotoRow>(parameters => parameters.Add(p => p.Row, row)).FindAll(".ns-pair"));
+    }
+
+    [Fact]
     public void A_key_pressed_on_a_photo_is_reported_with_its_position()
     {
         (int Index, string Key)? pressed = null;
@@ -355,6 +381,28 @@ public sealed class PhotoViewerTests : UiTestContext
         viewer.Render(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 4));
 
         Assert.Equal("IMG_0002.jpg", viewer.Find("h2").TextContent);
+    }
+
+    [Fact]
+    public void A_raw_and_its_jpeg_are_both_listed_in_the_details_with_what_each_is()
+    {
+        Library.Assets[1] = Library.Assets[1] with
+        {
+            Paired = [new PairedFile(8, "IMG_0002.CR2", "raw:cr2", 25 * 1024 * 1024, false), new PairedFile(9, "IMG_0002.dng", "raw:dng", 512, true)],
+        };
+
+        var viewer = Render<PhotoViewer>(parameters => parameters.Add(p => p.Index, 1).Add(p => p.Total, 3));
+
+        viewer.WaitForAssertion(() => Assert.Contains(@"2026\Summer", viewer.Markup, StringComparison.Ordinal));
+        Assert.Equal(
+            ["IMG_0002.jpgJPEG, 7.3 MB", "IMG_0002.CR2RAW (CR2), 25.0 MB", "IMG_0002.dngRAW (DNG), 512 bytes, file missing"],
+            viewer.FindAll(".ns-files li").Select(file => file.TextContent));
+        Assert.Contains("RAW+JPEG, 3 files", viewer.FindAll(".ns-facts dd").Select(dd => dd.TextContent));
+
+        // A photo that is one file has no such list.
+        viewer.Render(parameters => parameters.Add(p => p.Index, 0).Add(p => p.Total, 3));
+        viewer.WaitForAssertion(() => Assert.Equal("IMG_0001.jpg", viewer.Find("h2").TextContent));
+        Assert.Empty(viewer.FindAll(".ns-files"));
     }
 
     [Fact]

@@ -65,6 +65,26 @@ public sealed class PairTests : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The status once the scan has ended. A short scan never says it is scanning: until it ends the
+    /// status is the idle one from before it, with the counts from before it, so a count of nothing
+    /// while photos are listed is a scan still running.
+    /// </summary>
+    private static async Task<Idle> RestedAsync(INeonSiftClient client)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            if (await client.GetIngestionStatusAsync(timeout.Token) is Idle { Assets: > 0 } idle)
+            {
+                return idle;
+            }
+
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
     private static string[] Behind(AssetInfo photo) => [.. (photo.Paired ?? []).Select(file => file.FileName)];
 
     [Fact]
@@ -84,7 +104,7 @@ public sealed class PairTests : IAsyncDisposable
 
         // Counted once everywhere a person is told how many: the status, the identifiers of a selection, the details.
         Assert.Equal(2, Assert.Single(await client.GetRootsAsync(Token)).Photos);      // the folder's own count, on the Folders screen
-        var idle = Assert.IsType<Idle>(await client.GetIngestionStatusAsync(Token));
+        var idle = await RestedAsync(client);
         Assert.Equal((2, 2), (idle.Assets, idle.Browsable));
         var ids = await client.GetAssetIdsBetweenAsync(photos["IMG_0001.JPG"].AssetId, photos["img_0002.jpg"].AssetId, 0, 100, cancellationToken: Token);
         Assert.Equal(2, ids.Total);

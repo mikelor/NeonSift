@@ -10,7 +10,7 @@
                 role="listitem"
                 data-index="@cell.Index"
                 aria-label="@PhotoText.Label(asset)"
-                title="@(mark?.Explanation ?? asset.FileName)"
+                title="@PhotoText.Tip(asset, mark?.Explanation ?? asset.FileName)"
                 @key="asset.AssetId"
                 @onclick="() => OnOpen.InvokeAsync(cell.Index)"
                 @onkeydown="e => OnKey.InvokeAsync((cell.Index, e.Key))">
@@ -29,6 +29,10 @@
             @if (mark is not null)
             {
                 <span class="ns-mark ns-mark-@mark.Kind">@mark.Text</span>
+            }
+            @if (PhotoText.Pair(asset) is { } pair)
+            {
+                <span class="ns-both">@pair</span>
             }
         </button>
     }
