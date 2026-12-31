@@ -98,13 +98,21 @@ internal static class TagEndpoints
     internal static TagInfo ToInfo(TagRow tag) => new(tag.TagId, tag.Name, tag.Photos);
 
     /// <summary>Why a word cannot be a tag, as a sentence for a person; null when it can.</summary>
+    // shortcut: the length is counted as .NET counts characters, so a tag of emoji is full at
+    // about 25. A tag of nothing that shows (a zero-width space alone) is refused: it would be
+    // an empty row nobody can tell from another. One that shows nothing between letters is let
+    // through, since it is also what holds some emoji together.
     internal static string? NameProblem(string? name) => Clean(name) switch
     {
         null or "" => "A tag needs a word.",
         { Length: > TagInfo.MaxNameLength } => $"A tag can be up to {TagInfo.MaxNameLength} characters long.",
         var trimmed when trimmed.Any(char.IsControl) => "A tag cannot have line breaks or other control characters in it.",
+        var trimmed when !trimmed.EnumerateRunes().Any(Shows) => "A tag needs a letter, a number or a sign that shows.",
         _ => null,
     };
+
+    private static bool Shows(System.Text.Rune rune) =>
+        System.Text.Rune.IsLetterOrDigit(rune) || System.Text.Rune.IsPunctuation(rune) || System.Text.Rune.IsSymbol(rune);
 
     /// <summary>A tag as it is stored: without the spaces around it, and each letter with an accent written the one way (NFC).</summary>
     internal static string? Clean(string? name) => name?.Trim().Normalize(System.Text.NormalizationForm.FormC);

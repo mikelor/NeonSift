@@ -217,7 +217,7 @@ come first.
 |---|---|---|
 | F2.9 | **Filters without a search** | Date, drive, folder, camera and file type narrow the whole library as well as a search, with several drives, cameras or file types at once, and work with no model installed (principle 3, which v0.1 does not meet: its filters appear only once there is a search). A page of 100 filtered photos stays under the 10 ms of section 5.2 at 100,000 photos. **Built**; every page but the first after the catalog changes is under 10 ms (8.5) |
 | F2.10 | **Search header that stays** | The search box and the filters in use stay on screen while the photos scroll, on a computer and on a phone. The search and its filters are in the address, so Back and a bookmark return to them. **Built** (9) |
-| F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. **Built** (8.5, 9): a word of three characters or more is looked for anywhere in a name; a name search takes under 15 ms at 100,000 photos. |
+| F2.1 | **Search by name and description** | One box finds file, folder and camera names, tags and album names (SQLite FTS5) as well as descriptions. The two kinds of score do not compare, so results are merged by rank. Names are searchable with no model installed. **Built** (8.5, 9): a word of three characters or more is looked for anywhere in a name; at 100,000 photos the index answers in under 15 ms and the whole search by name in under 16 ms with no filter chosen; within a filter, and while a scan is writing, it takes longer (8.5). |
 | F2.11 | **Find duplicates** | Lists the files whose contents are identical (same `ContentHash`), grouped, with the folder and drive of each. A RAW and its JPEG are not duplicates, nor is a resized or re-saved copy. NeonSift deletes nothing: each file has **Show in Explorer** in the Windows app. **Built** (8.5, 9) |
 | F2.12 | **Albums** | Select several photos and add them to an album, or to a new one; rename and delete an album; take photos out. Deleting an album never touches a photo. All of this is in the Windows app; phones and browsers see albums and cannot change them. **Built** (#170, #171) |
 | F2.13 | **Tags** | Add words of your own to one photo or to a selection, in the Windows app; find or filter by them everywhere. **Built** (8.5, 9; #172, #173) |
@@ -1648,8 +1648,15 @@ album survives. Differences from albums:
   is none of that name (`POST /tags/photos`); taking it off its last photo removes it, and
   so there is no empty tag to list or to clean up. `PUT /tags/{id}` renames it on every
   photo and `DELETE /tags/{id}` takes it off every photo; neither touches a photo or a file.
-* **Names** are compared as album names are: form C, whatever the case. At most 50
-  characters, no line breaks or tabs.
+* **Names** are compared as album names are: form C, whatever the case, in any alphabet
+  ("Θάλασσα" and "ΘΆΛΑΣΣΑ" are one tag). The folding is letter for letter, so "Straße" and
+  "STRASSE" are two tags. At most 50 characters as .NET counts them (about 25 emoji), no
+  line breaks or tabs, and something that shows: a name of zero-width characters alone is
+  refused.
+* **A tag's id is given once** (`012_tag_ids_once.sql`, `TagIdMark`). SQLite would give the
+  next tag the id of the newest one that went, and a tag goes with its last photo; a filter
+  left on or an address kept on a phone would then show another tag's photos. The highest
+  id ever given is remembered, as for photos (010).
 * **A filter** (`PhotoFilter.Tags`, `tag=` in the address, several at once): a photo with
   any one of them gets through, as with cameras. It counts toward the 100 choices a filter
   may hold, and it works in an album and in a search (`ScanFilter.Only`).
@@ -1658,6 +1665,27 @@ album survives. Differences from albums:
   question about a selection.
 * **Paired devices** may list the tags and filter by them (`GET /tags`, in `TokenGate`) and
   change nothing: every other tag route is the owner's (decision 11).
+
+Measured 2026-12-31 on the X2 Elite (`measure-tags` in `NeonSift.Benchmarks`), a made-up
+catalog of 100,000 photos with 503 tags, read from and written to the catalog directly (no
+request, no JSON); writes wait for the disk:
+
+| | |
+|---|---|
+| A new tag on 200 photos; 5,000; 50,000, none marked before | 7 ms; 74 ms; 0.74 s |
+| The same 50,000 again, all with the tag already | 0.57 s |
+| The list of 503 tags with their counts (one on 50,000) | 12 ms |
+| The tags of one photo | 7 ms when one of them is on 50,000 photos: its count is read too |
+| The tags of a selection of 200; of 50,000 | 0.7 ms; 127 ms |
+| First page of the photos with a tag on 200; on 50,000 | 19 ms; 57 ms |
+| A later page of them | 0.2 ms |
+| Which photos a search with the tag on 50,000 may return | 45 ms |
+| Rename the tag on 50,000; take it off 25,000; remove it from the rest | 10 ms; 42 ms; 21 ms |
+
+The first page with a tag misses the 10 ms target for a page in section 5.2, as the first
+page of most filters does, and for the same reason: the filtered library is listed once and
+kept until the catalog is next written. A request names at most 50,000 photos, so the
+slowest tag write is under a second.
 
 **The index of names** (v0.2, `011_name_index.sql`, `NameStore`, #164, #165, #173; F2.1).
 Two FTS5 tables with the trigram tokenizer and `remove_diacritics 1`: `PhotoNames` holds
@@ -1675,7 +1703,8 @@ write; a photo's row is indexed again only when one of its names changed.
 * **How it is merged with the pictures** (`SearchService.ByName`). First, what is called
   exactly what was typed: the photos of a tag or an album of that name (the answer names
   them in `SearchResponse.Names`) and a file of that name with or without its extension,
-  newest first. Then the rest by reciprocal rank fusion (k = 60) of two lists: the photos a
+  newest first. A file of that name is asked for apart (`NameStore.Exactly`), so it is first
+  even when thousands of newer photos hold the word. Then the rest by reciprocal rank fusion (k = 60) of two lists: the photos a
   name found (those under a tag or in an album whose name holds the words, then those whose
   path, camera or lens does, each newest first) and the photos the model found. The two
   kinds of score do not compare, so only a photo's place in each list counts, and one that
@@ -1685,19 +1714,25 @@ write; a photo's row is indexed again only when one of its names changed.
   than which name is shortest, and working it out reads every match. Matches are taken
   newest first, at most 2,000 of them when nothing narrows the library. Within filters
   every match is read, since the few the filters let through could all be among those left
-  out.
+  out. Every tag and album whose name holds the words is taken, with no limit, for the same
+  reason.
 * **With no model** a search by words is answered from names alone, with
   `SearchResponse.NotDescribed` saying why the pictures were not searched; when no name
   matches either, the refusal is the one there was before (503). A fault in the index is
   logged and the answer is the pictures' alone.
 * **A photo whose file is missing** is still in the library, shown as missing, and so it is
   still found by its name.
+* Control characters in what was typed count as spaces: the index reads a query up to the
+  first NUL.
 * Shortcuts, noted in the code: the 2,000 is of the photos added last, not the best 2,000;
   `GET /tags` and the label search answer with everything at once.
 
-Measured 2026-12-30 on the X2 Elite (`measure-names` in `NeonSift.Benchmarks`), a made-up
-catalog of 100,000 photos whose paths are about 55 characters, read from the catalog
-directly (no request, no JSON, no model):
+Measured 2026-12-30 and 31 on the X2 Elite (`measure-names` in `NeonSift.Benchmarks`), a
+made-up catalog of 100,000 photos whose paths are about 55 characters, read from the catalog
+directly (no request, no JSON, no model). The first rows are the index alone
+(`NameStore`); the last are all a search by words does for names (`SearchService.ByName`:
+the index, the tags and albums, each found photo's place in the filtered library, and the
+rows of the 120 photos answered):
 
 | | |
 |---|---|
@@ -1711,12 +1746,25 @@ directly (no request, no JSON, no model):
 | The same within filters, every match read: one word in every name; four | 48 ms (95th: 53); 130 ms (95th: 141) |
 | Words in no name | under 0.1 ms |
 | A tag's or an album's name, among 200 tags | 0.1 ms |
+| **The whole search by name**, no filter: a file's name; a word in thousands of names; two such words | 13 ms (95th: 15); 3 to 8 ms (95th: 9); 16 ms (95th: 17) |
+| The same while a scan is writing (the library is listed again for each search) | 29 to 42 ms (95th: 46) |
+| Within one filter (a camera): a file's name; one word in every name; four such words | 13 ms; 58 ms (95th: 70); 143 ms (95th: 149) |
+| Within one filter while a scan is writing: the same three | 36 ms; 82 ms; 167 ms (95th: 172) |
+| A tag's name that is on 2,900 photos, any of the four | 2 to 28 ms |
 
 The index is the largest thing in the catalog after the embeddings: 0.5 KB a photo. Most of
 it is folder names said again for every photo in the folder. Indexing each folder once and
 the file names apart would shrink it, at the price of a search in two steps; that is not
-done. The four-words-in-every-name case within filters is the one that goes over the
-100 ms of 5.2, and it takes words like the name of the folder everything is in.
+done. Four words that are each in every name, searched within a filter, is the one case
+that goes over the target for an end-to-end text search in section 5.2 (95th percentile
+under 100 ms), before the model's own time is added; it takes words like the name of the
+folder everything is in. While a scan is writing, every search by name pays about 27 ms to
+list the library again (`FilteredLists` keeps a list until the next write).
+
+**An upgrade is tested** from a catalog at version 10 with photos, tags and an album
+(`CatalogDatabaseTests`): each is found by its name afterward, and a script that fails part
+way leaves the catalog at version 10 with no index, since `Migrator` runs a script and its
+version number in one transaction.
 
 `007_model_files.sql` adds `Models.FilesKey` and `ModelFiles`, the hash of each model file with
 its size and time, so a file is read in full once and not at every start. It rebuilds `Models`,

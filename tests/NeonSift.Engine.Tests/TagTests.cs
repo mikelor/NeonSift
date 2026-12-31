@@ -82,6 +82,15 @@ public sealed class TagTests : IAsyncDisposable
         Assert.Equal(["Dog"], (await client.GetTagsAsync(Token)).Select(tag => tag.Name));
         Assert.Null(await client.UntagAsync(put.Tag.TagId, [may.AssetId], Token));
 
+        // A tag made after one has gone does not get its id: a filter or an address that
+        // still names the old one must not come to mean the new one.
+        var gone = (await client.TagAsync("shore", [june.AssetId], Token)).Tag!;
+        await client.UntagAsync(gone.TagId, [june.AssetId], Token);
+        var after = (await client.TagAsync("work", [june.AssetId], Token)).Tag!;
+        Assert.True(after.TagId > gone.TagId);
+        Assert.Empty((await client.GetAssetsAsync(filter: new PhotoFilter(Tags: [gone.TagId]), cancellationToken: Token)).Items);
+        await client.UntagAsync(after.TagId, [june.AssetId], Token);
+
         // Nor is one made for photos that are not there.
         var none = await client.TagAsync("ghost", [987_654], Token);
         Assert.Equal((0, 1, (TagInfo?)null), (none.Changed, none.NotFound, none.Tag));
@@ -98,6 +107,17 @@ public sealed class TagTests : IAsyncDisposable
         // Letters other than A to Z fold too, and a letter with its accent as one character or as two is the same letter.
         Assert.Equal(summer.TagId, (await client.TagAsync("e\u0301te\u0301", [may.AssetId], Token)).Tag!.TagId);
         Assert.Equal("name_taken", (await Assert.ThrowsAsync<NeonSiftApiException>(() => client.RenameTagAsync(beach.TagId, "ÉTÉ", Token))).Error.Code);
+
+        // In other alphabets too. The folding is letter for letter, so "ß" and "ss" are two words.
+        var greek = (await client.TagAsync("Θάλασσα", [june.AssetId], Token)).Tag!;
+        Assert.Equal(greek.TagId, (await client.TagAsync("ΘΆΛΑΣΣΑ", [may.AssetId], Token)).Tag!.TagId);
+        var cyrillic = (await client.TagAsync("Море", [june.AssetId], Token)).Tag!;
+        Assert.Equal(cyrillic.TagId, (await client.TagAsync("МОРЕ", [may.AssetId], Token)).Tag!.TagId);
+        Assert.NotEqual((await client.TagAsync("Straße", [june.AssetId], Token)).Tag!.TagId, (await client.TagAsync("STRASSE", [june.AssetId], Token)).Tag!.TagId);
+        foreach (var tag in (await client.GetTagsAsync(Token)).Where(tag => tag.TagId != beach.TagId && tag.TagId != summer.TagId))
+        {
+            await client.DeleteTagAsync(tag.TagId, Token);
+        }
 
         // Its own word written another way, and any word nobody has; on every photo at once.
         Assert.Equal("Beach", (await client.RenameTagAsync(beach.TagId, "Beach", Token))!.Name);
@@ -118,6 +138,8 @@ public sealed class TagTests : IAsyncDisposable
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("two\nlines")]
+    [InlineData("\u200B")]            // a zero-width space: nothing that shows
+    [InlineData("\u2060\u200D")]
     [InlineData("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")]     // 51 characters
     public async Task A_word_that_cannot_be_a_tag_is_refused_with_the_reason(string name)
     {
@@ -205,6 +227,11 @@ public sealed class TagTests : IAsyncDisposable
         using var noName = await http.PostAsync("/api/v1/tags/photos", JsonContent.Create(new { assetIds = new[] { june.AssetId } }), Token);
         using var noPhotos = await http.PostAsync($"/api/v1/tags/{tag.TagId}/photos/remove", JsonContent.Create(new { }), Token);
         using var notANumber = await http.DeleteAsync("/api/v1/tags/beach", Token);
+        var tooMany = Enumerable.Range(1, TagPhotosRequest.MaxPhotos + 1).Select(id => (long)id).ToArray();
+        using var manyPhotos = await http.PostAsync("/api/v1/tags/photos", JsonContent.Create(new { name = "sea", assetIds = tooMany }), Token);
+        using var manyOf = await http.PostAsync("/api/v1/tags/of", JsonContent.Create(new { assetIds = tooMany }), Token);
+        using var noneOf = await http.PostAsync("/api/v1/tags/of", JsonContent.Create(new { }), Token);
+        using var manyOff = await http.PostAsync($"/api/v1/tags/{tag.TagId}/photos/remove", JsonContent.Create(new { assetIds = tooMany }), Token);
         using var manyTags = await http.GetAsync("/api/v1/assets?" + string.Join('&', Enumerable.Range(1, 101).Select(id => $"tag={id}")), Token);
 
         Assert.Equal(HttpStatusCode.BadRequest, noBody.StatusCode);
@@ -212,6 +239,12 @@ public sealed class TagTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.BadRequest, noPhotos.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, notANumber.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, manyTags.StatusCode);
+        foreach (var refused in new[] { manyPhotos, manyOf, noneOf, manyOff })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Equal("too_many_photos", (await refused.Content.ReadFromJsonAsync<ApiError>(Token))!.Code);
+        }
+
         Assert.Equal(("beach", 1L), Shape(await client.GetTagsAsync(Token))[0]);
     }
 }

@@ -39,7 +39,7 @@
         <ul class="ns-chips" role="list" aria-label="Filters in use">
             @foreach (var chip in FilterText.Chips(Query.Filter, _volumes, _tags))
             {
-                <li @key="chip.Text">
+                <li @key="chip.Key">
                     <button type="button" class="ns-chip" title="@chip.Detail" aria-label="Remove filter: @(chip.Detail ?? chip.Text)" @onclick="() => RemoveAsync(chip)">
                         <span>@chip.Text</span><span aria-hidden="true">×</span>
                     </button>

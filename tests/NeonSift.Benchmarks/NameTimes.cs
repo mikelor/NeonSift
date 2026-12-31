@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using NeonSift.Contracts;
 using NeonSift.Engine.Data;
 
 namespace NeonSift.Benchmarks;
@@ -58,6 +59,9 @@ internal static class NameTimes
                         Run(c, t, $"INSERT INTO Tags (Name) VALUES ('Tag number {i} {(i % 7 == 0 ? "holiday" : "other")}');");
                     }
 
+                    // The tags that hold "holiday" are each on 100 photos.
+                    Run(c, t, "INSERT INTO MarkedPhotos (PhotoId, AssetId, VolumeId, RelativePath) SELECT AssetId, AssetId, VolumeId, RelativePath FROM Assets WHERE AssetId % 30 = 0;");
+                    Run(c, t, "INSERT INTO PhotoTags (TagId, PhotoId) SELECT t.TagId, m.PhotoId FROM Tags t JOIN MarkedPhotos m ON (m.PhotoId / 30) % 200 = t.TagId - 1 WHERE (t.TagId - 1) % 7 = 0 AND (m.PhotoId / 30) / 200 < 100;");
                     return 0;
                 }, CancellationToken.None);
 
@@ -69,6 +73,22 @@ internal static class NameTimes
             }
 
             Console.WriteLine($"  {"a tag's or an album's name",-30}{Times(() => database.Read(c => NameStore.Labels(c, "holiday"))),18}  ({database.Read(c => NameStore.Labels(c, "holiday")).Tags.Count} of 200 tags)");
+
+            // All a search by words does for names, after the request and beside the search of
+            // the pictures: the index, the tags and albums, each photo's place in the filtered
+            // library, and the rows of the 120 it answers with. "Idle": the library's list is
+            // the one kept since the last write. "Writing": it is listed again, as for every
+            // search while a scan is writing.
+            var camera = new PhotoFilter(Cameras: ["Canon EOS R5"]);
+            var kept = new FilteredLists(database);
+            Console.WriteLine($"a whole search by name, median / 95th of {Rounds}: no filter idle, no filter writing, one camera idle, one camera writing (photos answered)");
+            foreach (var typed in new[] { "IMG_004242", "2018", "pictures 2018", "canon", "pictures", "someone pictures jpg 24-70mm", "holiday", "nothing like this" })
+            {
+                string Whole(PhotoFilter filter, bool writing) => Times(() => database.Read(c =>
+                    NeonSift.Engine.Search.SearchService.ByName(c, writing ? new FilteredLists(database) : kept, typed, filter, 120, [])));
+                var answered = database.Read(c => NeonSift.Engine.Search.SearchService.ByName(c, kept, typed, PhotoFilter.None, 120, [])).Order.Count;
+                Console.WriteLine($"  {typed,-30}{Whole(PhotoFilter.None, false),18}{Whole(PhotoFilter.None, true),18}{Whole(camera, false),18}{Whole(camera, true),18}  ({answered})");
+            }
         }
         finally
         {

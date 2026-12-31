@@ -883,6 +883,87 @@ public sealed class SearchServiceTests
         Assert.Equal("\"lisbon\" \"2019\"", NeonSift.Engine.Data.NameStore.Query("  lisbon  in\t2019 "));
         Assert.Equal("\"say\"\"it\"", NeonSift.Engine.Data.NameStore.Query("say\"it"));
         Assert.Equal("(\"caf\u00e9\") OR (\"cafe\u0301\")", NeonSift.Engine.Data.NameStore.Query("caf\u00e9"));
+
+        // A control character ends a word: the index reads a query up to the first NUL and would call the rest unfinished.
+        Assert.Equal("\"abc\" \"def\"", NeonSift.Engine.Data.NameStore.Query("abc\0def"));
+        Assert.Null(NeonSift.Engine.Data.NameStore.Query("ab\0cd"));
+    }
+
+    /// <summary>Many more photos in a folder, each a copy of a row that is there, written straight to the catalog.</summary>
+    private static Task<int> ManyAsync(IngestionHarness harness, string like, string folder, int count) =>
+        harness.Database.WriteAsync(
+            (c, t) =>
+            {
+                using var columns = c.Command("SELECT group_concat(name, ', ') FROM pragma_table_info('Assets') WHERE name NOT IN ('AssetId', 'RelativePath');", t);
+                var rest = (string)columns.ExecuteScalar()!;
+                using var insert = c.Command(
+                    $"""
+                    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < @count)
+                    INSERT INTO Assets (RelativePath, {rest}) SELECT @folder || '\' || i || '.jpg', {rest} FROM n, Assets WHERE AssetId = @like;
+                    """, t);
+                return insert.With("@count", count).With("@folder", folder).With("@like", harness.Asset(like)!.AssetId).ExecuteNonQuery();
+            }, Token);
+
+    [Fact]
+    public async Task With_more_names_than_are_looked_at_the_file_called_that_is_still_first_and_a_filter_still_finds_an_old_one()
+    {
+        await using var harness = await NamedLibraryAsync();
+        Named(harness, "Lisbon.jpg", new DateTime(2017, 5, 1, 12, 0, 0));
+        await harness.RunAsync(Token);
+
+        // A folder "Lisbon" with more photos than a search by name looks at, all newer in the
+        // catalog than the file called Lisbon and the one photo of 2019 in "Lisbon 2019".
+        Assert.Equal(SearchService.MostByName + 1, await ManyAsync(harness, "beach.jpg", "Lisbon", SearchService.MostByName + 1));
+        Assert.Equal(SearchService.MostByName, harness.Database.Read(c => NeonSift.Engine.Data.NameStore.Photos(c, "lisbon", SearchService.MostByName)).Count);
+        Assert.DoesNotContain(harness.Asset("Lisbon.jpg")!.AssetId, harness.Database.Read(c => NeonSift.Engine.Data.NameStore.Photos(c, "lisbon", SearchService.MostByName)).Select(photo => photo.AssetId));
+
+        // The file called exactly that is first, with no filter and within one, however few are asked for.
+        Assert.Equal(["Lisbon.jpg"], Names(await FoundAsync(harness, new SearchRequest("Lisbon", TopK: 1))));
+        Assert.Equal(["Lisbon.jpg"], Names(await FoundAsync(harness, new SearchRequest("lisbon.JPG", TopK: 1))));
+        Assert.Equal(["Lisbon.jpg"], Names(await FoundAsync(harness, new SearchRequest("lisbon", TopK: 1, Filter: new PhotoFilter(CapturedTo: new DateOnly(2017, 12, 31))))));
+
+        // Within a filter every name is looked at: the one photo of 2019 is older than all that were looked at without one.
+        var year = new PhotoFilter(CapturedFrom: new DateOnly(2019, 1, 1), CapturedTo: new DateOnly(2019, 12, 31));
+        Assert.Equal(["P1000123.jpg"], Names(await FoundAsync(harness, new SearchRequest("lisbon", Filter: year))));
+        Assert.Equal(500, (await FoundAsync(harness, new SearchRequest("lisbon", TopK: 500))).Hits.Count);
+    }
+
+    [Fact]
+    public async Task A_tag_among_many_of_a_like_name_is_still_found_when_it_alone_has_a_photo_within_the_filter()
+    {
+        await using var harness = await NamedLibraryAsync();
+        for (var i = 0; i < 60; i++)
+        {
+            await TagAsync(harness, $"Porto {i}", "beach.jpg");
+        }
+
+        await TagAsync(harness, "Porto with the whole family on holiday", "beach-party.jpg");
+
+        // No file is called that; the one photo of 2024 has the longest of 61 tags that hold the word.
+        var found = await FoundAsync(harness, new SearchRequest("porto", Filter: new PhotoFilter(CapturedFrom: new DateOnly(2024, 1, 1))));
+        Assert.Equal(["beach-party.jpg"], Names(found));
+        Assert.Equal(["beach-party.jpg", "beach.jpg"], Names(await FoundAsync(harness, new SearchRequest("porto"))));
+    }
+
+    [Fact]
+    public async Task When_the_index_of_names_cannot_be_asked_the_pictures_answer_alone()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = s_towardsBlue;
+        var before = Names(await FoundAsync(harness, new SearchRequest("red", MinScore: 0.5f)));
+        Assert.Contains("red.jpg", before);
+
+        await harness.Database.WriteAsync(
+            (c, t) =>
+            {
+                using var drop = c.Command("DROP TABLE PhotoNames;", t);
+                return drop.ExecuteNonQuery();
+            }, Token);
+
+        var found = await FoundAsync(harness, new SearchRequest("red", MinScore: 0.5f));
+        Assert.Equal(["blue.jpg", "undated-blue.jpg"], Names(found));
+        Assert.Equal(0, found.Named);
+        Assert.All(found.Hits, hit => Assert.False(hit.ByName));
     }
 
     [Fact]

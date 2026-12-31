@@ -77,7 +77,19 @@ internal static class TagStore
             }
         }
 
-        return counts.Count == 0 ? [] : Sorted(List(connection).Where(tag => counts.ContainsKey(tag.TagId)).Select(tag => tag with { Photos = counts[tag.TagId] }));
+        using var named = connection.Command("SELECT Name FROM Tags WHERE TagId = @tag;");
+        var tag = named.Parameters.Add("@tag", SqliteType.Integer);
+        var tags = new List<TagRow>(counts.Count);
+        foreach (var (tagId, photos) in counts)
+        {
+            tag.Value = tagId;
+            if (named.ExecuteScalar() is string name)
+            {
+                tags.Add(new(tagId, name, photos));
+            }
+        }
+
+        return Sorted(tags);
     }
 
     /// <summary>The photos one of some tags is shown on, in no order.</summary>
@@ -123,10 +135,10 @@ internal static class TagStore
         SqliteConnection connection, SqliteTransaction transaction, string name, IEnumerable<long> assetIds)
     {
         var tagId = Named(connection, name, transaction);
-        var made = tagId is null;
-        if (made)
+        if (tagId is null)
         {
-            using var create = connection.Command("INSERT INTO Tags (Name) VALUES (@name) RETURNING TagId;", transaction);
+            // The id after the highest ever given (012), so no tag gets the id of one that is gone.
+            using var create = connection.Command("INSERT INTO Tags (TagId, Name) VALUES ((SELECT Highest + 1 FROM TagIdMark), @name) RETURNING TagId;", transaction);
             tagId = (long)create.With("@name", name).ExecuteScalar()!;
         }
 

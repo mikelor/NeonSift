@@ -61,6 +61,15 @@ public sealed class FilterTextTests
         var chips = FilterText.Chips(filter, s_volumes, tags);
         Assert.Equal(["Maker 7", "Tagged beach", "Tagged sea"], chips.Select(chip => chip.Text));
         Assert.Equal(filter with { Tags = [9] }, chips[1].Without, PhotoFilterComparer.Instance);
+
+        // Chips that read alike are still told apart: two tags not yet named, two that are gone, two drives not known.
+        var alike = FilterText.Chips(new PhotoFilter(Volumes: [Guid.NewGuid(), Guid.NewGuid()], Tags: [4, 9]), [], null);
+        Assert.Equal("Tagged one chosen", alike[2].Text);
+        Assert.Equal(alike[2].Text, alike[3].Text);
+        Assert.Equal(alike[0].Text, alike[1].Text);
+        Assert.Equal(4, alike.Select(chip => chip.Key).Distinct().Count());
+        Assert.Equal(["tag 77", "tag 78"], FilterText.Chips(new PhotoFilter(Tags: [77, 78]), s_volumes, tags).Select(chip => chip.Key));
+        Assert.Equal(chips.Count, chips.Select(chip => chip.Key).Distinct().Count());
     }
 
     [Fact]

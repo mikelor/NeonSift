@@ -1282,7 +1282,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             await Viewer.TagsChangedAsync(viewed);
         }
 
-        if (list is null || list != _list || _shown.Filter.Tags.Count == 0)
+        if (list is null || list != _list || !TagsText.Stale(_shown, list.Pages.IsFound))
         {
             return;
         }

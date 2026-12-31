@@ -138,6 +138,24 @@ public sealed class TagsTextTests : IDisposable
     }
 
     [Fact]
+    public void Photos_shown_for_a_tag_or_found_by_words_are_asked_for_again_when_tags_change()
+    {
+        // The photos of a chosen tag, browsed or searched.
+        Assert.True(TagsText.Stale(new SearchQuery(Filter: new PhotoFilter(Tags: [4])), found: false));
+        Assert.True(TagsText.Stale(new SearchQuery("beach", Filter: new PhotoFilter(Tags: [4])), found: true));
+
+        // Words also find a tag by its name, with no tag chosen: taking it off the only photo it found must take the photo away.
+        Assert.True(TagsText.Stale(new SearchQuery("lisbon"), found: true));
+        Assert.True(TagsText.Stale(new SearchQuery("lisbon", Filter: new PhotoFilter(Cameras: ["Maker 7"])), found: true));
+
+        // The library as it is, other filters, and photos like another: the same whatever their tags.
+        Assert.False(TagsText.Stale(SearchQuery.None, found: false));
+        Assert.False(TagsText.Stale(new SearchQuery(Filter: new PhotoFilter(Cameras: ["Maker 7"])), found: false));
+        Assert.False(TagsText.Stale(new SearchQuery("lisbon"), found: false));     // the words are still being looked for: that answer is new anyway
+        Assert.False(TagsText.Stale(new SearchQuery(SimilarTo: new LikePhoto(7, "a.jpg")), found: true));
+    }
+
+    [Fact]
     public async Task More_photos_than_one_request_takes_are_asked_in_several_and_what_came_of_them_is_added_up()
     {
         var ids = Enumerable.Range(1, TagPhotosRequest.MaxPhotos + 10).Select(i => (long)i).ToArray();

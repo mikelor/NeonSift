@@ -189,6 +189,46 @@ public sealed class SearchBarTests : UiTestContext
     }
 
     [Fact]
+    public void Two_tags_in_the_address_read_alike_until_the_engine_names_them_and_nothing_breaks()
+    {
+        // A page opened or reloaded with two tags chosen: both chips say the same until the tags are listed.
+        var held = new TaskCompletionSource();
+        Library.TagsHeld = held.Task;
+        Library.Tags.AddRange([new TagInfo(4, "beach", 12), new TagInfo(9, "Sea", 1)]);
+        var (bar, _) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Tags: [4, 9])));
+        Assert.Equal(["Tagged one chosen", "Tagged one chosen"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+
+        held.SetResult();
+        bar.WaitForAssertion(() => Assert.Equal(["Tagged beach", "Tagged Sea"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent)));
+    }
+
+    [Fact]
+    public void Two_tags_that_are_gone_read_alike_and_each_filter_can_still_be_taken_off()
+    {
+        Library.Tags.Add(new TagInfo(4, "beach", 12));
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Cameras: ["Maker 7"], Tags: [4, 77, 78])));
+        bar.WaitForAssertion(() => Assert.Equal(
+            ["Maker 7", "Tagged beach", "Tagged one no longer there", "Tagged one no longer there"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent)));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 77, 78]), sent[^1].Filter);
+        bar.FindAll(".ns-chip")[1].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 78]), sent[^1].Filter);
+        Assert.Equal(["Tagged beach", "Tagged one no longer there"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+    }
+
+    [Fact]
+    public void When_the_tags_cannot_be_listed_two_chosen_stay_unnamed_and_another_filter_still_comes_off()
+    {
+        Library.TagsFailure = new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound);
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Cameras: ["Maker 7"], Tags: [4, 9])));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 9]), sent[^1].Filter);
+        Assert.Equal(["Tagged one chosen", "Tagged one chosen"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+    }
+
+    [Fact]
     public void An_engine_with_no_tags_to_list_offers_no_tag_filter_and_every_other_filter_still()
     {
         TwoVolumes();

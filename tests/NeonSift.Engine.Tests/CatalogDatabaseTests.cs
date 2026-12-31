@@ -24,7 +24,7 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Equal(Migrator.Embedded.Count, database.SchemaVersion);
         // The two indexes of names keep their own tables beside them; those are the index's, not the catalog's.
         Assert.Equal(
-            ["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "LabelNames", "MarkedPhotos", "ModelFiles", "Models", "PhotoNames", "PhotoTags", "Roots", "Tags", "Volumes"],
+            ["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "LabelNames", "MarkedPhotos", "ModelFiles", "Models", "PhotoNames", "PhotoTags", "Roots", "TagIdMark", "Tags", "Volumes"],
             database.Read(Tables).Where(table => !table.StartsWith("LabelNames_", StringComparison.Ordinal) && !table.StartsWith("PhotoNames_", StringComparison.Ordinal)));
         Assert.Equal("wal", database.Read(connection => Scalar(connection, "PRAGMA journal_mode;")));
     }
@@ -249,6 +249,77 @@ public sealed class CatalogDatabaseTests : IDisposable
             },
             TestContext.Current.CancellationToken);
         Assert.Equal((4L, 41L), again);
+    }
+
+    private const string ATagAndAnAlbum =
+        """
+        INSERT INTO MarkedPhotos (PhotoId, AssetId, VolumeId, RelativePath) SELECT AssetId, AssetId, VolumeId, RelativePath FROM Assets;
+        INSERT INTO Tags (TagId, Name) VALUES (1, 'harbor'), (2, 'Winter light');
+        INSERT INTO PhotoTags (TagId, PhotoId) VALUES (1, 1), (2, 3);
+        INSERT INTO Albums (AlbumId, Name, CreatedUtc) VALUES (1, 'Grandmother''s house', '2026-12-01T00:00:00Z');
+        INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc) VALUES (1, 2, '2026-12-01T00:00:00Z');
+        UPDATE Assets SET CameraMake = 'Snapper', CameraModel = 'Three', LensModel = 'Wide 24' WHERE AssetId = 3;
+        """;
+
+    [Fact]
+    public async Task A_catalog_with_photos_tags_and_albums_takes_the_name_index_migration_and_each_is_found_by_its_name()
+    {
+        // As a v0.2 catalog was before 011: photos, two tags and an album, and no index of names.
+        await using (var old = Open([.. Migrator.Embedded.Take(10)]))
+        {
+            Assert.Equal(10, old.SchemaVersion);
+            await old.WriteAsync(
+                (connection, transaction) =>
+                {
+                    Execute(connection, transaction, TwoCopiesAndOneAlone);
+                    Execute(connection, transaction, ATagAndAnAlbum);
+                    return 0;
+                },
+                TestContext.Current.CancellationToken);
+        }
+
+        // One that fails part way leaves the catalog as it was: the script and the version are one transaction.
+        var eleventh = Migrator.Embedded[10];
+        Assert.Throws<SqliteException>(() => Open([.. Migrator.Embedded.Take(10), eleventh with { Sql = eleventh.Sql + "\nINSERT INTO NoSuchTable VALUES (1);" }]));
+        await using (var still = Open([.. Migrator.Embedded.Take(10)]))
+        {
+            Assert.Equal(10, still.SchemaVersion);
+            Assert.DoesNotContain("PhotoNames", still.Read(Tables));
+            Assert.DoesNotContain("LabelNames", still.Read(Tables));
+            Assert.Equal("3", still.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Assets;")));
+        }
+
+        await using var upgraded = Open();
+        Assert.Equal(s_latest, upgraded.SchemaVersion);
+
+        // Every photo that was there is found by its file's and its folder's name, its camera and its lens.
+        Assert.Equal([3L], upgraded.Read(connection => NameStore.Photos(connection, "alone", 10)).Select(photo => photo.AssetId));
+        Assert.Equal([2L], upgraded.Read(connection => NameStore.Photos(connection, "copy", 10)).Select(photo => photo.AssetId));
+        Assert.Equal([3L], upgraded.Read(connection => NameStore.Photos(connection, "snapper three", 10)).Select(photo => photo.AssetId));
+        Assert.Equal([3L], upgraded.Read(connection => NameStore.Photos(connection, "wide 24", 10)).Select(photo => photo.AssetId));
+        Assert.Equal(3, upgraded.Read(connection => NameStore.Photos(connection, "jpg", 10)).Count);
+
+        // And so is every tag and album that was there.
+        static string Labels(SqliteConnection connection, string typed)
+        {
+            var (tags, albums) = NameStore.Labels(connection, typed);
+            return $"tags {string.Join(' ', tags)}, albums {string.Join(' ', albums)}";
+        }
+
+        Assert.Equal("tags 1, albums ", upgraded.Read(connection => Labels(connection, "harbor")));
+        Assert.Equal("tags 2, albums ", upgraded.Read(connection => Labels(connection, "winter")));
+        Assert.Equal("tags , albums 1", upgraded.Read(connection => Labels(connection, "grandmother")));
+
+        // A tag made after the upgrade does not get the id of one that went (012).
+        Assert.Equal("2", upgraded.Read(connection => Scalar(connection, "SELECT Highest FROM TagIdMark;")));
+        var next = await upgraded.WriteAsync(
+            (connection, transaction) =>
+            {
+                TagStore.Delete(connection, transaction, 2);
+                return TagStore.Add(connection, transaction, "new", [1]).TagId;
+            },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(3L, next);
     }
 
     [Fact]

@@ -203,6 +203,9 @@ internal static class TagDialogs
 
         void Focus(Control control) => control.Loaded += (_, _) => control.Focus(FocusState.Programmatic);
 
+        // What was typed as a tag's new name, kept while the engine is asked: a name that is
+        // refused is still in its box, beside the reason, to be changed and not typed again.
+        string? draft = null;
         void Render(long? focus = null)
         {
             rows.Children.Clear();
@@ -215,7 +218,7 @@ internal static class TagDialogs
             {
                 if (asked is { Removing: false } renaming && renaming.Tag == tag.TagId)
                 {
-                    var name = new TextBox { Text = tag.Name, Header = TagsText.NameLabel, MaxLength = TagInfo.MaxNameLength };
+                    var name = new TextBox { Text = draft ?? tag.Name, Header = TagsText.NameLabel, MaxLength = TagInfo.MaxNameLength };
                     name.SelectAll();
                     var save = new Button { Content = TagsText.SaveButton, VerticalAlignment = VerticalAlignment.Bottom, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
                     var keep = new Button { Content = "Cancel", VerticalAlignment = VerticalAlignment.Bottom };
@@ -229,6 +232,7 @@ internal static class TagDialogs
                         }
 
                         save.IsEnabled = false;
+                        draft = typed;
                         await DoAsync(
                             async () =>
                             {
@@ -254,7 +258,7 @@ internal static class TagDialogs
                     };
                     keep.Click += (_, _) =>
                     {
-                        asked = null;
+                        (asked, draft) = (null, null);
                         Render(tag.TagId);
                     };
                     Focus(name);
@@ -299,7 +303,7 @@ internal static class TagDialogs
                     AutomationProperties.SetName(remove, TagsText.RemoveOf(tag));
                     rename.Click += (_, _) =>
                     {
-                        asked = (tag.TagId, false);
+                        (asked, draft) = ((tag.TagId, false), null);
                         Render();
                     };
                     remove.Click += (_, _) =>
@@ -332,7 +336,7 @@ internal static class TagDialogs
             {
                 var outcome = await work();
                 all = await backend.Client.GetTagsAsync(backend.Closing);
-                asked = null;
+                (asked, draft) = (null, null);
                 Render(focus);
                 Live.Say(said, outcome);
                 if (focus is null || all.All(tag => tag.TagId != focus))

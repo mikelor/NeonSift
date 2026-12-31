@@ -57,7 +57,7 @@ internal sealed partial class SearchService(
         Named names;
         try
         {
-            names = database.Read(connection => ByName(connection, text, photos, top, [.. pictures.Select(hit => hit.Asset.AssetId)]));
+            names = database.Read(connection => ByName(connection, filtered, text, photos, top, [.. pictures.Select(hit => hit.Asset.AssetId)]));
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
@@ -94,7 +94,7 @@ internal sealed partial class SearchService(
     /// <param name="Order">Every photo of the answer, best first: found by name, by the picture, or both.</param>
     /// <param name="Found">Those of them a name found.</param>
     /// <param name="Exact">The tags and albums whose whole name is what was typed.</param>
-    private readonly record struct Named(List<long> Order, HashSet<long> Found, List<SearchName> Exact, Dictionary<long, AssetListing> Listings);
+    internal readonly record struct Named(List<long> Order, HashSet<long> Found, List<SearchName> Exact, Dictionary<long, AssetListing> Listings);
 
     /// <summary>How far down a list a photo may be and still count: the constant of reciprocal rank fusion, as it is usually set.</summary>
     private const int RankDamping = 60;
@@ -116,7 +116,7 @@ internal sealed partial class SearchService(
     /// the words come before those whose path, camera or lens does: a tag was put there by hand.
     /// Within each, the newest first, as the library has them.
     /// </summary>
-    private Named ByName(Microsoft.Data.Sqlite.SqliteConnection connection, string text, PhotoFilter photos, int top, long[] pictures)
+    internal static Named ByName(Microsoft.Data.Sqlite.SqliteConnection connection, FilteredLists filtered, string text, PhotoFilter photos, int top, long[] pictures)
     {
         var exactLabels = new List<SearchName>();
         var first = new HashSet<long>();
@@ -143,31 +143,31 @@ internal sealed partial class SearchService(
         var holding = called.Count == MostByName && photos != PhotoFilter.None
             ? NameStore.Every(connection, text)
             : [.. called.Select(photo => photo.AssetId)];
+
+        // A file of exactly that name is among the first, with or without its extension,
+        // however many newer photos hold the word.
+        first.UnionWith(NameStore.Exactly(connection, text, MostByName));
         if (first.Count == 0 && labeled.Count == 0 && called.Count == 0)
         {
             return new([], [], exactLabels, []);
         }
 
-        // The library's own order, newest first, and only what the filters let through.
+        // Where each photo a name or a picture found is in the library's own order, newest
+        // first; one the filters keep out has no place. The library is walked once and only
+        // what was found is kept, not a place for every photo there is.
+        var wanted = new HashSet<long>(first);
+        wanted.UnionWith(labeled);
+        wanted.UnionWith(holding);
+        wanted.UnionWith(pictures);
         var library = filtered.All(connection, photos);
-        var place = new Dictionary<long, int>(library.Length);
+        var place = new Dictionary<long, int>(wanted.Count);
         for (var i = 0; i < library.Length; i++)
         {
-            place[library[i]] = i;
-        }
-
-        // A file of exactly that name is among the first, with or without its extension.
-        foreach (var (id, path) in called)
-        {
-            var name = NameStore.FileName(path);
-            var dot = name.LastIndexOf('.');
-            if (name.Equals(text, StringComparison.OrdinalIgnoreCase) || (dot > 0 && name[..dot].Equals(text, StringComparison.OrdinalIgnoreCase)))
+            if (wanted.Contains(library[i]))
             {
-                first.Add(id);
+                place[library[i]] = i;
             }
         }
-
-        var listings = new Dictionary<long, AssetListing>();
 
         var order = first.Where(place.ContainsKey).OrderBy(id => place[id]).Take(top).ToList();
         var found = order.ToHashSet();
@@ -189,12 +189,7 @@ internal sealed partial class SearchService(
         found.UnionWith(byName);
         order.AddRange(merged.OrderByDescending(pair => pair.Value).ThenBy(pair => place.GetValueOrDefault(pair.Key, int.MaxValue)).Select(pair => pair.Key).Take(top - order.Count));
 
-        foreach (var (id, listing) in AssetStore.GetListings(connection, [.. order.Where(id => !listings.ContainsKey(id))]))
-        {
-            listings[id] = listing;
-        }
-
-        return new(order, found, exactLabels, listings);
+        return new(order, found, exactLabels, AssetStore.GetListings(connection, [.. order]));
     }
 
     /// <summary>The search of what is in the pictures: by words through the model, or by a photo's own vector.</summary>

@@ -85,6 +85,19 @@ public static class TagsText
         return [.. offered.Take(MostSuggested).Select(tag => tag.Name)];
     }
 
+    /// <summary>
+    /// Whether the photos on screen may be other photos now that tags changed: those of a
+    /// chosen tag, and what words found, since a search by words also finds a tag by its name
+    /// (a photo found by a tag that was just taken off it, or renamed, is no longer found).
+    /// Photos found by their likeness to another are the same whatever their tags.
+    /// </summary>
+    /// <param name="found">Whether what is shown is what a search found.</param>
+    public static bool Stale(SearchQuery shown, bool found)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        return shown.Filter.Tags.Count > 0 || (found && !string.IsNullOrWhiteSpace(shown.Text));
+    }
+
     /// <summary>What is wrong with a name before the engine is asked, or null. The engine has the last word (<see cref="Refusal"/>).</summary>
     public static string? NameProblem(string? name)
     {

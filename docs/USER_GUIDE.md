@@ -220,7 +220,9 @@ In the Windows app:
 * **To rename a tag, or remove it from every photo**, choose **Tag** in the toolbar and
   then **Rename or remove tags…**. Removing asks once more and says how many photos have
   the tag; the photos stay. A tag is also gone when you take it off the last photo that
-  had it. Two tags cannot have the same name, whatever the capitals.
+  had it. A tag that is only on photos whose files are missing stays in the list with no
+  photos, and counts them again when the files are back. Two tags cannot have the same
+  name, whatever the capitals.
 * An open photo lists its tags with its other details.
 
 On a phone or in a browser an open photo shows its tags, and **Tag** is among the filters.
@@ -233,8 +235,10 @@ night*, *birthday cake*. NeonSift shows the photos that match best, best first. 
 filters you have chosen apply to a search too.
 
 The same box finds photos by name. Type part of a file's name, a folder's, a camera's or a
-lens's, a tag or an album's name: *IMG_4012*, *Lisbon*, *GH5*. A word needs three letters
-or more to be looked for in names, capitals do not matter, and neither do accents. When what
+lens's, a tag or an album's name: *IMG_4012*, *Lisbon*, *GH5*. A word needs three characters
+or more to be looked for in names, capitals do not matter, and neither do accents. A
+shorter word, such as a two-character name in Chinese or Japanese, is not found this way;
+for a tag that short, choose it with the **Tag** filter. When what
 you typed is exactly the name of a tag or an album, or of a file, those photos come first,
 newest first. The other photos found by name are mixed in with the ones found by what is in
 the picture. A photo found by name has **By name** on it, and the line above the photos says

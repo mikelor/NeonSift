@@ -7,7 +7,8 @@ namespace NeonSift.Presentation;
 /// <param name="Text">What it lets through, in a few words.</param>
 /// <param name="Detail">The whole of it, for a tooltip, when <paramref name="Text"/> is shortened.</param>
 /// <param name="Without">The filters that are left when this one is taken off.</param>
-public sealed record FilterChip(string Text, string? Detail, PhotoFilter Without);
+/// <param name="Key">What the chip stands for (the kind and the id), the same however it reads: two tags not yet named read alike.</param>
+public sealed record FilterChip(string Text, string? Detail, PhotoFilter Without, string Key);
 
 /// <summary>The kinds of filter there are, in the order the toolbar holds them.</summary>
 public enum FilterKind
@@ -55,7 +56,7 @@ public static class FilterText
         var chips = new List<FilterChip>();
         if (Dates(filter.CapturedFrom, filter.CapturedTo) is { } dates)
         {
-            chips.Add(new FilterChip(dates, null, filter with { CapturedFrom = null, CapturedTo = null }));
+            chips.Add(new FilterChip(dates, null, filter with { CapturedFrom = null, CapturedTo = null }, "taken"));
         }
 
         foreach (var volumeId in filter.Volumes)
@@ -63,16 +64,16 @@ public static class FilterText
             var volume = Volume(volumes.FirstOrDefault(known => known.VolumeId == volumeId));
             var without = filter with { Volumes = [.. filter.Volumes.Where(other => other != volumeId)], Folder = null };
             chips.Add(filter.Folder is { } folder
-                ? new FilterChip($"In {Leaf(folder)}", $"{folder} on {volume}", without)
-                : new FilterChip($"On {volume}", null, without));
+                ? new FilterChip($"In {Leaf(folder)}", $"{folder} on {volume}", without, $"drive {volumeId}")
+                : new FilterChip($"On {volume}", null, without, $"drive {volumeId}"));
         }
 
         chips.AddRange(filter.Cameras.Select(camera =>
-            new FilterChip(camera, null, filter with { Cameras = [.. filter.Cameras.Where(other => other != camera)] })));
+            new FilterChip(camera, null, filter with { Cameras = [.. filter.Cameras.Where(other => other != camera)] }, $"camera {camera}")));
         chips.AddRange(filter.FileTypes.Select(type =>
-            new FilterChip(FileType(type), null, filter with { FileTypes = [.. filter.FileTypes.Where(other => other != type)] })));
+            new FilterChip(FileType(type), null, filter with { FileTypes = [.. filter.FileTypes.Where(other => other != type)] }, $"type {type}")));
         chips.AddRange(filter.Tags.Select(tag =>
-            new FilterChip($"Tagged {Tag(tags, tag)}", null, filter with { Tags = [.. filter.Tags.Where(other => other != tag)] })));
+            new FilterChip($"Tagged {Tag(tags, tag)}", null, filter with { Tags = [.. filter.Tags.Where(other => other != tag)] }, string.Create(CultureInfo.InvariantCulture, $"tag {tag}"))));
 
         return chips;
     }
