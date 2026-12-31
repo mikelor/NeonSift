@@ -18,6 +18,8 @@ public sealed class FirewallTests
     private static readonly FirewallNet s_private = new(FirewallNets.Private, On: true);
     private static readonly FirewallNet s_public = new(FirewallNets.Public, On: true);
 
+    private const string Log = "See the log.";
+
     private static FirewallCheck Look(IEnumerable<FirewallNet> current, params string[] rules) =>
         Firewall.Look(current, rules.Select(rule => FirewallRule.Parse(rule)).OfType<FirewallRule>(), Engine, Port);
 
@@ -31,6 +33,8 @@ public sealed class FirewallTests
         Assert.Equal(FirewallNets.Public, rule.Nets);
         Assert.True(rule.Names(Engine));        // Windows keeps the path in small letters
         Assert.Empty(rule.Ports);
+        Assert.Equal("NeonSift.Engine", rule.Name);
+        Assert.False(rule.Narrowed);
         Assert.True(rule.Covers(Engine, Port));
         Assert.False(rule.Covers(@"C:\Other\NeonSift.Engine.exe", Port));
     }
@@ -81,6 +85,18 @@ public sealed class FirewallTests
     }
 
     [Fact]
+    public void An_allowance_for_the_local_network_counts_and_one_for_some_addresses_does_not()
+    {
+        var local = AllowedOnPublic.Replace("Profile=Public", "Profile=Private|RA4=LocalSubnet|RA6=LocalSubnet", StringComparison.Ordinal);
+        var some = AllowedOnPublic.Replace("Profile=Public", "Profile=Private|RA4=10.0.0.7", StringComparison.Ordinal);
+
+        Assert.False(FirewallRule.Parse(local)!.Narrowed);
+        Assert.True(FirewallRule.Parse(some)!.Narrowed);
+        Assert.False(Look([s_private], local).Blocked);
+        Assert.Equal(FirewallNets.Private, Look([s_private], some).Fixable);     // the phone may not be one of them
+    }
+
+    [Fact]
     public void With_no_rule_for_it_the_program_is_stopped_and_that_can_be_fixed()
     {
         var check = Look([s_private]);
@@ -88,7 +104,7 @@ public sealed class FirewallTests
         Assert.True(check.Blocked);
         Assert.Equal(FirewallNets.Private, check.Shut);
         Assert.Equal(FirewallNets.None, check.ShutByRule);
-        Assert.True(check.Fixable);
+        Assert.Equal(FirewallNets.Private, check.Fixable);
     }
 
     [Fact]
@@ -98,8 +114,7 @@ public sealed class FirewallTests
 
         Assert.Equal(FirewallNets.Public, check.Open);
         Assert.Equal(FirewallNets.Private, check.Shut);
-        Assert.Equal(FirewallNets.Public, check.Allowed);
-        Assert.True(check.Fixable);
+        Assert.Equal(FirewallNets.Private, check.Fixable);
     }
 
     [Fact]
@@ -108,19 +123,32 @@ public sealed class FirewallTests
         var check = Look([s_public], AllowedOnPublic);
 
         Assert.False(check.Blocked);
-        Assert.False(check.Fixable);
+        Assert.Equal(FirewallNets.None, check.Fixable);
         Assert.Equal(FirewallNets.Public, check.Open);
     }
 
     [Fact]
-    public void A_rule_that_blocks_beats_one_that_allows()
+    public void A_public_network_is_never_one_this_app_opens()
+    {
+        var both = Look([s_private, s_public]);
+        var alone = Look([s_public]);
+
+        Assert.Equal(FirewallNets.Private | FirewallNets.Public, both.Shut);
+        Assert.Equal(FirewallNets.Private, both.Fixable);
+        Assert.Equal(FirewallNets.None, alone.Fixable);
+        Assert.Null(Firewall.Fix(alone, Engine, Port, System32));
+    }
+
+    [Fact]
+    public void A_rule_that_blocks_beats_one_that_allows_and_is_named_not_removed()
     {
         var check = Look([s_private], BlockedOnPrivate, AllowedOnPublic.Replace("Profile=Public", "Profile=Private", StringComparison.Ordinal));
 
         Assert.Equal(FirewallNets.Private, check.Shut);
         Assert.Equal(FirewallNets.Private, check.ShutByRule);
-        Assert.True(check.Fixable);
-        Assert.Equal(FirewallNets.None, check.Allowed);     // the block takes the allowance away
+        Assert.Equal(["NeonSift.Engine"], check.Blocking);
+        Assert.Equal(FirewallNets.None, check.Fixable);
+        Assert.Null(Firewall.Fix(check, Engine, Port, System32));
     }
 
     [Fact]
@@ -142,68 +170,68 @@ public sealed class FirewallTests
     [Fact]
     public void Blocking_all_incoming_connections_is_not_something_a_rule_can_fix()
     {
-        var check = Look([new(FirewallNets.Public, On: true, BlocksAll: true)], AllowedOnPublic);
+        var check = Look([new(FirewallNets.Private, On: true, BlocksAll: true)], AllowedOnPublic.Replace("Profile=Public", "Profile=Private", StringComparison.Ordinal));
 
-        Assert.Equal(FirewallNets.Public, check.Shut);
-        Assert.False(check.Fixable);
-        Assert.Null(Firewall.Fix(check, Engine, System32));
+        Assert.Equal(FirewallNets.Private, check.Shut);
+        Assert.Equal(FirewallNets.Private, check.BlocksAll);
+        Assert.Equal(FirewallNets.None, check.Fixable);
     }
 
     [Fact]
-    public void A_block_set_by_policy_or_about_every_program_is_not_ours_to_take_away()
+    public void Where_policy_has_Windows_ignore_local_rules_they_are_not_counted_and_none_is_offered()
     {
-        var policy = Firewall.Look([s_private], [FirewallRule.Parse(BlockedOnPrivate, fromPolicy: true)!], Engine, Port);
-        var everyone = Look([s_private], @"v2.10|Action=Block|Active=TRUE|Dir=In|Protocol=6|LPort=7311|Name=Shut|");
+        var local = FirewallRule.Parse(AllowedOnPublic.Replace("Profile=Public", "Profile=Private", StringComparison.Ordinal))!;
+        var policy = local with { FromPolicy = true };
 
-        Assert.False(policy.Fixable);
-        Assert.False(everyone.Fixable);
-        Assert.Equal(FirewallNets.Private, everyone.ShutByRule);
+        var ignored = Firewall.Look([s_private], [local], Engine, Port, localRulesIgnored: true);
+        var allowedByPolicy = Firewall.Look([s_private], [policy], Engine, Port, localRulesIgnored: true);
+
+        Assert.True(ignored.Blocked);       // the rule is there, and Windows does not use it
+        Assert.True(ignored.LocalRulesIgnored);
+        Assert.Equal(FirewallNets.None, ignored.Fixable);
+        Assert.Null(Firewall.Fix(ignored, Engine, Port, System32));
+        Assert.False(allowedByPolicy.Blocked);
     }
 
     [Fact]
-    public void The_fix_adds_one_rule_for_the_program_on_TCP_where_it_is_stopped()
+    public void The_fix_adds_one_rule_for_the_program_its_port_and_the_local_network_where_it_is_stopped()
     {
-        var fix = Firewall.Fix(Look([s_private, s_public], AllowedOnPublic), Engine, System32);
+        var fix = Firewall.Fix(Look([s_private, s_public], AllowedOnPublic), Engine, Port, System32);
 
         Assert.NotNull(fix);
         Assert.Equal(@"C:\Windows\System32\netsh.exe", fix.File);
         Assert.Equal(
-            $"advfirewall firewall add rule name=\"NeonSift (access from other devices)\" dir=in action=allow program=\"{Engine}\" protocol=TCP profile=private",
+            $"advfirewall firewall add rule name=\"NeonSift (access from other devices)\" dir=in action=allow program=\"{Engine}\" protocol=TCP localport=7311 remoteip=LocalSubnet profile=private",
             fix.Arguments);
+        Assert.DoesNotContain("delete", fix.Arguments, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Stopped_on_two_kinds_of_network_the_fix_names_both()
+    public void The_rule_the_fix_adds_is_read_back_as_letting_the_program_through()
     {
-        var fix = Firewall.Fix(Look([s_private, s_public]), Engine, System32);
+        // As Windows keeps the rule that command makes.
+        var added = $"v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|Profile=Private|LPort=7311|RA4=LocalSubnet|RA6=LocalSubnet|App={Engine}|Name={Firewall.RuleName}|";
 
-        Assert.EndsWith("profile=private,public", fix!.Arguments, StringComparison.Ordinal);
+        Assert.False(Look([s_private], added).Blocked);
     }
 
     [Fact]
-    public void Where_a_rule_blocks_it_the_programs_rules_are_replaced_and_what_was_allowed_is_kept()
+    public void Stopped_on_domain_and_private_networks_the_fix_names_both()
     {
-        var fix = Firewall.Fix(Look([s_private], BlockedOnPrivate, AllowedOnPublic), Engine, System32);
+        var fix = Firewall.Fix(Look([new(FirewallNets.Domain, On: true), s_private, s_public]), Engine, Port, System32);
 
-        Assert.NotNull(fix);
-        Assert.Equal(@"C:\Windows\System32\cmd.exe", fix.File);
-        Assert.Equal(
-            "/d /s /c \"\"C:\\Windows\\System32\\netsh.exe\" advfirewall firewall delete rule name=all dir=in program=\"" + Engine + "\" & " +
-            "\"C:\\Windows\\System32\\netsh.exe\" advfirewall firewall add rule name=\"NeonSift (access from other devices)\" dir=in action=allow program=\"" + Engine +
-            "\" protocol=TCP profile=private,public\"",
-            fix.Arguments);
+        Assert.EndsWith("profile=domain,private", fix!.Arguments, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void A_path_the_command_could_read_wrongly_is_never_given_to_it()
+    [Theory]
+    [InlineData("C:\\a\" & calc & \"\\e.exe")]
+    [InlineData("C:\\a\ne.exe")]
+    public void A_path_the_command_could_read_wrongly_is_never_given_to_it(string program)
     {
-        var blocked = Firewall.Look([s_private], [new(false, FirewallNets.Private, @"C:\100%\e.exe", [])], @"C:\100%\e.exe", Port);
-        var none = Firewall.Look([s_private], [], "C:\\a\" & calc & \"\\e.exe", Port);
+        var check = Firewall.Look([s_private], [], program, Port);
 
-        Assert.True(blocked.Fixable);
-        Assert.Null(Firewall.Fix(blocked, @"C:\100%\e.exe", System32));        // the command prompt would read %…%
-        Assert.Null(Firewall.Fix(none, "C:\\a\" & calc & \"\\e.exe", System32));
-        Assert.NotNull(Firewall.Fix(Firewall.Look([s_private], [], @"C:\100%\e.exe", Port), @"C:\100%\e.exe", System32));   // no command prompt, no harm
+        Assert.Equal(FirewallNets.Private, check.Fixable);
+        Assert.Null(Firewall.Fix(check, program, Port, System32));
     }
 
     [Fact]
@@ -214,6 +242,8 @@ public sealed class FirewallTests
         Assert.Contains("on a Private network now", view.Problem, StringComparison.Ordinal);
         Assert.Equal("Allow through Windows Firewall", view.Button);
         Assert.Contains("administrator's permission", view.Note, StringComparison.Ordinal);
+        Assert.Contains("devices on the same local network, on a Private network.", view.Note, StringComparison.Ordinal);
+        Assert.Contains("no rule is removed", view.Note, StringComparison.Ordinal);
         Assert.DoesNotContain("café", view.Note, StringComparison.Ordinal);
     }
 
@@ -224,48 +254,74 @@ public sealed class FirewallTests
 
         Assert.Contains("on a Public network but not on a Private network", view.Problem, StringComparison.Ordinal);
         Assert.Contains("A phone on a Private network gets no answer.", view.Problem, StringComparison.Ordinal);
-        Assert.Contains("answer paired devices on a Private network.", view.Note, StringComparison.Ordinal);
         Assert.NotNull(view.Button);
     }
 
     [Fact]
-    public void Opening_a_public_network_comes_with_a_warning()
+    public void The_button_opens_the_private_network_and_says_it_leaves_the_public_one()
     {
         var view = DevicesText.Firewall(Look([s_private, s_public]), canFix: true);
 
         Assert.Contains("on Private and Public networks now", view.Problem, StringComparison.Ordinal);
-        Assert.Contains("only if this network is your own", view.Note, StringComparison.Ordinal);
+        Assert.NotNull(view.Button);
+        Assert.Contains("on a Private network.", view.Note, StringComparison.Ordinal);
+        Assert.Contains("It leaves a Public network as it is.", view.Note, StringComparison.Ordinal);
+        Assert.Contains("set it to Private", view.Note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void On_a_public_network_alone_there_is_no_button_and_the_way_to_make_it_private_is_said()
+    {
+        var view = DevicesText.Firewall(Look([s_public]), canFix: false);
+
+        Assert.Null(view.Button);
+        Assert.Contains("NeonSift does not open those", view.Note, StringComparison.Ordinal);
+        Assert.Contains("set it to Private", view.Note, StringComparison.Ordinal);
     }
 
     [Fact]
     public void What_the_app_cannot_change_gets_no_button_and_says_where_it_is_changed()
     {
         var all = DevicesText.Firewall(Look([new(FirewallNets.Private, On: true, BlocksAll: true)]), canFix: false);
-        var rule = DevicesText.Firewall(Look([s_private], @"v2.10|Action=Block|Active=TRUE|Dir=In|Protocol=6|LPort=7311|"), canFix: false);
+        var rule = DevicesText.Firewall(Look([s_private], BlockedOnPrivate), canFix: false);
+        var policy = DevicesText.Firewall(Firewall.Look([s_private], [], Engine, Port, localRulesIgnored: true), canFix: false);
         var path = DevicesText.Firewall(Look([s_private]), canFix: false);
 
         Assert.Null(all.Button);
         Assert.Contains("block all incoming connections", all.Note, StringComparison.Ordinal);
         Assert.Null(rule.Button);
-        Assert.Contains("cannot change that rule", rule.Note, StringComparison.Ordinal);
+        Assert.Contains("A firewall rule blocks it (\"NeonSift.Engine\"), and NeonSift removes no rules.", rule.Note, StringComparison.Ordinal);
+        Assert.Null(policy.Button);
+        Assert.Contains("ignore firewall rules made on it", policy.Note, StringComparison.Ordinal);
         Assert.Null(path.Button);
         Assert.Contains("Windows Security", path.Note, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void A_firewall_that_is_not_in_the_way_says_what_else_to_look_at()
+    public void A_firewall_that_is_not_in_the_way_claims_no_more_than_that()
     {
-        var view = DevicesText.Firewall(Look([s_public], AllowedOnPublic), canFix: false);
+        var view = DevicesText.Firewall(Look([new(FirewallNets.Private, On: false)]), canFix: false);
 
         Assert.Null(view.Problem);
         Assert.Null(view.Button);
-        Assert.Contains("VPN", view.Note, StringComparison.Ordinal);
+        Assert.StartsWith("Windows Firewall is not stopping paired devices.", view.Note, StringComparison.Ordinal);
+        Assert.Contains("another security program", view.Note, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void After_the_change_the_screen_says_what_is_so_now()
+    public void After_the_change_the_screen_says_what_was_read_and_not_what_was_hoped()
     {
-        Assert.Equal("Windows Firewall now lets paired devices reach NeonSift.", DevicesText.Allowed(Look([s_public], AllowedOnPublic)));
-        Assert.Contains("still stops other devices on a Private network", DevicesText.Allowed(Look([s_private])), StringComparison.Ordinal);
+        var open = Look([s_private], AllowedOnPublic.Replace("Profile=Public", "Profile=Private", StringComparison.Ordinal));
+        var publicStillShut = Look([s_private, s_public], AllowedOnPublic.Replace("Profile=Public", "Profile=Private", StringComparison.Ordinal));
+        var shut = Look([s_private]);
+
+        Assert.Equal("Windows Firewall now lets paired devices reach NeonSift.", DevicesText.Allowed(open, failed: false, FirewallNets.Private, Log));
+        Assert.Equal("Windows Firewall now lets paired devices reach NeonSift on a Private network.", DevicesText.Allowed(publicStillShut, failed: false, FirewallNets.Private, Log));
+        Assert.Equal("Windows Firewall was changed, but it still stops other devices on a Private network.", DevicesText.Allowed(shut, failed: false, FirewallNets.Private, Log));
+        Assert.Equal("Windows Firewall could not be changed. See the log.", DevicesText.Allowed(shut, failed: true, FirewallNets.Private, Log));
+        Assert.Equal("Windows Firewall could not be changed. See the log.", DevicesText.Allowed(null, failed: true, FirewallNets.Private, Log));
+        Assert.Equal("Windows Firewall was changed, but NeonSift could not read it again.", DevicesText.Allowed(null, failed: false, FirewallNets.Private, Log));
+        // The command said it failed, and the firewall says otherwise: what was read is what is said.
+        Assert.Equal("Windows Firewall now lets paired devices reach NeonSift.", DevicesText.Allowed(open, failed: true, FirewallNets.Private, Log));
     }
 }

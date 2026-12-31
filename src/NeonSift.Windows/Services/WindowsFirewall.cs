@@ -17,6 +17,12 @@ namespace NeonSift.WindowsApp.Services;
 /// </summary>
 internal static class WindowsFirewall
 {
+    // shortcut: the rules are read from the registry, where Windows keeps each as a line of
+    // text, because walking INetFwPolicy2.Rules through raw COM (an enumerator of variants,
+    // a dozen calls a rule) is a great deal of unsafe code for the same facts. Windows does
+    // not document the text. A line that is not understood is left out by FirewallRule.Parse,
+    // so if Windows changes it the screen errs toward saying the firewall is in the way; the
+    // answer then is to read INetFwPolicy2.Rules here instead.
     private const string Rules = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
     private const string PolicyRules = @"SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules";
     private const int Cancelled = 1223;     // ERROR_CANCELLED: No was the answer to Windows' question
@@ -26,8 +32,11 @@ internal static class WindowsFirewall
     /// would not say, which the caller notes and says nothing about on the screen. Takes a
     /// moment, so not for the thread the window is drawn on.
     /// </summary>
-    public static FirewallCheck Look(string program, int port) =>
-        Firewall.Look(Current(), Read(Rules, fromPolicy: false).Concat(Read(PolicyRules, fromPolicy: true)), program, port);
+    public static FirewallCheck Look(string program, int port)
+    {
+        var (nets, localRulesIgnored) = Current();
+        return Firewall.Look(nets, Read(Rules, fromPolicy: false).Concat(Read(PolicyRules, fromPolicy: true)), program, port, localRulesIgnored);
+    }
 
     /// <summary>
     /// Runs the command with an administrator's permission and waits for it to end. False
@@ -79,7 +88,11 @@ internal static class WindowsFirewall
         return rules;
     }
 
-    private static unsafe List<FirewallNet> Current()
+    /// <summary>
+    /// The kinds of network this computer is on and how the firewall is set for each, and
+    /// whether policy has Windows ignore the rules made on this computer.
+    /// </summary>
+    private static unsafe (List<FirewallNet> Nets, bool LocalRulesIgnored) Current()
     {
         // The firewall is asked through COM, which a thread has to join first. A thread that
         // joined already, in whatever way, is as good.
@@ -103,7 +116,7 @@ internal static class WindowsFirewall
                         policy->get_DefaultInboundAction(kind) == NET_FW_ACTION.NET_FW_ACTION_ALLOW));
                 }
 
-                return nets;
+                return (nets, policy->LocalPolicyModifyState == NET_FW_MODIFY_STATE.NET_FW_MODIFY_STATE_GP_OVERRIDE);
             }
             finally
             {

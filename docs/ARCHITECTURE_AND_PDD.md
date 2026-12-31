@@ -2062,21 +2062,32 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   that blocks beats one that allows, and what no rule speaks of is blocked. A computer can
   be on two kinds of network at once (a VPN is often Public beside a Private Wi-Fi), and
   NeonSift does not know which one the phone is on, so shut on any of them is said, as
-  "open on this, not on that". **Allow through Windows Firewall** runs
-  `netsh advfirewall firewall add rule` for the engine's program, TCP, on the kinds of
-  network that are shut, started with the `runas` verb so that Windows itself asks for an
-  administrator; where a rule of the program's own blocks it, the program's inbound rules
-  are replaced by that one rule, which keeps the networks it was allowed on
-  (`Firewall.Fix`, tested, builds the command and gives none for a path the command prompt
-  could misread). The firewall is then read again and what is so is said. No button where
-  "block all" is set or a rule from policy or about every program blocks it. Not being able
-  to read the firewall is logged and nothing is said. **Limits:** other firewalls and VPNs
-  are not seen; rules that Windows keeps for a service or a Store app, and limits on which
-  addresses may connect, are not weighed; the rule stays after an uninstall, which has no
-  administrator to remove it. Seen on the X2 Elite, in a debug build: the three answers
-  (open; open on Public and shut on Private, which was this computer's real fault; shut on
-  both) read from the real firewall. **Not tried yet:** pressing the button, the
-  Native AOT build, Narrator.
+  "open on this, not on that". An allowance for some addresses only is not counted, unless
+  they are "the local network". Where policy has Windows ignore rules made on the computer
+  (`LocalPolicyModifyState` says so), only policy's rules are counted and no rule is
+  offered. **Allow through Windows Firewall** runs `netsh advfirewall firewall add rule`
+  for the engine's program, TCP, the LAN port, `remoteip=LocalSubnet`, on the Private and
+  Domain kinds that are shut, started with the `runas` verb so that Windows itself asks
+  for an administrator (`Firewall.Fix`, tested, builds the command and gives none for a
+  path it could misread). **It never opens a Public network** (the screen says how to make
+  the network Private in Windows) **and removes or changes no rule**: where a rule blocks
+  the engine, which Windows adds when its own question is closed or answered No, the
+  screen names the rule and says where to delete it. The firewall is read again just
+  before the command, which is not run if anything moved, and again after it, and what
+  was read is what is said. Not being able to read the firewall is logged and said in one
+  quiet line. **Limits:** other firewalls and VPNs are not seen, so the screen says only
+  that Windows Firewall "is not stopping" devices; rules that Windows keeps for a service
+  or a Store app, and rules from an MDM store, are not weighed; the rules are read from the
+  registry, whose text Windows does not document (a line not understood is left out, which
+  errs toward "in the way"). The rule stays when access is turned off and after an
+  uninstall or a move, which have no administrator to remove it: with access off the
+  engine listens on loopback only, so it opens nothing, but it names a program in a folder
+  the user can write to, so whatever runs as the user and takes the engine's place gets
+  that allowance (one port, local subnet). Seen on the X2 Elite, in a debug build: the
+  answers read from the real firewall (not stopping; open on Public and shut on Private,
+  which was this computer's real fault; shut on both, with the button for Private alone).
+  **Not tried yet:** pressing the button, Narrator, high contrast. CI publishes the
+  Native AOT build; this screen was not opened in it.
 * **Settings, About** says what NeonSift is, shows its own license, names the two things it
   uses and does not contain (with whether each is on this computer), and lists everything it
   is built from. A line opens to its license, one at a time, and to its own third-party

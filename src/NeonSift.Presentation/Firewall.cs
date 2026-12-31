@@ -28,7 +28,10 @@ public enum FirewallNets
 /// <param name="Program">The program it is about; null for a rule about any program.</param>
 /// <param name="Ports">The ports it is about, as first and last of each range; empty for any port.</param>
 /// <param name="FromPolicy">Whether the computer's administrator set it through policy, where this app cannot change it.</param>
-public sealed record FirewallRule(bool Allows, FirewallNets Nets, string? Program, IReadOnlyList<(int First, int Last)> Ports, bool FromPolicy = false)
+/// <param name="Name">What Windows lists it as.</param>
+/// <param name="Narrowed">Whether it holds only for some addresses, other than "the local network": such an allowance may not reach a phone.</param>
+public sealed record FirewallRule(
+    bool Allows, FirewallNets Nets, string? Program, IReadOnlyList<(int First, int Last)> Ports, bool FromPolicy = false, string? Name = null, bool Narrowed = false)
 {
     /// <summary>
     /// Reads a rule as Windows keeps it: a version, then <c>Name=Value</c> parts between
@@ -40,9 +43,9 @@ public sealed record FirewallRule(bool Allows, FirewallNets Nets, string? Progra
     {
         ArgumentNullException.ThrowIfNull(text);
         bool? allows = null;
-        var (active, inbound, named, elsewhere) = (false, false, false, false);
+        var (active, inbound, named, elsewhere, narrowed) = (false, false, false, false, false);
         var nets = FirewallNets.None;
-        string? program = null;
+        string? program = null, name = null;
         var ports = new List<(int, int)>();
 
         foreach (var part in text.Split('|', StringSplitOptions.RemoveEmptyEntries))
@@ -75,6 +78,12 @@ public sealed record FirewallRule(bool Allows, FirewallNets Nets, string? Progra
                 case "App":
                     program = value;
                     break;
+                case "Name":
+                    name = value;
+                    break;
+                case "RA4" or "RA6" or "RA42" or "RA62":
+                    narrowed |= !value.Equals("LocalSubnet", StringComparison.OrdinalIgnoreCase);
+                    break;
                 case "Svc" or "AppPkgId" or "LUOwn":
                     return null;
                 case "LPort" or "LPort2_10":
@@ -93,7 +102,7 @@ public sealed record FirewallRule(bool Allows, FirewallNets Nets, string? Progra
         }
 
         return allows is { } allow && active && inbound && !(named && elsewhere && ports.Count == 0)
-            ? new(allow, nets == FirewallNets.None ? FirewallNets.All : nets, program, ports, fromPolicy)
+            ? new(allow, nets == FirewallNets.None ? FirewallNets.All : nets, program, ports, fromPolicy, name, narrowed)
             : null;
     }
 
@@ -125,10 +134,13 @@ public sealed record FirewallNet(FirewallNets Net, bool On, bool BlocksAll = fal
 /// <summary>Whether Windows Firewall lets other devices reach a program, on the networks this computer is on now.</summary>
 /// <param name="Open">The kinds of network it is let through on.</param>
 /// <param name="Shut">The kinds of network it is stopped on.</param>
+/// <param name="Fixable">Those of <paramref name="Shut"/> that one added rule would open, and that this app will open: never a Public network.</param>
+/// <param name="BlocksAll">Those of <paramref name="Shut"/> where the firewall blocks every incoming connection.</param>
 /// <param name="ShutByRule">Those of <paramref name="Shut"/> where a rule blocks it, which no rule allowing it can undo.</param>
-/// <param name="Fixable">Whether a rule this app adds would open what is shut: not where everything is blocked, or policy blocks it.</param>
-/// <param name="Allowed">Every kind of network a rule of the program's own allows it on, here now or not: kept when its rules are replaced.</param>
-public sealed record FirewallCheck(FirewallNets Open, FirewallNets Shut, FirewallNets ShutByRule, bool Fixable, FirewallNets Allowed)
+/// <param name="Blocking">The names of the rules that block it, as Windows lists them.</param>
+/// <param name="LocalRulesIgnored">Whether policy has Windows ignore rules made on this computer, so adding one would do nothing.</param>
+public sealed record FirewallCheck(
+    FirewallNets Open, FirewallNets Shut, FirewallNets Fixable, FirewallNets BlocksAll, FirewallNets ShutByRule, IReadOnlyList<string> Blocking, bool LocalRulesIgnored)
 {
     /// <summary>Whether a device on some network this computer is on cannot get through.</summary>
     public bool Blocked => Shut != FirewallNets.None;
@@ -154,21 +166,27 @@ public static class Firewall
     /// What the rules mean for a program answering on a port, on each kind of network this
     /// computer is on. As Windows decides it: a firewall that is off lets everything in, one
     /// that blocks all lets nothing in, a rule that blocks beats one that allows, and what no
-    /// rule speaks of is blocked unless the firewall was told otherwise.
+    /// rule speaks of is blocked unless the firewall was told otherwise. An allowance for
+    /// some addresses only is not counted, since the phone may not be among them.
     /// </summary>
-    public static FirewallCheck Look(IEnumerable<FirewallNet> current, IEnumerable<FirewallRule> rules, string program, int port)
+    /// <param name="localRulesIgnored">
+    /// Whether policy has Windows ignore the rules made on this computer: then only the
+    /// rules policy set count, and a rule this app adds would open nothing.
+    /// </param>
+    public static FirewallCheck Look(IEnumerable<FirewallNet> current, IEnumerable<FirewallRule> rules, string program, int port, bool localRulesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(program);
-        var about = rules.Where(rule => rule.Covers(program, port)).ToList();
-        var (open, shut, byRule, fixable) = (FirewallNets.None, FirewallNets.None, FirewallNets.None, true);
+        var about = rules.Where(rule => (rule.FromPolicy || !localRulesIgnored) && rule.Covers(program, port)).ToList();
+        var (open, shut, fixable, blocksAll, byRule) = (FirewallNets.None, FirewallNets.None, FirewallNets.None, FirewallNets.None, FirewallNets.None);
+        var blocking = new List<string>();
 
         foreach (var net in current)
         {
             var here = about.Where(rule => rule.Nets.HasFlag(net.Net)).ToList();
             var blocks = here.Where(rule => !rule.Allows).ToList();
-            if (!net.On || (!net.BlocksAll && blocks.Count == 0 && (net.LetsInUnlessBlocked || here.Count > 0)))
+            if (!net.On || (!net.BlocksAll && blocks.Count == 0 && (net.LetsInUnlessBlocked || here.Any(rule => !rule.Narrowed))))
             {
                 open |= net.Net;
                 continue;
@@ -177,53 +195,43 @@ public static class Firewall
             shut |= net.Net;
             if (net.BlocksAll)
             {
-                fixable = false;
+                blocksAll |= net.Net;
             }
             else if (blocks.Count > 0)
             {
                 byRule |= net.Net;
-                // Only a block that names this program, and that policy did not set, is ours to take away.
-                fixable &= blocks.All(rule => rule.Names(program) && !rule.FromPolicy);
+                blocking.AddRange(blocks.Select(rule => rule.Name).OfType<string>());
+            }
+            else if (!localRulesIgnored && net.Net != FirewallNets.Public)
+            {
+                // A Public network is one Windows was told not to trust. Opening it is the
+                // person's own doing, in Windows, and never a side effect of one button here.
+                fixable |= net.Net;
             }
         }
 
-        var own = about.Where(rule => rule.Names(program)).ToList();
-        var allowed = own.Where(rule => rule.Allows).Aggregate(FirewallNets.None, (nets, rule) => nets | rule.Nets)
-            & ~own.Where(rule => !rule.Allows).Aggregate(FirewallNets.None, (nets, rule) => nets | rule.Nets);
-        return new(open, shut, byRule, shut != FirewallNets.None && fixable, allowed);
+        return new(open, shut, fixable, blocksAll, byRule, blocking.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), localRulesIgnored);
     }
 
     /// <summary>
-    /// The command that lets the program answer where it is stopped now: one rule, for that
-    /// program, for TCP, on those kinds of network. Where a rule of the program's own blocks
-    /// it, its rules are replaced by that one, which keeps the networks it was allowed on.
-    /// Null when there is nothing this app can do, or the program's path could not be
-    /// given to the command safely.
+    /// The command that lets the program answer where it is stopped and this app may open
+    /// it: one rule, for that program, on that TCP port, from the local network only, on
+    /// those kinds of network. It removes and changes no rule. Null when there is nothing
+    /// this app will do, or the program's path could not be given to the command safely.
     /// </summary>
-    /// <param name="systemFolder">Windows' System32 folder: the tools are run from there by their full path, never found by name.</param>
-    public static FirewallCommand? Fix(FirewallCheck check, string program, string systemFolder)
+    /// <param name="systemFolder">Windows' System32 folder: the tool is run from there by its full path, never found by name.</param>
+    public static FirewallCommand? Fix(FirewallCheck check, string program, int port, string systemFolder)
     {
         ArgumentNullException.ThrowIfNull(check);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(systemFolder);
-        if (!check.Fixable || program.Contains('"', StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var netsh = Path.Combine(systemFolder, "netsh.exe");
-        var replace = check.ShutByRule != FirewallNets.None;
-        var add = $"advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow program=\"{program}\" protocol=TCP profile={Profiles(replace ? check.Shut | check.Allowed : check.Shut)}";
-        if (!replace)
-        {
-            return new(netsh, add);
-        }
-
-        // Two steps under one permission need the command prompt, which reads %NAME% even
-        // between quotes: a path with a percent sign is not given to it.
-        return program.Contains('%', StringComparison.Ordinal) || systemFolder.Contains('%', StringComparison.Ordinal)
+        return check.Fixable == FirewallNets.None || program.Any(letter => letter == '"' || char.IsControl(letter))
             ? null
-            : new(Path.Combine(systemFolder, "cmd.exe"), $"/d /s /c \"\"{netsh}\" advfirewall firewall delete rule name=all dir=in program=\"{program}\" & \"{netsh}\" {add}\"");
+            : new(
+                Path.Combine(systemFolder, "netsh.exe"),
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow program=\"{program}\" protocol=TCP localport={port} remoteip=LocalSubnet profile={Profiles(check.Fixable)}"));
     }
 
     /// <summary>The kinds of network as the firewall's own tool takes them.</summary>

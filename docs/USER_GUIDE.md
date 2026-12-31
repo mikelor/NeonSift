@@ -360,22 +360,32 @@ shut on.
 
 Choose **Allow through Windows Firewall**. Windows asks for an administrator's permission,
 and NeonSift then adds one rule, named *NeonSift (access from other devices)*: its engine
-may answer on that kind of network. It opens nothing else. If you answer No, nothing is
-changed.
+may answer devices on the same local network, on the one port **Devices** shows, on
+Private networks (and a domain's, at work). It lets no other program through, and it
+removes and changes no rule. If you answer No, nothing is changed.
 
-* On a **Public** network, allow it only if the network is your own. Better, tell Windows
-  the network is Private (**Settings > Network & internet**, then the network's
-  properties) and look at **Devices** again.
-* If **Devices** offers no button, Windows is set to block all incoming connections or a
-  rule NeonSift cannot change blocks it; both are in **Windows Security > Firewall &
-  network protection**.
-* If **Devices** says Windows Firewall lets paired devices through and the phone still gets
-  no answer, look at a VPN or another security program on the computer: NeonSift cannot
-  see those.
+* NeonSift never opens a **Public** network, which is what Windows calls one it was not
+  told to trust, such as a café's. If the network is your own, tell Windows it is Private
+  (**Settings > Network & internet**, then the network's properties) and open **Devices**
+  again.
+* If **Devices** offers no button, it says why. Windows may be set to block all incoming
+  connections (**Windows Security > Firewall & network protection**). A rule may block
+  NeonSift: Windows adds one when its question about a program is closed or answered No,
+  **Devices** names it, and NeonSift removes no rules, so delete it yourself in **Windows
+  Defender Firewall with Advanced Security**, under **Inbound Rules**, then open
+  **Devices** again. Or the computer is looked after by someone whose settings ignore rules
+  made on it; they can allow NeonSift's engine.
+* If **Devices** says Windows Firewall is not stopping paired devices and the phone still
+  gets no answer, look at a VPN or another security program on the computer: NeonSift
+  cannot see those.
 
-Uninstalling NeonSift leaves the rule, since removing it would need an administrator. It
-names a program that is no longer there and lets nothing in; it can be deleted in
-**Windows Defender Firewall with Advanced Security**, under **Inbound Rules**.
+The rule stays when access from other devices is turned off, and when NeonSift is
+uninstalled or moved, since removing it would need an administrator. With access off
+NeonSift does not listen on the network, so the rule lets nothing in. It names the engine
+by where it is installed, a folder your own account can write to: a program run as you
+that put itself in the engine's place would get the same allowance (that port, from the
+local network). To take the rule away, delete it in **Windows Defender Firewall with
+Advanced Security**, under **Inbound Rules**.
 
 ## About NeonSift
 
