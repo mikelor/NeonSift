@@ -121,7 +121,9 @@ internal static class AlbumStore
             return null;
         }
 
-        using var command = connection.Command("INSERT INTO Albums (Name, CreatedUtc) VALUES (@name, @now) RETURNING AlbumId;", transaction);
+        // The id after the highest ever given (013), so no album gets the id of one that was deleted.
+        using var command = connection.Command(
+            "INSERT INTO Albums (AlbumId, Name, CreatedUtc) VALUES ((SELECT Highest + 1 FROM AlbumIdMark), @name, @now) RETURNING AlbumId;", transaction);
         return (long)command.With("@name", name).With("@now", now.ToDbText()).ExecuteScalar()!;
     }
 

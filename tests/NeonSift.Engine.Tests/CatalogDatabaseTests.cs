@@ -24,7 +24,7 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Equal(Migrator.Embedded.Count, database.SchemaVersion);
         // The two indexes of names keep their own tables beside them; those are the index's, not the catalog's.
         Assert.Equal(
-            ["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "LabelNames", "MarkedPhotos", "ModelFiles", "Models", "PhotoNames", "PhotoTags", "Roots", "TagIdMark", "Tags", "Volumes"],
+            ["AlbumIdMark", "AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "LabelNames", "MarkedPhotos", "ModelFiles", "Models", "PhotoNames", "PhotoTags", "Roots", "TagIdMark", "Tags", "Volumes"],
             database.Read(Tables).Where(table => !table.StartsWith("LabelNames_", StringComparison.Ordinal) && !table.StartsWith("PhotoNames_", StringComparison.Ordinal)));
         Assert.Equal("wal", database.Read(connection => Scalar(connection, "PRAGMA journal_mode;")));
     }
@@ -320,6 +320,20 @@ public sealed class CatalogDatabaseTests : IDisposable
             },
             TestContext.Current.CancellationToken);
         Assert.Equal(3L, next);
+
+        // Nor does an album get the id of one that was deleted (013), whichever way a row was put in.
+        Assert.Equal("1", upgraded.Read(connection => Scalar(connection, "SELECT Highest FROM AlbumIdMark;")));
+        var albums = await upgraded.WriteAsync(
+            (connection, transaction) =>
+            {
+                AlbumStore.Delete(connection, transaction, 1);
+                var second = AlbumStore.Create(connection, transaction, "Second", DateTimeOffset.UnixEpoch);
+                Execute(connection, transaction, "INSERT INTO Albums (AlbumId, Name, CreatedUtc) VALUES (40, 'By hand', 'now');");
+                Execute(connection, transaction, "DELETE FROM Albums WHERE AlbumId = 40;");
+                return (second, AlbumStore.Create(connection, transaction, "Third", DateTimeOffset.UnixEpoch));
+            },
+            TestContext.Current.CancellationToken);
+        Assert.Equal((2L, 41L), albums);
     }
 
     [Fact]

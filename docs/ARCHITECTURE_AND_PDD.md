@@ -1656,7 +1656,9 @@ album survives. Differences from albums:
 * **A tag's id is given once** (`012_tag_ids_once.sql`, `TagIdMark`). SQLite would give the
   next tag the id of the newest one that went, and a tag goes with its last photo; a filter
   left on or an address kept on a phone would then show another tag's photos. The highest
-  id ever given is remembered, as for photos (010).
+  id ever given is remembered, as for photos (010). Albums get the same
+  (`013_album_ids_once.sql`, `AlbumIdMark`): an album made after the newest one was deleted
+  does not get its id.
 * **A filter** (`PhotoFilter.Tags`, `tag=` in the address, several at once): a photo with
   any one of them gets through, as with cameras. It counts toward the 100 choices a filter
   may hold, and it works in an album and in a search (`ScanFilter.Only`).
