@@ -99,6 +99,8 @@ public sealed class DeviceTests : IAsyncDisposable
     [InlineData("/api/v1/roots")]
     [InlineData("/api/v1/ingestion/status")]
     [InlineData("/api/v1/devices/me")]
+    [InlineData("/api/v1/albums")]
+    [InlineData("/api/v1/assets?album=1")]
     public async Task A_device_may_look(string path)
     {
         var device = await PairAsync();
@@ -132,6 +134,14 @@ public sealed class DeviceTests : IAsyncDisposable
         { "GET", "/api/v1/lan" },
         { "GET", "/api/v1/something-added-later" },
         { "PUT", "/api/v1/assets/1" },
+
+        // Albums are viewed on a device and changed by the owner alone.
+        { "POST", "/api/v1/albums" },
+        { "PUT", "/api/v1/albums/1" },
+        { "DELETE", "/api/v1/albums/1" },
+        { "POST", "/api/v1/albums/1/photos" },
+        { "POST", "/api/v1/albums/1/photos/remove" },
+        { "GET", "/api/v1/albums/1" },
     };
 
     [Theory]
@@ -406,6 +416,12 @@ public sealed class PairingLogicTests
     [InlineData("GET", "/api/v1/assets/ids", true)]         // of the photos a device may list already
     [InlineData("GET", "/api/v1/assets/folders", true)]
     [InlineData("GET", "/api/v1/duplicates", false)]
+    [InlineData("GET", "/api/v1/albums", true)]
+    [InlineData("POST", "/api/v1/albums", false)]
+    [InlineData("PUT", "/api/v1/albums/3", false)]
+    [InlineData("DELETE", "/api/v1/albums/3", false)]
+    [InlineData("POST", "/api/v1/albums/3/photos", false)]
+    [InlineData("POST", "/api/v1/albums/3/photos/remove", false)]
     [InlineData("GET", "/api/v1/thumbs/0123456789abcdef0123456789abcdef_grid", true)]
     [InlineData("GET", "/api/v1/ingestion/events", true)]
     [InlineData("POST", "/api/v1/search", true)]

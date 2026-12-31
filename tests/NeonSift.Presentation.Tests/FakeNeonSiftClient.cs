@@ -56,6 +56,23 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
 
+    public virtual Task<IReadOnlyList<AlbumInfo>> GetAlbumsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AlbumInfo>>([]);
+
+    public virtual Task<AlbumInfo> CreateAlbumAsync(string name, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new AlbumInfo(1, name, 0, null, DateTimeOffset.UnixEpoch));
+
+    public virtual Task<AlbumInfo?> RenameAlbumAsync(long albumId, string name, CancellationToken cancellationToken = default) =>
+        Task.FromResult<AlbumInfo?>(null);
+
+    public virtual Task<bool> DeleteAlbumAsync(long albumId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+    public virtual Task<AlbumPhotosResult?> AddToAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<AlbumPhotosResult?>(null);
+
+    public virtual Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<AlbumPhotosResult?>(null);
+
     public virtual Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult<AssetDetail?>(null);
 

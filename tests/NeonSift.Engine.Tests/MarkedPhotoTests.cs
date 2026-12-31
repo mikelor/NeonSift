@@ -206,11 +206,12 @@ public sealed class MarkedPhotoTests
         await AddToAlbumAsync(harness, "Trip", "a.jpg", "b.jpg");
         await TagAsync(harness, "boat", "a.jpg");
 
-        await harness.Database.WriteAsync(
+        var album = harness.Database.Read(AlbumStore.List).Single().AlbumId;
+        await harness.Database.WriteDurablyAsync(
             (c, t) =>
             {
-                Execute(c, t, "DELETE FROM Albums;");
-                MarkedPhotoStore.Reattach(c, t);
+                Assert.True(AlbumStore.Delete(c, t, album));
+                return MarkedPhotoStore.Reattach(c, t);
             }, Token);
 
         Assert.Equal(2, harness.Counts().Assets);
@@ -267,15 +268,13 @@ public sealed class MarkedPhotoTests
         }
     }
 
-    private static Task AddToAlbumAsync(IngestionHarness harness, string album, params string[] names) => harness.Database.WriteAsync(
+    // Through the store the engine's endpoints use, so every case here is a case of a real album.
+    private static Task AddToAlbumAsync(IngestionHarness harness, string album, params string[] names) => harness.Database.WriteDurablyAsync(
         (c, t) =>
         {
-            Execute(c, t, $"INSERT INTO Albums (Name, CreatedUtc) VALUES ('{album}', 'now');");
-            foreach (var name in names)
-            {
-                var photo = MarkedPhotoStore.Mark(c, t, harness.Asset(name)!.AssetId);
-                Execute(c, t, $"INSERT INTO AlbumPhotos (AlbumId, PhotoId, AddedUtc) SELECT AlbumId, {photo}, 'now' FROM Albums WHERE Name = '{album}';");
-            }
+            var made = AlbumStore.Create(c, t, album, DateTimeOffset.UtcNow)!.Value;
+            Assert.Equal((names.Length, 0, 0), AlbumStore.Add(c, t, made, names.Select(name => harness.Asset(name)!.AssetId), DateTimeOffset.UtcNow));
+            return made;
         }, Token);
 
     private static Task TagAsync(IngestionHarness harness, string tag, string name) => harness.Database.WriteAsync(
@@ -286,9 +285,15 @@ public sealed class MarkedPhotoTests
             Execute(c, t, $"INSERT INTO PhotoTags (TagId, PhotoId) SELECT TagId, {photo} FROM Tags WHERE Name = '{tag}';");
         }, Token);
 
-    /// <summary>The photos an album shows, by name within the photo folder.</summary>
-    private static List<string> Album(IngestionHarness harness, string album) => Names(harness,
-        $"SELECT PhotoId FROM AlbumPhotos JOIN Albums USING (AlbumId) WHERE Name = '{album}'");
+    /// <summary>The photos an album shows, by name within the photo folder: what the photo list gives with the album as its filter, and what the album counts.</summary>
+    private static List<string> Album(IngestionHarness harness, string album) => harness.Database.Read(connection =>
+    {
+        var row = AlbumStore.List(connection).Single(listed => listed.Name == album);
+        var shown = AssetStore.ListFiltered(connection, new NeonSift.Contracts.PhotoFilter(Album: row.AlbumId));
+        Assert.Equal(row.Photos, shown.Length);
+        Assert.Equal(shown.Length == 0, row.CoverAssetId is null);
+        return shown.Select(id => Path.GetRelativePath(harness.Root.RelativePath, AssetStore.GetListing(connection, id)!.RelativePath)).Order(StringComparer.Ordinal).ToList();
+    });
 
     private static List<string> Tagged(IngestionHarness harness, string tag) => Names(harness,
         $"SELECT PhotoId FROM PhotoTags JOIN Tags USING (TagId) WHERE Name = '{tag}'");

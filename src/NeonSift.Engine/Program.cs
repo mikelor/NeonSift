@@ -97,6 +97,7 @@ api.MapSystemEndpoints();
 api.MapRootEndpoints();
 api.MapIngestionEndpoints();
 api.MapAssetEndpoints();
+api.MapAlbumEndpoints();
 api.MapSearchEndpoints();
 api.MapDeviceEndpoints();
 

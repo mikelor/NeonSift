@@ -27,6 +27,31 @@ public sealed class CatalogDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task What_a_person_made_waits_for_the_disk_and_nothing_else_does()
+    {
+        // 1 is NORMAL: the last writes can be lost in a power cut, which a scan repairs. 2 is
+        // FULL: the commit is on the disk before the write is answered.
+        await using var database = Open();
+        static string Mode(SqliteConnection connection, SqliteTransaction transaction)
+        {
+            using var command = connection.Command("PRAGMA synchronous;", transaction);
+            return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)!;
+        }
+
+        Assert.Equal("1", await database.WriteAsync(Mode, TestContext.Current.CancellationToken));
+        Assert.Equal("2", await database.WriteDurablyAsync(Mode, TestContext.Current.CancellationToken));
+        Assert.Equal("1", await database.WriteAsync(Mode, TestContext.Current.CancellationToken));
+
+        // Also after one that failed, and its failure reaches the caller as any other does.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => database.WriteDurablyAsync<int>(
+            (_, _) => throw new InvalidOperationException("no"), TestContext.Current.CancellationToken));
+        Assert.Equal("1", await database.WriteAsync(Mode, TestContext.Current.CancellationToken));
+        var before = database.WriteVersion;
+        await database.WriteDurablyAsync((_, _) => 0, TestContext.Current.CancellationToken);
+        Assert.Equal(before + 1, database.WriteVersion);
+    }
+
+    [Fact]
     public async Task Reopening_keeps_the_data_and_applies_nothing()
     {
         await using (var first = Open())

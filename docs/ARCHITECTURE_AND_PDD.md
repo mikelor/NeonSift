@@ -361,6 +361,10 @@ API sketch (versioned under `/api/v1`):
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
 | `GET /assets/ids?from=…&to=…&skip=…&take=…` | The identifiers alone of the photos of that same list from one photo to another, same filters and order, at most 50,000 to an answer: what a selection from one photo to another holds (9). Where the two photos are is looked up in the same reading as the identifiers; `skip` counts within the stretch. Each answer carries a `revision` that is another one when the list is, and names in `notListed` those of the two the list does not hold. Without `from` and `to` it is the whole list |
 | `GET /assets/batch?id=…&id=…` | Photos by identifier, as a page gives them, at most 200: what a copy of selected photos needs of the ones the app holds only by identifier (9) |
+| `GET /albums` | Every album by name: its id, name, how many of its photos are in the library now, and the newest of them as its cover. The photos of one are `GET /assets?album=…`, with any other filter (8.5) |
+| `POST /albums`, `PUT /albums/{id}` | Make an album, or rename one: `{ "name": … }`, up to 100 characters, no control characters, spaces around it dropped. A name another album has, whatever the case of its letters, is refused with 409 `name_taken` |
+| `DELETE /albums/{id}` | Deletes the album and nothing else: no photo, no file, no other album |
+| `POST /albums/{id}/photos`, `POST /albums/{id}/photos/remove` | Put photos in, or take them out: `{ "assetIds": [ … ] }`, up to 50,000 in one request. The answer says how many changed, how many were so already (a photo is in an album once) and how many the library does not hold, with the album as it is now. Only the owner may change an album; a paired device may list them (6.3) |
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
@@ -405,8 +409,8 @@ As built in sprint 10 (LAN access and pairing):
   403 and nothing more.
 * **Two callers.** The *owner* holds the launch token and is only ever on loopback. A
   *device* holds its own token. The engine lets a device read and search (an explicit list
-  in `TokenGate.DeviceMay`: system, volumes, folders, photos, thumbnails, ingestion status
-  and events, search, and its own entry); everything else is 403, so an endpoint added
+  in `TokenGate.DeviceMay`: system, volumes, folders, photos, the list of albums,
+  thumbnails, ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
   later is closed to devices until it is put on the list.
 * **The engine's LAN listener** (`https://<any address>:7311`, `Engine:Lan:Port`) takes
   device tokens and the pairing claim, and nothing else: the launch token is refused there
@@ -1575,8 +1579,23 @@ over 100,000 photos, spread through a scan that decodes every one of them.
 photos, and two choices rested on that:
 
 * `synchronous = NORMAL` can lose the last writes in a power cut. A scan repairs that for
-  photos and nothing would for an album, so what a person makes has to be written durably
-  (#170). No endpoint that stores an album or a tag ships before that is done.
+  photos and nothing would for an album, so what a person makes is written durably
+  (`CatalogDatabase.WriteDurablyAsync`, #170): the one writer sets `synchronous = FULL` for
+  that transaction and puts `NORMAL` back, so the commit is on the disk before the request is
+  answered and a scan's writes stay as fast as they were. Every endpoint that changes an
+  album goes through it, and those for tags will.
+
+**Albums in the engine** (v0.2, `AlbumStore`, `AlbumEndpoints`, #170). An album is a name and
+marked photos. Names are unique whatever the case of their letters, and an album may be
+renamed to its own name written another way. A photo is in an album once however often it is
+added. An album is one more part of a `PhotoFilter` (`Album`), so its photos are the photo
+list: pages, identifiers for a selection, months, the other filters with it. The count and the
+cover are of the photos that have a row in the catalog now; one whose file is nowhere is
+remembered and not shown, as the table above says. A search in an album reads which photos it
+holds when it is asked (`ScanFilter.Only`), since that is not in the search index. Deleting
+an album removes its rows and nothing else; a photo that was only in it stops being
+remembered at the next `Reattach`. Not built here: the Albums screen (#171), album names in
+search (#173), export (#174).
 * Migrations take no copy of the catalog first. 006 and 007 do not need one: each is one
   transaction, and a v0.1 catalog holds nothing that cannot be made again. A later migration
   that touches albums or tags should make a copy.

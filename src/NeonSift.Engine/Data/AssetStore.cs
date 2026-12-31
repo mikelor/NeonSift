@@ -563,6 +563,13 @@ internal static class AssetStore
             command.With("@to", to.ToString("yyyy-MM-dd'T~'", CultureInfo.InvariantCulture));
         }
 
+        if (filter.Album is { } album)
+        {
+            // The photos of the album that are in the catalog now; one whose file is nowhere is remembered and not shown.
+            sql.Append(" AND AssetId IN (SELECT m.AssetId FROM AlbumPhotos p JOIN MarkedPhotos m ON m.PhotoId = p.PhotoId WHERE p.AlbumId = @album AND m.AssetId IS NOT NULL)");
+            command.With("@album", album);
+        }
+
         command.CommandText = sql.Append(" ORDER BY " + Taken + " DESC, AssetId DESC;").ToString();
         return command;
     }

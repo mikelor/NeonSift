@@ -29,9 +29,9 @@ internal static class AssetEndpoints
     private static async Task<Results<Ok<AssetPage>, JsonHttpResult<ApiError>>> ListAssetsAsync(
         CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, CancellationToken cancellationToken,
         int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);
@@ -64,9 +64,9 @@ internal static class AssetEndpoints
         CatalogDatabase database, FilteredLists filtered,
         int skip = 0, int take = 100, long? from = null, long? to = null,
         Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);

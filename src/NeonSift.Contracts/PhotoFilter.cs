@@ -17,13 +17,15 @@ namespace NeonSift.Contracts;
 /// </param>
 /// <param name="CapturedFrom">Only photos taken on or after this day, by the camera's clock. Photos with no capture date are left out.</param>
 /// <param name="CapturedTo">Only photos taken on or before this day. Photos with no capture date are left out.</param>
+/// <param name="Album">Only photos in this album (<see cref="AlbumInfo.AlbumId"/>). An album there is not holds none.</param>
 public sealed record PhotoFilter(
     IReadOnlyList<Guid>? Volumes = null,
     string? Folder = null,
     IReadOnlyList<string>? Cameras = null,
     IReadOnlyList<string>? FileTypes = null,
     DateOnly? CapturedFrom = null,
-    DateOnly? CapturedTo = null)
+    DateOnly? CapturedTo = null,
+    long? Album = null)
 {
     /// <summary>The one of <see cref="FileTypes"/> that means a RAW file of any kind.</summary>
     public const string AnyRaw = "raw";
@@ -54,7 +56,8 @@ public sealed record PhotoFilter(
         && Cameras.SequenceEqual(other.Cameras, StringComparer.Ordinal)
         && FileTypes.SequenceEqual(other.FileTypes, StringComparer.Ordinal)
         && CapturedFrom == other.CapturedFrom
-        && CapturedTo == other.CapturedTo;
+        && CapturedTo == other.CapturedTo
+        && Album == other.Album;
 
     public override int GetHashCode()
     {
@@ -72,6 +75,7 @@ public sealed record PhotoFilter(
 
         hash.Add(CapturedFrom);
         hash.Add(CapturedTo);
+        hash.Add(Album);
         return hash.ToHashCode();
     }
 }

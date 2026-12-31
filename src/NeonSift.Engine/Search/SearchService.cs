@@ -144,6 +144,18 @@ internal sealed partial class SearchService(
             return Found([], snapshot, started);       // no searchable photo is on those volumes, or from those cameras
         }
 
+        if (photos.Album is { } album)
+        {
+            // Read now and not kept: an album changes when a person says so, and the next search is of what it holds then.
+            var inAlbum = database.Read(connection => AlbumStore.AssetIds(connection, album));
+            if (inAlbum.Count == 0)
+            {
+                return Found([], snapshot, started);
+            }
+
+            filter = filter with { Only = inAlbum };
+        }
+
         filter = filter with { ExceptAssetId = except, MinScore = minScore };
         var scored = snapshot.Scan(query, Math.Clamp(request.TopK, 1, MaxTopK), filter);
         if (scored.Length == 0)

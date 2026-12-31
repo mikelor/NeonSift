@@ -94,6 +94,29 @@ public interface INeonSiftClient
     /// <param name="folder">Relative to the volume; null or empty for its top level.</param>
     Task<IReadOnlyList<string>> GetSubfoldersAsync(Guid volumeId, string? folder, CancellationToken cancellationToken = default);
 
+    /// <summary>Every album, by name. The photos of one are <see cref="GetAssetsAsync"/> with <see cref="PhotoFilter.Album"/>.</summary>
+    Task<IReadOnlyList<AlbumInfo>> GetAlbumsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Makes an album. Only the owner may; a paired device is refused.</summary>
+    /// <exception cref="NeonSiftApiException">The name cannot be an album's (<c>invalid_name</c>), or an album has it already (<c>name_taken</c>).</exception>
+    Task<AlbumInfo> CreateAlbumAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>Gives an album another name. Null when there is no such album.</summary>
+    /// <exception cref="NeonSiftApiException">As for <see cref="CreateAlbumAsync"/>.</exception>
+    Task<AlbumInfo?> RenameAlbumAsync(long albumId, string name, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes an album. No photo and no file is touched. False when there was no such album.</summary>
+    Task<bool> DeleteAlbumAsync(long albumId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Puts photos in an album, at most <see cref="AlbumPhotosRequest.MaxPhotos"/> in one
+    /// request; one that is in it already stays in it once. Null when there is no such album.
+    /// </summary>
+    Task<AlbumPhotosResult?> AddToAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Takes photos out of an album; they and their files stay as they are. Null when there is no such album.</summary>
+    Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
+
     /// <summary>One photo with the detail the inspector shows, or null when there is no such photo.</summary>
     Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default);
 

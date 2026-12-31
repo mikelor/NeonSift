@@ -111,6 +111,23 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
         return await write.Completion.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The same, for what a person made: an album, a tag. When this returns, the write is on
+    /// the disk and a power cut does not take it. Everything else in the catalog can be made
+    /// again from the photos and is written the fast way (<c>synchronous = NORMAL</c>), which
+    /// can lose the last writes; these cannot be made again, so this one waits for the disk
+    /// (<c>FULL</c>, for this transaction only). It costs a few milliseconds, once per thing a
+    /// person does.
+    /// </summary>
+    public async Task<T> WriteDurablyAsync<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+
+        var write = new PendingWrite<T>(work, cancellationToken) { IsDurable = true };
+        await _writes.Writer.WriteAsync(write, cancellationToken).ConfigureAwait(false);
+        return await write.Completion.ConfigureAwait(false);
+    }
+
     /// <inheritdoc cref="WriteAsync{T}"/>
     public Task WriteAsync(Action<SqliteConnection, SqliteTransaction> work, CancellationToken cancellationToken) =>
         WriteAsync(
@@ -150,8 +167,25 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
         {
             try
             {
-                using var transaction = _writer.BeginTransaction();
-                write.Run(_writer, transaction, _committed);
+                // Set outside the transaction, where SQLite takes it, and put back whatever happens:
+                // the next write is a scan's again.
+                if (write.IsDurable)
+                {
+                    Execute(_writer, "PRAGMA synchronous = FULL;");
+                }
+
+                try
+                {
+                    using var transaction = _writer.BeginTransaction();
+                    write.Run(_writer, transaction, _committed);
+                }
+                finally
+                {
+                    if (write.IsDurable)
+                    {
+                        Execute(_writer, "PRAGMA synchronous = NORMAL;");
+                    }
+                }
             }
             catch (SqliteException ex)
             {
@@ -165,6 +199,9 @@ internal sealed partial class CatalogDatabase : IAsyncDisposable
 
     private abstract class PendingWrite
     {
+        /// <summary>Whether the write waits for the disk (<see cref="WriteDurablyAsync{T}"/>).</summary>
+        public bool IsDurable { get; init; }
+
         public abstract void Run(SqliteConnection connection, SqliteTransaction transaction, Action committed);
 
         public abstract void Fail(Exception exception);
