@@ -151,6 +151,10 @@ public sealed class DeviceTests : IAsyncDisposable
         { "POST", "/api/v1/tags/1/photos/remove" },
         { "PUT", "/api/v1/tags/1" },
         { "DELETE", "/api/v1/tags/1" },
+
+        // The file of albums and tags names every marked photo's folder, and reading one in changes them.
+        { "GET", "/api/v1/keep/export" },
+        { "POST", "/api/v1/keep/import" },
     };
 
     [Theory]

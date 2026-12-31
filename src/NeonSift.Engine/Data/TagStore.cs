@@ -169,6 +169,31 @@ internal static class TagStore
         return (DropIfUnused(connection, transaction, tagId.Value) ? null : tagId, added, already, notFound);
     }
 
+    /// <summary>Puts a tag on marked photos, making the tag if there is none of that name: for a file read back in (<see cref="KeepStore"/>).</summary>
+    /// <returns>Whether the tag was made, and how many of the photos did not have it.</returns>
+    public static (bool Made, int Added) AddMarked(SqliteConnection connection, SqliteTransaction transaction, string name, IReadOnlyList<long> photoIds)
+    {
+        var tagId = Named(connection, name, transaction);
+        var made = tagId is null;
+        if (made)
+        {
+            using var create = connection.Command("INSERT INTO Tags (TagId, Name) VALUES ((SELECT Highest + 1 FROM TagIdMark), @name) RETURNING TagId;", transaction);
+            tagId = (long)create.With("@name", name).ExecuteScalar()!;
+        }
+
+        using var insert = connection.Command("INSERT INTO PhotoTags (TagId, PhotoId) VALUES (@tag, @photo) ON CONFLICT DO NOTHING;", transaction);
+        insert.With("@tag", tagId!.Value);
+        var photo = insert.Parameters.Add("@photo", SqliteType.Integer);
+        var added = 0;
+        foreach (var photoId in photoIds)
+        {
+            photo.Value = photoId;
+            added += insert.ExecuteNonQuery();
+        }
+
+        return (made, added);
+    }
+
     /// <summary>
     /// Takes a tag off photos. The photos and their files stay as they are. Taken off its last
     /// photo, the tag is gone; one still on a photo whose file is nowhere stays, and counts none.

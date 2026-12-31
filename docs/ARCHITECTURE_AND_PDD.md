@@ -366,6 +366,7 @@ API sketch (versioned under `/api/v1`):
 | `DELETE /albums/{id}` | Deletes the album and nothing else: no photo, no file, no other album |
 | `POST /albums/{id}/photos`, `POST /albums/{id}/photos/remove` | Put photos in, or take them out: `{ "assetIds": [ … ] }`, up to 50,000 in one request. The answer says how many changed, how many were so already (a photo is in an album once) and how many the library does not hold, with the album as it is now. Only the owner may change an album; a paired device may list them (6.3) |
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
+| `GET /keep/export`, `POST /keep/import` | Albums and tags as one JSON file, and such a file read back in (F2.14, 8.5). The engine is given the file's text and never a path. Only for the owner's app on the same machine: any other caller gets 403 `local_only` |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
 | `GET /ingestion/events` | SSE stream of ingestion status |
@@ -1596,7 +1597,8 @@ selection, months, the other filters with it. A search in an album reads which p
 holds when it is asked (`ScanFilter.Only`), since that is not in the search index. Deleting
 an album removes its rows and nothing else; a photo that was only in it stops being
 remembered at the next `Reattach`. The screens are below (`AlbumsPage`, #171). An album's
-name is found by a search (the index of names, below). Not built yet: export (#174).
+name is found by a search (the index of names, below). Export is below (the file of albums
+and tags).
 
 * **Names** are unique whatever the case of their letters, and an album may be renamed to
   its own name written another way. The engine compares them itself, in normalization form
@@ -1688,6 +1690,82 @@ The first page with a tag misses the 10 ms target for a page in section 5.2, as 
 page of most filters does, and for the same reason: the filtered library is listed once and
 kept until the catalog is next written. A request names at most 50,000 photos, so the
 slowest tag write is under a second.
+
+**The file of albums and tags** (v0.2, `KeepStore`, `KeepEndpoints`, `KeepFile`, #174;
+F2.14). Everything a person made, as one JSON file, so that it does not depend on
+`catalog.db`. `GET /keep/export` gives the file's text and `POST /keep/import` takes it;
+the Windows app (`KeepActions`, on the Albums screen) asks the person where, with Windows'
+own pickers, and reads and writes the file itself. The engine is never given a path, and
+writes nothing anywhere but the catalog.
+
+* **The format** (`"format": "neonsift-albums-and-tags"`, `"version": 1`, indented, UTF-8
+  without a byte order mark, names in their own letters):
+  `volumes` (a number used inside the file, the drive's label, serial number, size, volume
+  path and catalog id), `photos` (a number used inside the file, the drive's number, the
+  path on that drive, the content hash as 32 hexadecimal digits or nothing when the file
+  was never read), `albums` (name, when it was made, the numbers of its photos) and `tags`
+  (name, the numbers of its photos). Only marked photos that are in an album or have a tag
+  are written, with the place and content `MarkedPhotos` holds for them, so a photo whose
+  folder was removed is written too. A newer `version` than the engine knows is refused; a
+  later version that only adds fields keeps the number.
+* **Which drive.** A catalog gives a drive an id of its own (`Guid.NewGuid()`), so a new
+  catalog knows the same drive by another. A drive of the file is the catalog's drive with
+  the same id; else the one with the same volume path; else the only one with the same
+  serial number and label (and size, where both have one). A drive that matches none is
+  not known.
+* **Which photo**, by the rules of `MarkedPhotoStore.Reattach`, in the same order: the
+  asset in the same place with the same content (or in the same place at all when the file
+  has no hash for it, or when that asset is marked already, which is the catalog having
+  followed the photo since); else an asset with the same content anywhere, the same drive
+  first, each asset for one photo of the file; else the asset in the same place with other
+  content, once nothing on that drive waits to be hashed. A photo that is none of these and
+  whose drive is known becomes a marked photo with no asset, which the next scan finds as
+  it finds any marked photo whose folder was removed. One on a drive that is not known
+  cannot wait (`MarkedPhotos.VolumeId` is a drive of the catalog): it is counted and named,
+  and reading the file in again after its folder is added finds it.
+* **What is changed.** Albums and tags are found by name with the engine's own comparison,
+  and made when there is none, an album with the time the file gives. Memberships are added
+  and none is taken away; nothing is renamed or deleted. So a second read of the same file
+  adds nothing (waiting marks are found again by drive, path and hash), and a file from
+  last month does not undo this month's work. A tag none of whose photos could be placed is
+  not made, since a tag exists while it is on a photo. It is one transaction: a file with
+  anything wrong in it (`KeepStore.Problem`) changes nothing and is refused with 400
+  `invalid_file` and a sentence for the person.
+* **The answer** (`KeepImportResult`) counts albums and tags made and already there, the
+  photos found, waiting and left out, and names up to 200 of each of the last two by drive
+  label and path. The app shows it (`KeepText.Result`).
+* **Limits.** 200,000 photos, 10,000 albums and as many tags in a file, and 64 MB of text;
+  more is refused before anything is read in.
+* **Who may.** The owner's app on the engine's machine only (`SystemEndpoints.AtTheComputer`:
+  the owner's token, a loopback address, and no `Origin` or `Sec-Fetch-Site` header, as for
+  the firewall rule). The routes are not in `TokenGate.DeviceMay`. The file names every
+  marked photo's folder and file, which a paired device is otherwise shown only photo by
+  photo, and reading one in changes albums and tags, which a paired device may not
+  (decision 11).
+* **A watched folder.** The save picker starts in Documents. When the place chosen is in a
+  watched folder (`KeepText.WatchedFolder`), the app asks before it writes, and removes the
+  empty file the picker made when the answer is no (principle: no writes into photo
+  folders unless asked). The scanner takes no `.json` file for a photo.
+
+Measured 2026-12-31 on the X2 Elite (`measure-keep` in `NeonSift.Benchmarks`), a made-up
+catalog of 100,000 photos with 50 albums of 400 and 501 tags (one on 50,000), 62,985
+photos in them, read from and written to the catalog directly (no request); writes wait
+for the disk:
+
+| | |
+|---|---|
+| Gather what the file holds | 0.11 s |
+| Write it as JSON (9.2 MB before indenting) | 32 ms |
+| Read the JSON and check it | 60 to 76 ms |
+| Read it in, everything already there | 1.3 to 1.5 s |
+| Read it in, every album and tag gone (120,000 memberships put back) | 1.4 to 1.5 s |
+| Read it in, no photo of it in the catalog (62,985 wait) | 0.84 s |
+| The same again | 0.53 s |
+
+Reading in holds the catalog's one writer for that time, so a scan waits for it. The first
+measurement did not finish in ten minutes: whether a drive still had files to hash was
+asked for every photo, by a scan of every asset, and each waiting photo was looked for
+among all that wait. Both are now read once (`KeepStore.Finder`).
 
 **The index of names** (v0.2, `011_name_index.sql`, `NameStore`, #164, #165, #173; F2.1).
 Two FTS5 tables with the trigram tokenizer and `remove_diacritics 1`: `PhotoNames` holds

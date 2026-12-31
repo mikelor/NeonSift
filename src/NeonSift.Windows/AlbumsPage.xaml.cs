@@ -30,6 +30,10 @@ public sealed partial class AlbumsPage : UserControl
         InitializeComponent();
         Title.Text = AlbumsText.Title;
         New.Content = NewHere.Content = AlbumsText.NewAlbum;
+        Keep.Content = KeepText.Command;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Keep, KeepText.CommandName);
+        KeepExport.Text = KeepText.ExportCommand;
+        KeepImport.Text = KeepText.ImportCommand;
 
         // Raised on another thread, and for as long as the app runs: this screen listens only while it is shown.
         // A scan changes what an album shows: a cover gets its picture, a file goes missing or comes back.
@@ -292,6 +296,58 @@ public sealed partial class AlbumsPage : UserControl
         (Opened.Visibility, List.Visibility) = (Visibility.Collapsed, Visibility.Visible);
         New.Focus(FocusState.Programmatic);     // until the album left is laid out again
         _ = ListAsync(focus, keyboard: true);
+    }
+
+    // ---- to a file, and from one ----
+
+    private bool _keeping;      // one picker at a time
+
+    private async void OnExport(object sender, RoutedEventArgs e)
+    {
+        if (_keeping || AlbumDialogs.IsOpen)
+        {
+            return;
+        }
+
+        (_keeping, Keep.IsEnabled) = (true, false);
+        try
+        {
+            if (await KeepActions.ExportAsync(XamlRoot, Backend) is { } said)
+            {
+                Live.Say(Said, said);
+                ToolTipService.SetToolTip(Said, said);      // a path is long, and the line has one row
+            }
+        }
+        finally
+        {
+            (_keeping, Keep.IsEnabled) = (false, true);
+        }
+    }
+
+    private async void OnImport(object sender, RoutedEventArgs e)
+    {
+        if (_keeping || AlbumDialogs.IsOpen)
+        {
+            return;
+        }
+
+        (_keeping, Keep.IsEnabled) = (true, false);
+        try
+        {
+            if (await KeepActions.ImportAsync(XamlRoot, Backend, working => Live.Say(Said, working)) is var (said, changed))
+            {
+                Live.Say(Said, said);
+                ToolTipService.SetToolTip(Said, said);
+                if (changed)
+                {
+                    await ListAsync();
+                }
+            }
+        }
+        finally
+        {
+            (_keeping, Keep.IsEnabled) = (false, true);
+        }
     }
 
     // ---- making, renaming, deleting ----

@@ -117,6 +117,19 @@ public interface INeonSiftClient
     /// <summary>Takes photos out of an album; they and their files stay as they are. Null when there is no such album.</summary>
     Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every album and tag as a file's text (<see cref="KeepFile"/>, JSON), to be saved where
+    /// the person says. Only from the machine the engine runs on.
+    /// </summary>
+    Task<string> ExportKeepAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads such a file's text back in. Nothing the library has is removed or renamed, and
+    /// reading the same file again adds nothing. Only from the machine the engine runs on.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The text is not such a file, or something in it is wrong (<c>invalid_file</c>); nothing was read in.</exception>
+    Task<KeepImportResult> ImportKeepAsync(string file, CancellationToken cancellationToken = default);
+
     /// <summary>Every tag, by name. The photos of one are <see cref="GetAssetsAsync"/> with <see cref="PhotoFilter.Tags"/>; a photo's own tags are in <see cref="AssetDetail.Tags"/>.</summary>
     Task<IReadOnlyList<TagInfo>> GetTagsAsync(CancellationToken cancellationToken = default);
 

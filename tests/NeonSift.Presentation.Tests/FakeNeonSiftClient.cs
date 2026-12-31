@@ -90,6 +90,11 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual Task<bool> DeleteTagAsync(long tagId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
+    public virtual Task<string> ExportKeepAsync(CancellationToken cancellationToken = default) => Task.FromResult("{}");
+
+    public virtual Task<KeepImportResult> ImportKeepAsync(string file, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new KeepImportResult(0, 0, 0, 0, 0, 0, 0, 0, 0, [], []));
+
     public virtual Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult<AssetDetail?>(null);
 

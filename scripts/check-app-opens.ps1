@@ -554,7 +554,7 @@ try {
     $app = Start-App $exe $data
     [void] (Wait-Words $app (@('All photos', '3 photos') + $names))
     Select-Named $app 'Albums'
-    Wait-Named $app 'No albums yet', 'New album'
+    Wait-Named $app 'No albums yet', 'New album', 'Export albums and tags, or read them in from a file'
     Invoke-Named $app 'New album'
     Wait-Named $app 'Name', 'Make album', 'Cancel'
     (Find-Named $app 'Name').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Checked')

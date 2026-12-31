@@ -228,6 +228,47 @@ In the Windows app:
 On a phone or in a browser an open photo shows its tags, and **Tag** is among the filters.
 Tags are added and removed in the Windows app only.
 
+## Keeping your albums and tags safe
+
+Your albums and tags are the one thing in NeonSift's data folder that NeonSift cannot make
+again from your photos. Everything else there, it builds again by reading the folders you
+added. So export them to a file now and then, and keep the file where you keep your other
+backups.
+
+In the Windows app, open **Albums** and choose **Export or read in** above the albums:
+
+* **Export albums and tags…** asks where to save and writes one file there, named
+  `NeonSift albums and tags` with the day's date, ending in `.json`. NeonSift suggests no
+  photo folder. If you pick a place inside a folder NeonSift watches, it asks before it
+  saves there; the file is not a photo and does not show up in the library. Nothing but
+  that file is written, and your photos are not read or changed.
+* **Read albums and tags from a file…** asks for such a file and puts back what it holds.
+  Albums and tags are told by name, whatever the capitals: one you still have keeps
+  everything it has and gets back what it lacks, one you do not have is made. Nothing is
+  renamed, emptied or removed, so reading the same file twice changes nothing more.
+
+It works in the library the file came from, and in a new one: after `catalog.db` was
+deleted, on a new installation, or on another computer that has the same photos. Add your
+photo folders in **Settings**, **Folders**, as you had them, and read the file in. It does
+not matter which you do first.
+
+NeonSift finds each photo by where it was, and by its content when it has been moved or
+renamed since. When it has finished, it says what it did, and names:
+
+* **Photos that are not in the library now.** Their places in albums and under tags are
+  kept, and they come back by themselves when their folder is added or their drive is
+  connected and NeonSift has read the files. Until then they are not shown or counted.
+* **Photos that were left out.** They were on a drive this library has no folder on yet,
+  and no photo here holds the same picture. Add the folder, then read the file in again.
+
+The file is plain text that other programs can read: the drives by name, each photo by its
+drive, its path on that drive and a fingerprint of its content, then each album and each
+tag with its photos. It holds no pictures. It does hold the names of your folders and
+files, so keep it as you would keep a list of them.
+
+This is done at the computer NeonSift runs on. A phone or a browser on another device can
+neither export nor read in.
+
 ## Search and the search model
 
 Type what you are looking for in the box above the grid: *dog on a beach*, *red car at
@@ -449,7 +490,7 @@ Explorer's address bar):
 
 | In it | What it is |
 |---|---|
-| `catalog.db` | The catalog: what was found, where, and what is known about each photo |
+| `catalog.db` | The catalog: what was found, where, and what is known about each photo, and your albums and tags |
 | `thumbs` | The small copies used for browsing |
 | `models` | The search model, once it is downloaded or you have put it there |
 | `model-declined.txt` | That you said "not now" to the search model, so NeonSift does not bring it up again by itself |
@@ -462,6 +503,13 @@ Explorer's address bar):
 
 As a guide to size: 100,000 photos need about 7 GB here, most of it the small copies,
 plus the model.
+
+**What to back up.** Your photos, which are not in this folder and which NeonSift never
+changes; and the file from **Export albums and tags…** (see *Keeping your albums and tags
+safe*). The rest of this folder can be made again: the catalog and the small copies by
+adding your folders, which takes as long as it did the first time, and the model by
+downloading it. Paired devices have to be paired again. Backing up the whole folder while
+NeonSift is closed keeps all of it, and is the quicker way back when you have room for it.
 
 ## Removing everything
 
