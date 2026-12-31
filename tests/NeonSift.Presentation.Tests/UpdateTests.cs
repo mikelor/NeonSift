@@ -44,11 +44,16 @@ public sealed class UpdateTests : IDisposable
     [InlineData("0.2.0", "v0.10", 1)]            // by number, not by letter
     [InlineData("0.2.0", "1.0", 1)]
     [InlineData("0.2.0", "v0.2", 0)]             // the same version, said shorter
-    [InlineData("0.2.0", "V0.2.0.0", 0)]
+    [InlineData("0.2.0", "V0.2.0", 0)]
     [InlineData("0.2.0", "0.2.0+build.7", 0)]
     [InlineData("0.2.0", "v0.1", -1)]
     [InlineData("0.2.0", "v0.1.9", -1)]
     [InlineData("0.2.0", "v0.2-rc1", -1)]        // before the version it leads to
+    [InlineData("0.3.0-rc.1", "v0.3.0-rc.2", 1)] // pre-releases are in order among themselves
+    [InlineData("0.3.0-rc.2", "v0.3.0-rc.10", 1)]
+    [InlineData("0.3.0-rc.1", "v0.3", 1)]
+    [InlineData("0.3.0-rc.1", "v0.3.0-rc.1+build.7", 0)]
+    [InlineData("0.2.0", "1.99999999999", 1)]    // a large number is still a number
     public void A_release_is_newer_the_same_or_older_by_its_numbers(string mine, string theirs, int expected) =>
         Assert.Equal(expected, Math.Sign(ReleaseVersion.Parse(theirs)!.CompareTo(ReleaseVersion.Parse(mine))));
 
@@ -63,16 +68,20 @@ public sealed class UpdateTests : IDisposable
     [InlineData("1.x")]
     [InlineData("-1.2")]
     [InlineData("1.2-")]
-    [InlineData("1.99999999999")]
+    [InlineData("1.2.3.4")]                       // Semantic Versioning has three numbers
+    [InlineData("01.2.0")]                        // and no zeros in front of them
+    [InlineData("1.2.0-rc..1")]
     [InlineData("１.２")]                          // digits, but not these
     public void What_is_not_a_version_is_none(string? text) => Assert.Null(ReleaseVersion.Parse(text));
 
     [Fact]
     public void A_version_says_itself_as_a_person_would_and_knows_a_pre_release()
     {
-        Assert.Equal("0.2", ReleaseVersion.Parse("v0.2.0")!.ToString());
-        Assert.Equal("1.0", ReleaseVersion.Parse("1")!.ToString());
+        Assert.Equal("0.2.0", ReleaseVersion.Parse("v0.2")!.ToString());
+        Assert.Equal("1.0.0", ReleaseVersion.Parse("1")!.ToString());
         Assert.Equal("1.4.1", ReleaseVersion.Parse("v1.4.1")!.ToString());
+        Assert.Equal("0.3.0-rc.1", ReleaseVersion.Parse("v0.3-rc.1+build.7")!.ToString());
+        Assert.Equal(ReleaseVersion.Parse("v0.3-rc.1"), ReleaseVersion.Parse(ReleaseVersion.Parse("v0.3-rc.1")!.ToString()));
         Assert.True(ReleaseVersion.Parse("v0.3-beta.2")!.IsPreRelease);
         Assert.False(ReleaseVersion.Parse("v0.3")!.IsPreRelease);
         Assert.Equal(ReleaseVersion.Parse("0.2"), ReleaseVersion.Parse("v0.2.0"));
@@ -197,7 +206,7 @@ public sealed class UpdateTests : IDisposable
         checker.SetEnabled(true);
 
         var found = Assert.IsType<UpdateFinding.Newer>(await checker.LookAsync(asked: false, Token));
-        Assert.Equal("0.3", found.Release.Version.ToString());
+        Assert.Equal("0.3.0", found.Release.Version.ToString());
         Assert.False(found.Skipped);
         Assert.Equal(clock.Now, store.Kept.LastLook);
 
@@ -348,8 +357,8 @@ public sealed class UpdateTests : IDisposable
         var release = UpdateFeed.Read(Answer("v0.3"))!;
 
         var newer = UpdateText.For(new UpdateFinding.Newer(release, Skipped: false), "0.2.0", asked: false)!;
-        Assert.Equal("NeonSift 0.3 is available", newer.Headline);
-        Assert.StartsWith("You have version 0.2.", newer.Detail, StringComparison.Ordinal);
+        Assert.Equal("NeonSift 0.3.0 is available", newer.Headline);
+        Assert.StartsWith("You have version 0.2.0.", newer.Detail, StringComparison.Ordinal);
         Assert.Same(release, newer.Release);
 
         // Quiet by itself: only a newer version is worth interrupting for.
@@ -358,7 +367,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(UpdateText.For(new UpdateFinding.NotDue(), "0.2.0", asked: false));
         Assert.Null(UpdateText.For(new UpdateFinding.Off(), "0.2.0", asked: false));
 
-        Assert.Equal(new UpdateNotice("This is the newest version", "You have version 0.2.", null), UpdateText.For(new UpdateFinding.Newest(), "0.2.0", asked: true));
+        Assert.Equal(new UpdateNotice("This is the newest version", "You have version 0.2.0.", null), UpdateText.For(new UpdateFinding.Newest(), "0.2.0", asked: true));
         Assert.Equal("Could not look for a newer version", UpdateText.For(new UpdateFinding.CouldNotLook(), "0.2.0", asked: true)!.Headline);
         Assert.Equal("Looking for a newer version is turned off", UpdateText.For(new UpdateFinding.Off(), "0.2.0", asked: true)!.Headline);
     }

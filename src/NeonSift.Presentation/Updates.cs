@@ -1,93 +1,52 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Semver;
 
 namespace NeonSift.Presentation;
 
 /// <summary>
-/// A version as a release names it: numbers with dots, with or without a "v" before them.
-/// <c>v0.2</c> and <c>0.2.0</c> are the same version.
+/// A version as a release names it, by the rules of Semantic Versioning 2.0 (semver.org). The
+/// Semver package reads and compares it. Two things are allowed that the rules leave out,
+/// because releases are tagged this way: a "v" in front, and a missing patch or minor number,
+/// so <c>v0.2</c> and <c>0.2.0</c> are the same version.
 /// </summary>
-/// <param name="Parts">The numbers, without the zeros at the end.</param>
-/// <param name="IsPreRelease">Something follows the numbers after a hyphen: <c>0.3-rc1</c>.</param>
-public sealed record ReleaseVersion(IReadOnlyList<int> Parts, bool IsPreRelease) : IComparable<ReleaseVersion>
+public sealed class ReleaseVersion : IComparable<ReleaseVersion>, IEquatable<ReleaseVersion>
 {
-    private const int MostParts = 4;
+    private const SemVersionStyles Allowed =
+        SemVersionStyles.AllowV | SemVersionStyles.OptionalMinorPatch | SemVersionStyles.AllowWhitespace;
+
+    // A tag is a few characters. The limit keeps a made-up answer from being worked through.
+    private const int LongestText = 128;
+
+    private readonly SemVersion _version;
+
+    private ReleaseVersion(SemVersion version) => _version = version;
 
     /// <summary>The version a text names, or null when it names none.</summary>
-    public static ReleaseVersion? Parse(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
+    public static ReleaseVersion? Parse(string? text) =>
+        SemVersion.TryParse(text, Allowed, out var version, LongestText) ? new ReleaseVersion(version) : null;
 
-        var rest = text.AsSpan().Trim();
-        if (rest[0] is 'v' or 'V')
-        {
-            rest = rest[1..];
-        }
+    /// <summary>Something follows the numbers after a hyphen: <c>0.3.0-rc.1</c>.</summary>
+    public bool IsPreRelease => _version.IsPrerelease;
 
-        // "+abc" is about the build, not the version; "-rc1" makes it a version before the one named.
-        var build = rest.IndexOf('+');
-        rest = build < 0 ? rest : rest[..build];
-        var hyphen = rest.IndexOf('-');
-        var numbers = hyphen < 0 ? rest : rest[..hyphen];
-        if (hyphen == rest.Length - 1)
-        {
-            return null;
-        }
-
-        var parts = new List<int>(MostParts);
-        foreach (var range in numbers.Split('.'))
-        {
-            var part = numbers[range];
-            if (parts.Count == MostParts || part.IsEmpty || part.ContainsAnyExceptInRange('0', '9') ||
-                !int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-            {
-                return null;
-            }
-
-            parts.Add(number);
-        }
-
-        while (parts.Count > 1 && parts[^1] == 0)
-        {
-            parts.RemoveAt(parts.Count - 1);
-        }
-
-        return new ReleaseVersion(parts, hyphen >= 0);
-    }
-
-    /// <summary>By the numbers; of two with the same numbers, a pre-release comes first.</summary>
-    public int CompareTo(ReleaseVersion? other)
-    {
-        if (other is null)
-        {
-            return 1;
-        }
-
-        for (var i = 0; i < Math.Max(Parts.Count, other.Parts.Count); i++)
-        {
-            var difference = Part(Parts, i).CompareTo(Part(other.Parts, i));
-            if (difference != 0)
-            {
-                return difference;
-            }
-        }
-
-        return other.IsPreRelease.CompareTo(IsPreRelease);
-
-        static int Part(IReadOnlyList<int> parts, int index) => index < parts.Count ? parts[index] : 0;
-    }
+    /// <summary>
+    /// By the order Semantic Versioning gives: the numbers, then a pre-release before the version
+    /// it leads to, and <c>rc.1</c> before <c>rc.2</c>. What follows a "+" is about the build and
+    /// is not compared.
+    /// </summary>
+    public int CompareTo(ReleaseVersion? other) => other is null ? 1 : _version.ComparePrecedenceTo(other._version);
 
     public bool Equals(ReleaseVersion? other) => other is not null && CompareTo(other) == 0;
 
-    public override int GetHashCode() => HashCode.Combine(string.Join('.', Parts), IsPreRelease);
+    public override bool Equals(object? obj) => Equals(obj as ReleaseVersion);
 
-    /// <summary>"0.2", "1.4.1": as a person would say it, always with two numbers.</summary>
-    public override string ToString() =>
-        (Parts.Count == 1 ? $"{Parts[0]}.0" : string.Join('.', Parts)) + (IsPreRelease ? " (pre-release)" : "");
+    public override int GetHashCode() => _version.WithoutMetadata().GetHashCode();
+
+    /// <summary>
+    /// "0.2.0", "1.4.1", "0.3.0-rc.1": always the three numbers, and the pre-release when there
+    /// is one, without what follows a "+". Reading it back gives the same version.
+    /// </summary>
+    public override string ToString() => _version.WithoutMetadata().ToString();
 }
 
 /// <summary>A release the feed names.</summary>
@@ -426,7 +385,7 @@ public sealed partial class UpdateChecker(
     public void Skip(ReleaseVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        store.Write(store.Read() with { Skipped = string.Join('.', version.Parts) });
+        store.Write(store.Read() with { Skipped = version.ToString() });
     }
 
     private static bool IsSkipped(UpdateChoices choices, ReleaseVersion version) =>

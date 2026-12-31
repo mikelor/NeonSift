@@ -61,6 +61,7 @@ with every license text, on its About page.
 | `Polly.RateLimiting` | 8.7.0 | Michael Wolfenden, App vNext | BSD-3-Clause |
 | `runtime.win-arm64.Microsoft.DotNet.ILCompiler` | 11.0.1 | Microsoft | MIT |
 | `runtime.win-x64.Microsoft.DotNet.ILCompiler` | 11.0.1 | Microsoft | MIT |
+| `Semver` | 3.0.0 | Jeff Walker, Max Hauser | MIT |
 | `SQLite` | 3.53.4 | Eric Sink | Public domain |
 | `SQLitePCLRaw.bundle_e_sqlite3` | 3.0.5 | Eric Sink | Apache-2.0 |
 | `SQLitePCLRaw.config.e_sqlite3` | 3.0.5 | Eric Sink | Apache-2.0 |
@@ -329,7 +330,6 @@ None of these is part of what is installed.
 | `PolyType` | 1.3.1 | MIT |
 | `Pragmastat` | 3.2.4 | MIT |
 | `QRCoder` | 1.8.0 | MIT |
-| `Semver` | 3.0.0 | MIT |
 | `StreamJsonRpc` | 2.25.29 | MIT |
 | `System.CodeDom` | 9.0.5 | MIT |
 | `System.Diagnostics.EventLog` | 11.0.1 | MIT |

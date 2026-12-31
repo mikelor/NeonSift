@@ -616,9 +616,16 @@ person turns it on. This is a fourth, so each part of it was the owner's to deci
   browser. It downloads and installs nothing (the MSI is not signed, so a silent install
   is not on the table). **Not this version** stops the app from mentioning that version by
   itself; **Look now** still says it.
-* **What a version is.** The build's `NeonSiftVersion` against the release's tag, as
-  numbers part by part (`v0.2` is `0.2.0`). A pre-release (`v0.3-rc1`) or a draft is not
-  offered; an older, equal or unreadable answer says nothing.
+* **What a version is.** The build's `NeonSiftVersion` against the release's tag, by the
+  rules of Semantic Versioning 2.0 (semver.org): three numbers, a pre-release after a
+  hyphen, and build details after a plus sign that are not compared. The Semver package
+  (MIT) reads and compares them; *asked for by the owner (2026-12-31)* in place of a
+  comparison written here. *Decided by the owner (2026-12-31):* a version is always
+  written with its three numbers, in the app (`0.2.0`) and in a release's tag (`v0.2.0`,
+  from v0.2.0 on; the release workflow finds `v0.2.md` for it). Two things are read that
+  the rules leave out: the "v" in front of a tag, and a missing patch number, because the
+  first release is tagged `v0.1`. A pre-release (`v0.3.0-rc.1`) or a draft is not offered; an older, equal or
+  unreadable answer says nothing.
 * **Failure.** No network, a refused request, a rate limit, an answer that is not what
   was expected: logged, and nothing on screen unless the person pressed **Look now**,
   which then says that it could not look.
