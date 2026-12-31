@@ -99,10 +99,12 @@ internal static class AssetStore
     public static long[] Upsert(
         SqliteConnection connection, SqliteTransaction transaction, Guid volumeId, IReadOnlyList<FoundFile> files, DateTimeOffset now)
     {
+        // The id is the one after the highest ever given, not the one SQLite would choose: an id
+        // is never a second photo's (010_asset_ids_once.sql). Not used when the file is known already.
         using var command = connection.Command(
             """
-            INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc)
-            VALUES (@volume, @path, @size, @modified, @media, 0, @now)
+            INSERT INTO Assets (AssetId, VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc)
+            VALUES ((SELECT Highest + 1 FROM AssetIdMark), @volume, @path, @size, @modified, @media, 0, @now)
             ON CONFLICT (VolumeId, RelativePath) DO UPDATE
             SET FileSizeBytes = excluded.FileSizeBytes, FileModifiedUtc = excluded.FileModifiedUtc, MediaType = excluded.MediaType,
                 ContentHash = NULL, PipelineState = 0, FailureReason = NULL, IsMissing = 0
@@ -561,6 +563,13 @@ internal static class AssetStore
             // Up to the last moment of the day: '~' sorts after every digit.
             sql.Append(" AND " + Taken + " <= @to");
             command.With("@to", to.ToString("yyyy-MM-dd'T~'", CultureInfo.InvariantCulture));
+        }
+
+        if (filter.Album is { } album)
+        {
+            // The photos of the album whose file is there (or on a drive that is away); one whose file is nowhere is remembered and not shown.
+            sql.Append(" AND AssetId IN (" + AlbumStore.Present + ")");
+            command.With("@album", album);
         }
 
         command.CommandText = sql.Append(" ORDER BY " + Taken + " DESC, AssetId DESC;").ToString();

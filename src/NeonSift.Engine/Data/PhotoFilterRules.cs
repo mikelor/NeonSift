@@ -25,6 +25,7 @@ internal static class PhotoFilterRules
     }
 
     /// <summary>Why a filter cannot be used, as a sentence for a person; null when it can.</summary>
+    // An album is not looked at: any number may be asked for, and one that is no album's holds no photo.
     public static string? Problem(PhotoFilter filter) => filter switch
     {
         _ when filter.CapturedFrom > filter.CapturedTo => "The date range ends before it starts.",

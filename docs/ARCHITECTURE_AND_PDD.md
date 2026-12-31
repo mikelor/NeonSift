@@ -361,6 +361,10 @@ API sketch (versioned under `/api/v1`):
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
 | `GET /assets/ids?from=…&to=…&skip=…&take=…` | The identifiers alone of the photos of that same list from one photo to another, same filters and order, at most 50,000 to an answer: what a selection from one photo to another holds (9). Where the two photos are is looked up in the same reading as the identifiers; `skip` counts within the stretch. Each answer carries a `revision` that is another one when the list is, and names in `notListed` those of the two the list does not hold. Without `from` and `to` it is the whole list |
 | `GET /assets/batch?id=…&id=…` | Photos by identifier, as a page gives them, at most 200: what a copy of selected photos needs of the ones the app holds only by identifier (9) |
+| `GET /albums` | Every album by name: its id, name, how many of its photos are in the library with their files there, and the newest of them as its cover. The photos of one are `GET /assets?album=…`, with any other filter (8.5) |
+| `POST /albums`, `PUT /albums/{id}` | Make an album, or rename one: `{ "name": … }`, up to 100 characters, no control characters, spaces around it dropped. A name another album has, whatever the case of its letters in any alphabet, is refused with 409 `name_taken` |
+| `DELETE /albums/{id}` | Deletes the album and nothing else: no photo, no file, no other album |
+| `POST /albums/{id}/photos`, `POST /albums/{id}/photos/remove` | Put photos in, or take them out: `{ "assetIds": [ … ] }`, up to 50,000 in one request. The answer says how many changed, how many were so already (a photo is in an album once) and how many the library does not hold, with the album as it is now. Only the owner may change an album; a paired device may list them (6.3) |
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
@@ -405,8 +409,8 @@ As built in sprint 10 (LAN access and pairing):
   403 and nothing more.
 * **Two callers.** The *owner* holds the launch token and is only ever on loopback. A
   *device* holds its own token. The engine lets a device read and search (an explicit list
-  in `TokenGate.DeviceMay`: system, volumes, folders, photos, thumbnails, ingestion status
-  and events, search, and its own entry); everything else is 403, so an endpoint added
+  in `TokenGate.DeviceMay`: system, volumes, folders, photos, the list of albums,
+  thumbnails, ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
   later is closed to devices until it is put on the list.
 * **The engine's LAN listener** (`https://<any address>:7311`, `Engine:Lan:Port`) takes
   device tokens and the pairing claim, and nothing else: the launch token is refused there
@@ -1575,11 +1579,66 @@ over 100,000 photos, spread through a scan that decodes every one of them.
 photos, and two choices rested on that:
 
 * `synchronous = NORMAL` can lose the last writes in a power cut. A scan repairs that for
-  photos and nothing would for an album, so what a person makes has to be written durably
-  (#170). No endpoint that stores an album or a tag ships before that is done.
+  photos and nothing would for an album, so what a person makes is written durably
+  (`CatalogDatabase.WriteDurablyAsync`, #170): the one writer sets `synchronous = FULL` for
+  that transaction and puts `NORMAL` back, so the commit is on the disk before the request is
+  answered and a scan's writes stay as fast as they were. Every endpoint that changes an
+  album goes through it, and those for tags will.
+
 * Migrations take no copy of the catalog first. 006 and 007 do not need one: each is one
   transaction, and a v0.1 catalog holds nothing that cannot be made again. A later migration
   that touches albums or tags should make a copy.
+
+**Albums in the engine** (v0.2, `AlbumStore`, `AlbumEndpoints`, #170). An album is a name and
+marked photos. A photo is in an album once however often it is added. An album is one more
+part of a `PhotoFilter` (`Album`), so its photos are the photo list: pages, identifiers for a
+selection, months, the other filters with it. A search in an album reads which photos it
+holds when it is asked (`ScanFilter.Only`), since that is not in the search index. Deleting
+an album removes its rows and nothing else; a photo that was only in it stops being
+remembered at the next `Reattach`. Not built here: the Albums screen (#171), album names in
+search (#173), export (#174).
+
+* **Names** are unique whatever the case of their letters, and an album may be renamed to
+  its own name written another way. The engine compares them itself, in normalization form
+  C and without regard to case, because SQLite's `NOCASE` folds only the 26 English
+  letters: to it "Été" and "été" are two names. The one writer makes the check and the
+  write one step. Length is counted in UTF-16 units and characters that cannot be seen are
+  allowed; both are noted in the code as shortcuts.
+* **What an album shows** is what the photo list shows (`AlbumStore.Present`, used by the
+  count, the cover, the list and search alike): photos that have a row in the catalog and
+  whose file is there. One whose file was deleted, or whose folder was removed, is
+  remembered and is back when the file is. Until then it cannot be taken out of the album,
+  since the request names photos by an id it no longer has.
+* **An id is never given twice** (`010_asset_ids_once.sql`). SQLite gives a new row the
+  highest id plus one, so removing the newest photo and finding another would have handed
+  the same id to a different photo, and a screen still holding the old id would have added
+  the wrong one. `AssetIdMark` keeps the highest id ever given and `AssetStore.Upsert` takes
+  the next from it. `AUTOINCREMENT` would do the same and needs the table rebuilt, with
+  everything that refers to it.
+* `GET /albums` answers with all of them at once. That is right for tens of albums and
+  noted in the code as a shortcut.
+
+Measured 2026-12-30 on the X2 Elite (`measure-albums` in `NeonSift.Benchmarks`), a made-up
+catalog of 100,000 photos, 35 albums, one of 50,000 photos and most of 500; the middle of
+several runs:
+
+| | |
+|---|---|
+| Make an album, written durably | 0.5 ms (slowest 2.5); the same small write not durable, under 0.2 ms |
+| Add 200 photos; the same 200 again | 11 ms; 3 ms |
+| Add 5,000; add 50,000 (once each) | 78 ms; 0.76 s |
+| List the 35 albums with counts and covers | 58 ms |
+| One album of 50,000 with its count and cover | 32 ms |
+| First page of an album of 200; of 50,000 | 21 ms; 58 ms |
+| An album of 200 and one camera | 19 ms |
+| Which photos an album of 50,000 holds, for a search | 13 ms |
+| Take 100,000 ids out of the album of 50,000 | 0.37 s |
+| Delete an album of 200 | 5 ms |
+
+Counting what is missing reads a partial index of the missing photos alone
+(`IX_Assets_Missing`), which is empty in a healthy library; before it, the list took 0.4 s.
+The cover of a small album sorts its photos, and that of an album over 2,000 walks the
+library from the newest until it meets one of them.
 
 `007_model_files.sql` adds `Models.FilesKey` and `ModelFiles`, the hash of each model file with
 its size and time, so a file is read in full once and not at every start. It rebuilds `Models`,

@@ -181,6 +181,65 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         return batch?.Assets ?? throw new InvalidOperationException("The engine returned no photos.");
     }
 
+    public async Task<IReadOnlyList<AlbumInfo>> GetAlbumsAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/albums", NeonSiftJsonContext.Default.IReadOnlyListAlbumInfo, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned no albums.");
+
+    public async Task<AlbumInfo> CreateAlbumAsync(string name, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/albums", new AlbumNameRequest(name), NeonSiftJsonContext.Default.AlbumNameRequest, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AlbumInfo, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty album.");
+    }
+
+    public async Task<AlbumInfo?> RenameAlbumAsync(long albumId, string name, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PutAsJsonAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/albums/{albumId}"),
+            new AlbumNameRequest(name), NeonSiftJsonContext.Default.AlbumNameRequest, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AlbumInfo, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> DeleteAlbumAsync(long albumId, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.DeleteAsync(
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/albums/{albumId}"), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    public Task<AlbumPhotosResult?> AddToAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        ChangeAlbumAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/albums/{albumId}/photos"), assetIds, cancellationToken);
+
+    public Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        ChangeAlbumAsync(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/albums/{albumId}/photos/remove"), assetIds, cancellationToken);
+
+    private async Task<AlbumPhotosResult?> ChangeAlbumAsync(string address, IReadOnlyList<long> assetIds, CancellationToken cancellationToken)
+    {
+        using var response = await http.PostAsJsonAsync(
+            address, new AlbumPhotosRequest(assetIds), NeonSiftJsonContext.Default.AlbumPhotosRequest, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.AlbumPhotosResult, cancellationToken).ConfigureAwait(false);
+    }
+
     private static string Query(PhotoFilter? filter)
     {
         if (filter is null)
@@ -218,6 +277,7 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
 
         Add("capturedFrom", Day(filter.CapturedFrom));
         Add("capturedTo", Day(filter.CapturedTo));
+        Add("album", filter.Album?.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return query.ToString();
     }
 

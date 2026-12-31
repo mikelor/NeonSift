@@ -37,9 +37,10 @@ internal readonly record struct ScoredAsset(long AssetId, float Score);
 /// <param name="Cameras">For each of <see cref="IndexNames.Cameras"/>, whether it may be returned; null for all, photos with no camera included.</param>
 /// <param name="FileTypes">For each of <see cref="IndexNames.FileTypes"/>, whether it may be returned; null for all.</param>
 /// <param name="Folders">For each of <see cref="IndexNames.Folders"/>, whether it may be returned; null for all.</param>
+/// <param name="Only">The photos that may be returned, by identifier (those of an album); null for all.</param>
 internal readonly record struct ScanFilter(
     bool[]? Volumes, int FromDay, int ToDay, long ExceptAssetId, float MinScore,
-    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null)
+    bool[]? Cameras = null, bool[]? FileTypes = null, bool[]? Folders = null, HashSet<long>? Only = null)
 {
     public static ScanFilter None => new(null, int.MinValue, int.MaxValue, 0, float.NegativeInfinity);
 
@@ -112,7 +113,9 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
 
     /// <summary>
     /// A filter in the numbers this snapshot's rows use, or null when no searchable photo can
-    /// pass it. It means exactly what <c>AssetStore.ListFiltered</c> makes of the same filter.
+    /// pass it. It means exactly what <c>AssetStore.ListFiltered</c> makes of the same filter,
+    /// but for <see cref="PhotoFilter.Album"/>: which photos an album holds is not in the index,
+    /// and whoever scans puts them in <see cref="ScanFilter.Only"/>.
     /// </summary>
     public ScanFilter? Translate(PhotoFilter filter)
     {
@@ -219,7 +222,7 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
     {
         var best = new TopK(topK);
         var filtered = filter.Volumes is not null || filter.HasDayRange || filter.ExceptAssetId != 0 ||
-            filter.Cameras is not null || filter.FileTypes is not null || filter.Folders is not null;
+            filter.Cameras is not null || filter.FileTypes is not null || filter.Folders is not null || filter.Only is not null;
 
         // Copies of one picture sit next to each other and share a slot: one dot product serves them all.
         var lastSlot = -1;
@@ -234,6 +237,7 @@ internal sealed class IndexSnapshot(int dimensions, float[][] chunks, IndexRow[]
                  (filter.Cameras is { } cameras && (row.Camera == IndexRow.NoCamera || !cameras[row.Camera])) ||
                  (filter.FileTypes is { } types && !types[row.FileType]) ||
                  (filter.Folders is { } folders && !folders[row.Folder]) ||
+                 (filter.Only is { } only && !only.Contains(row.AssetId)) ||
                  (filter.HasDayRange && (row.CaptureDay == IndexRow.NoDay || row.CaptureDay < filter.FromDay || row.CaptureDay > filter.ToDay))))
             {
                 continue;

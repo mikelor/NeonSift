@@ -668,6 +668,28 @@ public sealed class SearchServiceTests
     }
 
     [Fact]
+    public async Task A_search_in_an_album_finds_only_its_photos_and_sees_the_album_change_at_once()
+    {
+        await using var harness = await LibraryAsync();
+        harness.Backend.TextAnswer = [1, 1, 1, 1, 1, 1, 1, 1];     // near everything
+        var album = await harness.Database.WriteDurablyAsync(
+            (c, t) =>
+            {
+                var made = NeonSift.Engine.Data.AlbumStore.Create(c, t, "Trip", DateTimeOffset.UtcNow)!.Value;
+                NeonSift.Engine.Data.AlbumStore.Add(c, t, made, [harness.Asset("red.jpg")!.AssetId, harness.Asset("blue.jpg")!.AssetId], DateTimeOffset.UtcNow);
+                return made;
+            }, Token);
+
+        Assert.Equal(["blue.jpg", "red.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Album: album)))).Order());
+        Assert.Equal(["red.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(CapturedFrom: new DateOnly(2023, 1, 1), Album: album)))));
+        Assert.Empty((await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Album: 987)))).Hits);
+
+        await harness.Database.WriteDurablyAsync(
+            (c, t) => NeonSift.Engine.Data.AlbumStore.Remove(c, t, album, [harness.Asset("red.jpg")!.AssetId]), Token);
+        Assert.Equal(["blue.jpg"], Names(await FoundAsync(harness, new SearchRequest("x", MinScore: -1, Filter: new PhotoFilter(Album: album)))));
+    }
+
+    [Fact]
     public async Task A_photo_embedded_after_a_search_is_found_by_the_next_and_a_removed_one_is_not()
     {
         await using var harness = await LibraryAsync();
