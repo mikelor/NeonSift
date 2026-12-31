@@ -407,6 +407,58 @@ internal static class AssetStore
         return [.. ids];
     }
 
+    /// <summary>
+    /// How many photos the list has, and a mark that is another one whenever the list is: a
+    /// photo joined or left it (the count, the sum of identifiers), or one moved in it (the sum
+    /// of what they are ordered by, to the millisecond). Reads every row once.
+    /// </summary>
+    public static (long Count, string Mark) ListMark(SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        // Each time is taken modulo a prime before it is added: the sum of 100,000 whole times in milliseconds does not fit.
+        using var command = connection.Command(
+            """
+            SELECT COUNT(*), IFNULL(SUM(AssetId), 0),
+                   IFNULL(SUM(CAST(julianday(COALESCE(CapturedAt, FirstSeenUtc)) * 86400000 AS INTEGER) % 1000000007), 0)
+            FROM Assets;
+            """, transaction);
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return (reader.GetInt64(0), string.Create(CultureInfo.InvariantCulture, $"{reader.GetInt64(0)}.{reader.GetInt64(1)}.{reader.GetInt64(2)}"));
+    }
+
+    /// <summary>The place a photo has in the list <see cref="List"/> pages, counted from 0, or null when the library does not hold it.</summary>
+    public static long? PlaceOf(SqliteConnection connection, long assetId, SqliteTransaction? transaction = null)
+    {
+        // The photos before it: the same order as List, said as a comparison.
+        using var command = connection.Command(
+            """
+            SELECT (SELECT COUNT(*) FROM Assets a
+                    WHERE (COALESCE(a.CapturedAt, a.FirstSeenUtc), a.AssetId) > (COALESCE(p.CapturedAt, p.FirstSeenUtc), p.AssetId))
+            FROM Assets p WHERE p.AssetId = @id;
+            """, transaction);
+        return command.With("@id", assetId).ExecuteScalar() is long place ? place : null;
+    }
+
+    /// <summary>The photos with these identifiers, in the order asked. One the library does not hold is left out.</summary>
+    public static List<AssetListing> ListByIds(SqliteConnection connection, IReadOnlyList<long> ids)
+    {
+        var found = new Dictionary<long, AssetListing>(ids.Count);
+        if (ids.Count > 0)
+        {
+            // Whole numbers written by this code, so they are put in the text and not bound one by one.
+            using var command = connection.Command(
+                $"SELECT {ListingColumns} FROM Assets WHERE AssetId IN ({string.Join(',', ids.Select(id => id.ToString(CultureInfo.InvariantCulture)))});");
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var listing = ReadListing(reader);
+                found[listing.AssetId] = listing;
+            }
+        }
+
+        return [.. ids.Distinct().Where(found.ContainsKey).Select(id => found[id])];
+    }
+
     /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
     public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
     {

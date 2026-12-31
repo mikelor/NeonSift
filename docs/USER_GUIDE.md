@@ -112,7 +112,9 @@ In the Windows app:
 * What you selected stays selected while you scroll, and while NeonSift finds more photos
   or reads their dates and moves them: it is the photos that are selected, not their places.
   After **Select all**, photos that arrive later are selected too. Choosing another folder,
-  search or filter starts with nothing selected.
+  search or filter starts with nothing selected. A selected photo whose file has since been
+  removed from the library is still counted until you select again; a copy leaves it out and
+  says how many photos it could not reach.
 
 ### Show only some of them
 

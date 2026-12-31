@@ -25,6 +25,13 @@ if (args is ["measure-filters", .. var asked])
     return await NeonSift.Benchmarks.FilterPages.RunAsync(asked);
 }
 
+// Time what selecting from one photo to another asks of the engine (#169) with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-selection [--count 100000]
+if (args is ["measure-selection", .. var stretches])
+{
+    return await NeonSift.Benchmarks.SelectionStretches.RunAsync(stretches);
+}
+
 // Time a page of the groups of identical files (F2.11) with:
 //   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-duplicates [--count 100000]
 if (args is ["measure-duplicates", .. var wanted])

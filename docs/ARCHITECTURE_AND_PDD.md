@@ -359,7 +359,8 @@ API sketch (versioned under `/api/v1`):
 | `POST /search` | Text or look-alike query with volume and date filters → hits, best first. Refusals carry a reason: 400 `invalid_query`, 404 `asset_not_found`, 409 `not_searchable`, 503 `search_unavailable` (no model, no text half, or the index cannot be read). The body is limited to 16 KB |
 | `GET /assets/{id}` | One photo with what the inspector adds: volume label, folder relative to the volume, file size |
 | `GET /assets?skip=…&take=…` | Paged browse, newest first, for the grid |
-| `GET /assets/ids?skip=…&take=…` | The identifiers alone of a stretch of that same list, same filters and order, at most 50,000 to an answer: what a selection from one photo to another holds (9) |
+| `GET /assets/ids?from=…&to=…&skip=…&take=…` | The identifiers alone of the photos of that same list from one photo to another, same filters and order, at most 50,000 to an answer: what a selection from one photo to another holds (9). Where the two photos are is looked up in the same reading as the identifiers; `skip` counts within the stretch. Each answer carries a `revision` that is another one when the list is, and names in `notListed` those of the two the list does not hold. Without `from` and `to` it is the whole list |
+| `GET /assets/batch?id=…&id=…` | Photos by identifier, as a page gives them, at most 200: what a copy of selected photos needs of the ones the app holds only by identifier (9) |
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
@@ -1814,21 +1815,44 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   places (which this was until #169) then meant photos nobody chose, and nothing said so;
   with albums and tags that would have put the wrong photos in them. So:
   * a photo ticked by itself is remembered as that photo, with what the grid knew of it;
-  * a stretch (Shift) is asked for as identifiers: from the places already fetched when
-    they are all there, and otherwise from the engine in one piece
-    (`PhotoPages.IdsAsync`, `GET /assets/ids`), never part one and part the other;
+  * a stretch (Shift) begins at a photo too, the one last ticked, and ends at the photo
+    clicked: where the two are is looked up when the stretch is made, since either may
+    have moved (`PhotoSelection.Anchor`, `PhotoStretcher`). It is asked for as identifiers:
+    from what is already fetched when the whole of it is, and otherwise from the engine
+    (`PhotoPages.BetweenAsync`, `GET /assets/ids`), never part one and part the other.
+    When the photo it began at has left the list, the one clicked is selected and the
+    next stretch begins there;
+  * a stretch longer than one answer (50,000) takes several, each a reading of its own.
+    Each carries the list's revision; when two differ the list changed in between and the
+    stretch is read again from the start, three times at most, and then given up with a
+    message, nothing selected;
+  * an answer that was waited for is dropped when the person did something else with the
+    selection meanwhile (Escape, a tick, *all*): `PhotoSelection.Version` says so;
   * *all* is kept as a word and not a list: every photo of the list less the ones taken
     out since, so all of 100,000 is selected and counted at once, asks the engine nothing,
     and includes a photo that arrives later;
   * a cell is selected when the photo it shows is, whatever place it is in;
-  * a command takes the photos themselves (`PhotoTargets`): the known ones as they are, the
-    others asked for by identifier, and for *all* the list from its first place;
+  * a command takes the photos themselves (`PhotoTargets`, `SelectedPhotos`): the known
+    ones as they are, the others asked for by identifier, 200 to a request
+    (`GET /assets/batch`), and for *all* the list from its first place. One that has left
+    the library is left out, and the copy says how many it could not reach;
   * the selection is let go when another list is shown (another folder, search or
     filter), since *all* was all of that one. It is kept when the library changes.
 
   *Not handled:* a selected photo that leaves the library is still counted until the
-  selection is made again. A paired device may ask for the identifiers, as for any page of
+  selection is made again. A stretch is held as every one of its identifiers, some
+  megabytes for 100,000. A paired device may ask for the identifiers, as for any page of
   the photos it may list; phones and browsers have no selection and do not.
+
+  Measured 2026-12-30 on the X2 Elite (`measure-selection` in `NeonSift.Benchmarks`), in a
+  made-up catalog of 100,000 photos, read from the catalog without the request and its JSON,
+  median of 15: the list's revision 11 ms; where a photo is 7 ms, first, middle or last, as
+  it counts the photos before it and does not use the index; 50,000 identifiers 6 ms from the
+  start and 10 ms up to the end, since `OFFSET` reads and drops what it skips; one whole
+  answer (revision, two places, 50,000 identifiers) 32 ms, so a stretch of all 100,000 is
+  two answers and about 65 ms in the engine. 200 photos by identifier, the most one copy
+  takes: 0.5 ms in one request, against 1.9 ms and 200 requests one at a time. With a filter
+  the engine holds the whole filtered list in memory, as it does for its pages.
 * **One photo large** covers the window: zoom, its details, next and previous, *Show in
   Explorer*, *Open*, *Copy*. The folders and the grid are taken away while it is open, so
   neither Tab nor a screen reader reaches photos behind it, and closing it puts the keyboard

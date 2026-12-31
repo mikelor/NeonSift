@@ -402,6 +402,7 @@ public sealed class PairingLogicTests
     [InlineData("GET", "/api/v1/assets", true)]
     [InlineData("GET", "/api/v1/assets/12", true)]
     [InlineData("GET", "/api/v1/assets/filters", true)]
+    [InlineData("GET", "/api/v1/assets/batch", true)]       // what a page of them says already
     [InlineData("GET", "/api/v1/assets/ids", true)]         // of the photos a device may list already
     [InlineData("GET", "/api/v1/assets/folders", true)]
     [InlineData("GET", "/api/v1/duplicates", false)]

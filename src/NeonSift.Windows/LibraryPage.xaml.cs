@@ -1,6 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -38,7 +39,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private PhotoList? _list;
     private readonly SearchHistory _history;
     private readonly Latest _placing = new();
-    private readonly Latest _stretching = new();
+    private readonly PhotoStretcher _stretcher;
     private readonly TreeViewNode _all;
     private IReadOnlyList<RootInfo> _rootInfos = [];
     private SearchQuery _query;
@@ -46,7 +47,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private SearchResponse? _found;         // what the search on screen came back with
     private string? _searching;             // what to say while a search is waited for
     private int? _current;          // the photo the keyboard is on
-    private int? _from;             // where a stretch made with Shift begins when nothing was ticked
+    private long? _from;            // the photo a stretch made with Shift begins at when nothing was ticked: the one the keyboard was on
     private int? _menuAt;
     private GridLead? _lead;        // where the button in the message goes
     private bool _moving;
@@ -69,6 +70,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         _files = new PhotoFiles(backend);
         InitializeComponent();
 
+        _stretcher = new PhotoStretcher(Selection);
         Selection.Changed += ShowChosen;
         Split.Dragged += (_, by) =>
             TreeColumn.Width = new GridLength(Math.Clamp(TreeColumn.ActualWidth + by, 140, Math.Max(140, Root.ActualWidth - 260)));
@@ -114,6 +116,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             backend.Library.ContentChanged -= _onContent;
             _showing.End();
             _placing.End();
+            _stretcher.End();
             Viewer.Close();
         };
 
@@ -156,8 +159,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     {
         if (PhotoAt(index) is { } photo)
         {
-            Selection.Toggle(photo, index);
-            _from = index;
+            Selection.Toggle(photo);
+            _from = photo.AssetId;
         }
     }
 
@@ -173,33 +176,46 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// </summary>
     private async Task ExtendAsync(int at, bool keep)
     {
-        if (_list is not { } list)
+        if (_list is not { } list || at >= list.Count)
         {
             return;
         }
 
-        var (from, to) = Selection.Stretch(at, _from ?? at);
-        var turn = _stretching.Begin(_backend.Closing);      // Shift with an arrow held asks again and again: the last one counts
         try
         {
-            var photos = await list.Pages.IdsAsync(from, to, turn.Token);
-            if (turn.IsLatest && list == _list)
+            // Shift with End lands on a photo whose page may not be here yet. Never fails: a page is tried until it comes.
+            await list.Pages.NeedAsync(at);
+            if (list != _list || list.Pages.At(at).Asset is not { } to)
             {
-                Selection.Extend(photos, keep);
+                return;
+            }
+
+            switch (await _stretcher.ToAsync(list.Pages, to, _from, keep, _backend.Closing))
+            {
+                case StretchOutcome.AnchorGone:
+                    Said.Text = LibraryText.StretchBeginGone;
+                    break;
+                case StretchOutcome.Gone:
+                    Said.Text = LibraryText.StretchEndGone;
+                    break;
             }
         }
         catch (OperationCanceledException)
         {
             // Asked again, another list is shown, or the window is closing.
         }
+        catch (ListChangedException)
+        {
+            Said.Text = LibraryText.StretchListChanged;
+        }
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
-            _backend.Note("The photos from one place to another could not be asked for", ex);
+            _backend.Note("The photos from one photo to another could not be asked for", ex);
             Said.Text = "Those photos could not be selected. Try again.";
         }
         catch (Exception ex)
         {
-            _backend.Report("The photos from one place to another could not be selected", ex);
+            _backend.Report("The photos from one photo to another could not be selected", ex);
             Said.Text = $"Those photos could not be selected. {Backend.SeeLog}";
         }
     }
@@ -673,9 +689,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             var list = _list = new PhotoList(pages, heading);
             (_shown, _found, _searching) = (query, found, null);
             pages.CountChanged += () => OnCount(list);
-            _stretching.End();
+            _stretcher.End();
             Selection.Clear();       // another list: what was selected may not be in it, and "all" was all of that one
-            (_current, _from, _menuAt) = (null, null, null);       // places in the list before
+            (_current, _from, _menuAt) = (null, null, null);       // places in the list before, and a photo of it
             Photos.ItemsSource = list;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Photos, found is null ? "Photos, newest first" : "Photos found, closest first");
             Photos.ScrollView?.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
@@ -830,7 +846,13 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         var count = Selection.Count;
-        Chosen.Text = count == 0 ? "" : LibraryText.Selected(count);
+        var chosen = count == 0 ? "" : LibraryText.Selected(count);
+        if (chosen != Chosen.Text)
+        {
+            // Said aloud too: a screen reader does not read a line because its words changed.
+            Chosen.Text = chosen;
+            FrameworkElementAutomationPeer.FromElement(Chosen)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
         CopyChosen.Visibility = RevealChosen.Visibility = NoneChosen.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (count > 0)
         {
@@ -927,7 +949,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         var (ctrl, shift) = Held();
         if (!shift)
         {
-            _from = slot.Index;
+            _from = slot.Asset?.AssetId;
         }
         else if (_moving)
         {
@@ -962,7 +984,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         MenuSelect.Text = PhotoAt(_menuAt) is { } asked && Selection.IsSelected(asked) ? "Unselect" : "Select";
 
         // A range without a keyboard: with the mouse alone, or a finger. From the photo last ticked to this one.
-        MenuToHere.Visibility = _menuAt is { } here && Selection.Anchor is { } anchor && anchor != here && Selection.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MenuToHere.Visibility = PhotoAt(_menuAt) is { } here && Selection.Anchor is { } anchor && anchor != here.AssetId && Selection.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         MenuNone.IsEnabled = Selection.Count > 0;
     }
 
@@ -1009,52 +1031,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
     private void OnCopyChosen(object sender, RoutedEventArgs e) => _ = CopyAsync(Targets(null));
 
-    /// <summary>
-    /// The photos a command is for, with what a command needs to know of each, as many as
-    /// <paramref name="most"/>. One the list has not fetched is asked for; one that does not
-    /// come is left out.
-    /// </summary>
-    private async Task<List<AssetInfo>> AssetsAsync(PhotoTargets targets, int most)
-    {
-        var assets = new List<AssetInfo>();
-        if (!targets.FromTheStart)
-        {
-            foreach (var (id, known) in targets.Photos.Take(most))
-            {
-                if ((known ?? (await _backend.Client.GetAssetAsync(id, _backend.Closing))?.Asset) is { } asset)
-                {
-                    assets.Add(asset);
-                }
-            }
-
-            return assets;
-        }
-
-        // Everything is selected: the list's own photos from its first place, less the ones taken out.
-        if (_list is { } list)
-        {
-            for (var index = 0; index < list.Count && assets.Count < most; index++)
-            {
-                var slot = list.Pages.At(index);
-                if (slot.Asset is null)
-                {
-                    await list.Pages.NeedAsync(index);
-                }
-
-                if (slot.Asset is not { } asset)
-                {
-                    break;      // its page did not come; the ones after it are not asked for one by one
-                }
-
-                if (Selection.IsSelected(asset.AssetId))
-                {
-                    assets.Add(asset);
-                }
-            }
-        }
-
-        return assets;
-    }
+    // The photos a command is for, with what the command needs to know of each.
+    private Task<List<AssetInfo>> AssetsAsync(PhotoTargets targets, int most) =>
+        SelectedPhotos.ReadAsync(_backend.Client, _list?.Pages, Selection, targets, most, _backend.Closing);
 
     private async Task RevealAsync(PhotoTargets targets)
     {

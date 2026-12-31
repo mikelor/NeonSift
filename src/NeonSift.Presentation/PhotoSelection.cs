@@ -15,7 +15,8 @@ namespace NeonSift.Presentation;
 /// </para>
 /// <para>
 /// A click or Space on one photo while Ctrl is held is <see cref="Toggle"/>; with Shift it is
-/// <see cref="Stretch"/> and then <see cref="Extend"/>, from the photo last toggled.
+/// <see cref="Begin"/> and then <see cref="Extend"/>, from the photo last toggled
+/// (<see cref="PhotoStretcher"/> does both).
 /// </para>
 /// </summary>
 public sealed class PhotoSelection
@@ -31,8 +32,17 @@ public sealed class PhotoSelection
     /// <summary>How many photos are selected.</summary>
     public int Count => IsAll ? Math.Max(0, _total - _named.Count) : _named.Count;
 
-    /// <summary>The place a stretch made with Shift begins at: where the photo last selected or unselected by itself was shown.</summary>
-    public int? Anchor { get; private set; }
+    /// <summary>
+    /// The photo a stretch made with Shift begins at: the one last selected or unselected by
+    /// itself. The photo and not its place, so the stretch begins at it wherever it is by then.
+    /// </summary>
+    public long? Anchor { get; private set; }
+
+    /// <summary>
+    /// Goes up with every command given: a photo ticked, a stretch selected, all, none. An
+    /// answer that was waited for is for the selection only if this is what it was at the asking.
+    /// </summary>
+    public int Version { get; private set; }
 
     /// <summary>The selected photos, in no order. Empty when <see cref="IsAll"/>: then it is every photo but <see cref="Except"/>.</summary>
     public IReadOnlyCollection<long> Ids => IsAll ? [] : _named.Keys;
@@ -60,13 +70,12 @@ public sealed class PhotoSelection
         shift ? ctrl ? PhotoClick.ExtendKeeping : PhotoClick.Extend : ctrl ? PhotoClick.Toggle : PhotoClick.Open;
 
     /// <summary>Selects a photo that is not selected and unselects one that is.</summary>
-    /// <param name="photo">The photo.</param>
-    /// <param name="at">The place it is shown in, from which a stretch made next begins.</param>
-    public void Toggle(AssetInfo photo, int at)
+    /// <param name="photo">The photo, from which a stretch made next begins.</param>
+    public void Toggle(AssetInfo photo)
     {
         ArgumentNullException.ThrowIfNull(photo);
-        ArgumentOutOfRangeException.ThrowIfNegative(at);
-        Anchor = at;
+        Anchor = photo.AssetId;
+        Version++;
         if (!_named.Remove(photo.AssetId))
         {
             _named[photo.AssetId] = photo;
@@ -76,25 +85,26 @@ public sealed class PhotoSelection
     }
 
     /// <summary>
-    /// The places a stretch to <paramref name="at"/> covers, both ends included: from the
-    /// anchor, or from <paramref name="from"/> when nothing was selected by itself yet, which
-    /// then becomes the anchor. Which photos are in those places is the list's to say
-    /// (<see cref="PhotoPages.IdsAsync"/>); give them to <see cref="Extend"/>.
+    /// The photo a stretch begins at: the anchor, or <paramref name="from"/> when nothing was
+    /// selected by itself yet, which then becomes the anchor. Which photos lie from it to
+    /// another is the list's to say (<see cref="PhotoPages.BetweenAsync"/>); give them to
+    /// <see cref="Extend"/>.
     /// </summary>
-    public (int From, int To) Stretch(int at, int from)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(at);
-        ArgumentOutOfRangeException.ThrowIfNegative(from);
-        var anchor = Anchor ??= from;
-        return (Math.Min(anchor, at), Math.Max(anchor, at));
-    }
+    public long Begin(long from) => Anchor ??= from;
+
+    /// <summary>A stretch made next begins at this photo: the one it began at is no longer in the list.</summary>
+    public void Reanchor(long photo) => Anchor = photo;
 
     /// <summary>Selects the photos of a stretch.</summary>
-    /// <param name="photos">The photos in the places <see cref="Stretch"/> gave.</param>
+    /// <param name="photos">The photos from the one <see cref="Begin"/> gave to another.</param>
     /// <param name="keep">Whether what is selected elsewhere stays so (Ctrl held with Shift).</param>
+    // shortcut: a stretch is kept as every one of its identifiers, 100,000 of them for a
+    // stretch that long (some megabytes), and not as "from this photo to that one". Kept so,
+    // it would have to be asked of the engine again at every look.
     public void Extend(IEnumerable<long> photos, bool keep = false)
     {
         ArgumentNullException.ThrowIfNull(photos);
+        Version++;
         if (!keep)
         {
             _named.Clear();
@@ -120,6 +130,7 @@ public sealed class PhotoSelection
     public void All(int total)
     {
         _named.Clear();
+        Version++;
         (IsAll, _total) = (total > 0, Math.Max(0, total));
         Changed?.Invoke();
     }
@@ -150,6 +161,7 @@ public sealed class PhotoSelection
     public void Clear()
     {
         Anchor = null;
+        Version++;
         if (Count > 0 || IsAll || _named.Count > 0)
         {
             _named.Clear();

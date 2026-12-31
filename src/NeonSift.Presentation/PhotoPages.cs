@@ -143,48 +143,85 @@ public sealed class PhotoPages
     }
 
     /// <summary>
-    /// Which photos are in the places from one to another, both included, as the engine has
-    /// them now: what a selection made across them holds. Places already fetched are not asked
-    /// for; the rest are, the identifiers alone, however many pages they span.
+    /// Which photos lie from one photo to another, both included, as the list has them now:
+    /// what a selection made across them holds. Where the two are is looked up at the asking,
+    /// not remembered from when they were clicked: either may have moved since. From what is
+    /// fetched when the whole stretch is; otherwise from the engine, the identifiers alone,
+    /// however many pages they span.
     /// </summary>
-    public async Task<IReadOnlyList<long>> IdsAsync(int from, int to, CancellationToken cancellationToken = default)
+    /// <exception cref="ListChangedException">
+    /// The stretch is longer than one answer holds, and the list changed between the answers
+    /// each time it was tried.
+    /// </exception>
+    public async Task<PhotoStretch> BetweenAsync(long from, long to, CancellationToken cancellationToken = default)
     {
-        (from, to) = (Math.Max(0, Math.Min(from, to)), Math.Min(Count - 1, Math.Max(from, to)));
-        if (to < from)
-        {
-            return [];
-        }
-
-        var known = new List<long>(to - from + 1);
         lock (_gate)
         {
-            for (var index = from; index <= to && _slots.TryGetValue(index, out var slot) && slot.Asset is { } asset; index++)
+            int? first = null, last = null;
+            foreach (var slot in _slots.Values)
             {
-                known.Add(asset.AssetId);
+                if (slot.Asset?.AssetId is { } id && (id == from || id == to))
+                {
+                    (first, last) = (Math.Min(first ?? slot.Index, slot.Index), Math.Max(last ?? slot.Index, slot.Index));
+                }
+            }
+
+            // Both are here (one place for both when they are the same photo): the stretch is known when every place between is.
+            if (first is not null && (from == to || first != last))
+            {
+                var known = new List<long>(last!.Value - first.Value + 1);
+                for (var index = first.Value; index <= last.Value && _slots.TryGetValue(index, out var slot) && slot.Asset is { } asset; index++)
+                {
+                    known.Add(asset.AssetId);
+                }
+
+                if (known.Count == last.Value - first.Value + 1)
+                {
+                    return new PhotoStretch(known, []);
+                }
+            }
+
+            if (_client is null)
+            {
+                // A list that is whole from the start: a photo not found in it is not in it.
+                var here = _slots.Values.Select(slot => slot.Asset?.AssetId).ToHashSet();
+                return new PhotoStretch([], [.. new[] { from, to }.Distinct().Where(id => !here.Contains(id))]);
             }
         }
 
-        if (known.Count == to - from + 1 || _client is null)
+        // Each answer reads the list anew. One answer is of one reading; a stretch that takes
+        // several is whole only if they all read the same list, which their revisions say.
+        for (var tries = 0; tries < StretchTries; tries++)
         {
-            return known;
-        }
-
-        // Not every place is here. All of them are asked for in one reading at a time, so that
-        // the stretch is of one list and not part what is on screen and part what is in the engine.
-        var ids = new List<long>(to - from + 1);
-        while (ids.Count < to - from + 1)
-        {
-            var got = await _client.GetAssetIdsAsync(from + ids.Count, Math.Min(AssetIdPage.MaxIds, to - from + 1 - ids.Count), Filter, cancellationToken).ConfigureAwait(true);
-            if (got.Ids.Count == 0)
+            var ids = new List<long>();
+            string? revision = null;
+            while (true)
             {
-                break;      // the list is shorter than it was
-            }
+                var got = await _client.GetAssetIdsBetweenAsync(from, to, ids.Count, AssetIdPage.MaxIds, Filter, cancellationToken).ConfigureAwait(true);
+                if (got.NotListed is { Count: > 0 } gone)
+                {
+                    return new PhotoStretch([], gone);
+                }
 
-            ids.AddRange(got.Ids);
+                if (revision is not null && got.Revision != revision)
+                {
+                    break;      // another list than the answers before were of: from the start again
+                }
+
+                revision = got.Revision;
+                ids.AddRange(got.Ids);
+                if (ids.Count >= got.Total || got.Ids.Count == 0)
+                {
+                    return new PhotoStretch(ids, []);
+                }
+            }
         }
 
-        return ids;
+        throw new ListChangedException();
     }
+
+    /// <summary>How many times a stretch of several answers is asked for from the start before it is given up.</summary>
+    public const int StretchTries = 3;
 
     /// <summary>Fetches the page a place is on, once. Never fails: a page is tried again until it is there or nobody looks.</summary>
     public Task NeedAsync(int index)

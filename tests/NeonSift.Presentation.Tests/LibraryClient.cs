@@ -102,12 +102,43 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     /// <summary>Every stretch of identifiers asked for, as (skip, take).</summary>
     public List<(int Skip, int Take)> Stretches { get; } = [];
 
-    /// <summary>Like the engine, it gives no more than <see cref="AssetIdPage.MaxIds"/> at once.</summary>
-    public override Task<AssetIdPage> GetAssetIdsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default)
+    /// <summary>Awaited before each stretch is answered: to hold the answer back, or to change the library between two.</summary>
+    public Func<Task>? BeforeIds { get; set; }
+
+    /// <summary>
+    /// Like the engine: from the one photo to the other wherever they are now, no more than
+    /// <see cref="AssetIdPage.MaxIds"/> at once, and with a revision that is another one when
+    /// the list is.
+    /// </summary>
+    public override async Task<AssetIdPage> GetAssetIdsBetweenAsync(long from, long to, int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default)
     {
         Stretches.Add((skip, take));
-        var passing = Passing(filter);
-        return Task.FromResult(new AssetIdPage([.. passing.Skip(skip).Take(Math.Clamp(take, 1, AssetIdPage.MaxIds)).Select(asset => asset.AssetId)], passing.Count, skip));
+        if (BeforeIds is { } before)
+        {
+            await before();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var passing = Passing(filter).Select(asset => asset.AssetId).ToList();
+        var revision = passing.Aggregate(17L, (sum, id) => unchecked((sum * 31) + id)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var (a, b) = (passing.IndexOf(from), passing.IndexOf(to));
+        if (a < 0 || b < 0)
+        {
+            return new AssetIdPage([], 0, skip, revision, [.. new[] { from, to }.Distinct().Where(id => !passing.Contains(id))]);
+        }
+
+        var (first, length) = (Math.Min(a, b), Math.Abs(a - b) + 1);
+        return new AssetIdPage([.. passing.Skip(first + skip).Take(Math.Clamp(Math.Min(take, length - skip), 0, AssetIdPage.MaxIds))], length, skip, revision);
+    }
+
+    /// <summary>Every asking for photos by identifier.</summary>
+    public List<IReadOnlyList<long>> Lookups { get; } = [];
+
+    public override Task<IReadOnlyList<AssetInfo>> GetAssetsByIdAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
+    {
+        Lookups.Add(ids);
+        return Task.FromResult<IReadOnlyList<AssetInfo>>(
+            [.. ids.Take(AssetBatch.MaxIds).Select(id => Assets.FirstOrDefault(asset => asset.AssetId == id)).OfType<AssetInfo>()]);
     }
 
     private List<AssetInfo> Passing(PhotoFilter? filter)
