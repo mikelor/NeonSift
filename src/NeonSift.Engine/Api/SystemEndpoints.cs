@@ -66,7 +66,7 @@ internal static class SystemEndpoints
     // token, and a page anywhere could post here with no body (a "simple" request, which a
     // browser sends without asking first). A browser always names the page such a request
     // comes from; NeonSift's own callers are programs and name none.
-    private static bool AtTheComputer(HttpContext http)
+    internal static bool AtTheComputer(HttpContext http)
     {
         if (http.Caller() != Caller.Owner || http.Connection.RemoteIpAddress is { } remote && !IPAddress.IsLoopback(remote))
         {

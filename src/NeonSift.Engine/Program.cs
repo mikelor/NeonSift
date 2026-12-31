@@ -99,6 +99,7 @@ api.MapIngestionEndpoints();
 api.MapAssetEndpoints();
 api.MapAlbumEndpoints();
 api.MapTagEndpoints();
+api.MapKeepEndpoints();
 api.MapSearchEndpoints();
 api.MapDeviceEndpoints();
 

@@ -60,6 +60,13 @@ if (args is ["measure-tags", .. var tagged])
     return await NeonSift.Benchmarks.TagTimes.RunAsync(tagged);
 }
 
+// Time the file of albums and tags (F2.14): writing it and reading it back in, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-keep [--count 100000]
+if (args is ["measure-keep", .. var kept])
+{
+    return await NeonSift.Benchmarks.KeepTimes.RunAsync(kept);
+}
+
 // Run with: dotnet run -c Release --project tests/NeonSift.Benchmarks -- --filter * --inProcess
 // (--inProcess because BenchmarkDotNet 0.15.8 cannot yet generate a project for .NET 11.)
 BenchmarkSwitcher.FromAssembly(typeof(NeonSift.Benchmarks.VectorScanBenchmarks).Assembly).Run(args);

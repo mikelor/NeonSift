@@ -27,6 +27,8 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(TagNameRequest))]
 [JsonSerializable(typeof(TagPhotosRequest))]
 [JsonSerializable(typeof(TagPhotosResult))]
+[JsonSerializable(typeof(KeepFile))]
+[JsonSerializable(typeof(KeepImportResult))]
 [JsonSerializable(typeof(FilterChoices))]
 [JsonSerializable(typeof(DuplicatePage))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]

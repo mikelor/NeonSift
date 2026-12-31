@@ -303,6 +303,22 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
         return true;
     }
 
+    public async Task<string> ExportKeepAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync("api/v1/keep/export", cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<KeepImportResult> ImportKeepAsync(string file, CancellationToken cancellationToken = default)
+    {
+        using var content = new StringContent(file, System.Text.Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync("api/v1/keep/import", content, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.KeepImportResult, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned nothing for the file.");
+    }
+
     private static string Query(PhotoFilter? filter)
     {
         if (filter is null)
