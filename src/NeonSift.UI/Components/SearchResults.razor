@@ -56,7 +56,7 @@
                         role="listitem"
                         data-index="@index"
                         aria-label="@PhotoText.Label(asset, named)"
-                        title="@(mark == SearchText.FoundByName ? $"{asset.FileName}: {mark.Explanation}" : mark?.Explanation ?? asset.FileName)"
+                        title="@PhotoText.Tip(asset, mark == SearchText.FoundByName ? $"{asset.FileName}: {mark.Explanation}" : mark?.Explanation ?? asset.FileName)"
                         @key="asset.AssetId"
                         @onclick="() => _open = index"
                         @onkeydown="e => OnKeyAsync(index, e.Key)">
@@ -74,7 +74,7 @@
                     }
                     @if (PhotoText.Pair(asset) is { } pair)
                     {
-                        <span class="ns-pair" title="@PhotoText.PairExplanation(asset)">@pair</span>
+                        <span class="ns-both">@pair</span>
                     }
                 </button>
             }

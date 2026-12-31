@@ -124,6 +124,7 @@ public sealed partial class PhotoView : UserControl
         VisualStateManager.GoToState(this, "NoNotice", useTransitions: false);
         ShowPosition();
         Act(false);
+        AddToAlbum.IsEnabled = EditTags.IsEnabled = false;      // of which photo is not known yet: pressed now they would do nothing, and say nothing
         Say("Opening…", null);
 
         var slot = list.Pages.At(index);
@@ -155,6 +156,7 @@ public sealed partial class PhotoView : UserControl
             }
 
             _asset = asset;
+            AddToAlbum.IsEnabled = EditTags.IsEnabled = true;
             Similar.Visibility = PhotoText.CanBeCompared(asset) ? Visibility.Visible : Visibility.Collapsed;
             FileName.Text = asset.FileName;
             ShowFacts(asset, null);

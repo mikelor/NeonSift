@@ -100,6 +100,12 @@ public static class PhotoText
     }
 
     /// <summary>
+    /// A tile's tooltip: what it would say anyway, and under it the files of a pair. On the
+    /// tile itself, since the words RAW+JPEG on it take no pointer of their own.
+    /// </summary>
+    public static string Tip(AssetInfo asset, string tip) => PairExplanation(asset) is { } files ? $"{tip}\n{files}" : tip;
+
+    /// <summary>
     /// The files of a photo that is more than one file, the one shown first: each with its
     /// kind and size, and whether it can be shown where it is. Empty for a photo that is one
     /// file, whose kind and size are among <see cref="Facts"/>.

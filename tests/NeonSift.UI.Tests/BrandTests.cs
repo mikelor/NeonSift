@@ -43,6 +43,26 @@ public sealed class BrandTests : UiTestContext
     [InlineData(".ns-notice-missing")]
     [InlineData(".ns-pair-problem")]
     public void What_is_wrong_or_cannot_be_undone_is_coral_not_the_accent(string selector)
+        => Coral(selector);
+
+    [Fact]
+    public void The_page_a_browser_pairs_on_takes_clicks_and_shares_no_rule_with_a_photos_tile()
+    {
+        // ".ns-pair" is that whole page. A rule for something small given the same name once took
+        // the pointer from its code field and its button, and tests that read markup did not see it.
+        var css = Stylesheet();
+        var rules = System.Text.RegularExpressions.Regex.Matches(css, @"[^{}]*\.ns-pair(?![\w-])[^{}]*\{[^}]*\}");
+
+        Assert.NotEmpty(rules);
+        Assert.All(rules, rule =>
+        {
+            Assert.DoesNotContain("pointer-events", rule.Value, StringComparison.Ordinal);
+            Assert.DoesNotContain("position: absolute", rule.Value, StringComparison.Ordinal);
+        });
+        Assert.Contains(".ns-both {", css, StringComparison.Ordinal);       // what a RAW and its JPEG say on their tile
+    }
+
+    private static void Coral(string selector)
     {
         var css = Stylesheet();
         var start = css.IndexOf(selector + " {", StringComparison.Ordinal);

@@ -94,10 +94,11 @@ JPEG is deleted, the RAW is the photo from the next scan on, still in its albums
 its tags. Files in two different folders are two photos, and so is a picture you exported
 as PNG or TIFF. Both files are untouched on your disk.
 
-Such a photo says **RAW+JPEG** in the corner of its picture. Open it and its details list
-both files, each with its kind and size. In the Windows app each file has its own **Show in
-Explorer**; **Open** and **Copy** are of the JPEG. Adding the photo to an album or tagging
-it covers both files.
+Such a photo says **RAW+JPEG** in the corner of its picture, or **RAW+HEIF** when a HEIC
+is the file shown. Open it and its details list both files, each with its kind and size. In
+the Windows app each file has its own **Show in Explorer**; **Open** and **Copy** are of
+the file that is shown, the JPEG or the HEIC. Adding the photo to an album or tagging it
+covers both files.
 
 If you move one of the two files to another folder and leave the other, they are two
 photos from the next scan on, and an album or tag the photo had then lists both. Take out

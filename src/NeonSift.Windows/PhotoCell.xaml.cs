@@ -148,7 +148,7 @@ public sealed partial class PhotoCell : UserControl
         PairText.Text = pair ?? "";
         PairTag.Visibility = pair is null ? Visibility.Collapsed : Visibility.Visible;
         var tip = mark == SearchText.FoundByName ? $"{asset!.FileName}\n{mark.Explanation}" : mark?.Explanation ?? asset?.FileName;
-        ToolTipService.SetToolTip(Frame, pair is null ? tip : $"{tip}\n{PhotoText.PairExplanation(asset!)}");
+        ToolTipService.SetToolTip(Frame, asset is null || tip is null ? tip : PhotoText.Tip(asset, tip));
         VisualStateManager.GoToState(this, mark?.Kind switch
         {
             null => "NoMark",

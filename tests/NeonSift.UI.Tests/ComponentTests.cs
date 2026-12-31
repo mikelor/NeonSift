@@ -146,14 +146,22 @@ public sealed class PhotoRowTests : UiTestContext
 
         var cells = Render<PhotoRow>(parameters => parameters.Add(p => p.Row, row)).FindAll("button.ns-cell");
 
-        Assert.Equal("RAW+JPEG", cells[0].QuerySelector(".ns-pair")!.TextContent);
-        Assert.Equal("One photo in 2 files: IMG_0001.jpg and IMG_0001.CR2", cells[0].QuerySelector(".ns-pair")!.GetAttribute("title"));
+        Assert.Equal("RAW+JPEG", cells[0].QuerySelector(".ns-both")!.TextContent);
+
+        // The tooltip is the button's: the words on the picture take no pointer, so one of their own would never show.
+        Assert.Equal("IMG_0001.jpg\nOne photo in 2 files: IMG_0001.jpg and IMG_0001.CR2", cells[0].GetAttribute("title"));
+        Assert.Null(cells[0].QuerySelector(".ns-both")!.GetAttribute("title"));
         Assert.Contains("RAW and JPEG", cells[0].GetAttribute("aria-label"), StringComparison.Ordinal);
-        Assert.Null(cells[1].QuerySelector(".ns-pair"));
+        Assert.Null(cells[1].QuerySelector(".ns-both"));
+        Assert.Equal("IMG_0002.jpg", cells[1].GetAttribute("title"));
 
         // Beside what is wrong with it, not in its place.
         Assert.Equal("Offline", cells[2].QuerySelector(".ns-mark-offline")!.TextContent);
-        Assert.Equal("RAW+JPEG", cells[2].QuerySelector(".ns-pair")!.TextContent);
+        Assert.Equal("RAW+JPEG", cells[2].QuerySelector(".ns-both")!.TextContent);
+        Assert.EndsWith("\nOne photo in 2 files: IMG_0001.jpg and IMG_0001.CR2", cells[2].GetAttribute("title"), StringComparison.Ordinal);
+
+        // The pairing page's class is ns-pair, with a page's worth of rules: a tile must never carry it.
+        Assert.Empty(Render<PhotoRow>(parameters => parameters.Add(p => p.Row, row)).FindAll(".ns-pair"));
     }
 
     [Fact]

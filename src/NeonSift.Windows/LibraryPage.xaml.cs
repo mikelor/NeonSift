@@ -51,7 +51,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private long? _from;            // the photo a stretch made with Shift begins at when nothing was ticked: the one the keyboard was on
     private int? _menuAt;
     private GridLead? _lead;        // where the button in the message goes
-    private (bool Ctrl, bool Shift, long At)? _move;       // an arrow key was pressed with these held, and the keyboard has not arrived yet
+    private readonly KeyboardMoves _moves = new();          // arrow keys pressed whose move of the keyboard has not arrived yet
     private bool _refreshing;
     private bool _refreshAgain;
     private bool _listingRoots;
@@ -77,6 +77,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         _query = _history.Current;
         _files = new PhotoFiles(backend);
         InitializeComponent();
+
+        // Also when a photo handled the press itself: a click is not a move by the arrow key pressed before it.
+        Photos.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _moves.Forget()), handledEventsToo: true);
 
         _stretcher = new PhotoStretcher(Selection);
         Selection.Changed += ShowChosen;
@@ -1008,9 +1011,13 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             case VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End:
                 // The grid moves the keyboard to another photo, and OnGridFocus hears where: later, and on a busy
                 // machine after the keys were let go. What was held is what was held now.
-                _move = (ctrl, shift, Environment.TickCount64);
+                _moves.Pressed(ctrl, shift, Environment.TickCount64);
                 return;
+            case VirtualKey.Shift or VirtualKey.Control or VirtualKey.Menu or VirtualKey.LeftShift or VirtualKey.RightShift
+                or VirtualKey.LeftControl or VirtualKey.RightControl or VirtualKey.LeftMenu or VirtualKey.RightMenu:
+                return;             // held for the arrow that follows, or still held after it
             default:
+                _moves.Forget();    // Tab and the rest: where the keyboard goes next is not an arrow's doing
                 return;
         }
 
@@ -1025,11 +1032,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         _current = slot.Index;
-        // Letting the key go does not end the move: the keyboard may arrive after that. A move that went nowhere
-        // (an arrow at the edge) is forgotten by its age, so that a click later is not taken for it.
-        var moved = _move is { } move && Environment.TickCount64 - move.At < 2000 ? _move : null;
-        _move = null;
-        var (ctrl, shift) = moved is { } by ? (by.Ctrl, by.Shift) : Held();
+        // Whether an arrow key brought it here, and what was held then, is KeyboardMoves' to say, where it is tested.
+        var moved = _moves.Arrived(Environment.TickCount64);
+        var (ctrl, shift) = moved ?? Held();
         if (!shift)
         {
             _from = slot.Asset?.AssetId;

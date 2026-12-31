@@ -1895,8 +1895,10 @@ catalog of 75,109 files with migration 014 took 0.6 s.
 **On the screens** (#176; `PhotoText.Pair`, `PairExplanation` and `Files`, in
 `NeonSift.Presentation` and tested there). A pair's tile carries the words **RAW+JPEG**
 (**RAW+HEIF** when that is what is shown), bottom right, beside any mark of what is wrong
-with it and not in its place; its tooltip names the files, and a screen reader hears "RAW
-and JPEG" in the photo's name. The details say "RAW+JPEG, 2 files" as the format and list
+with it and not in its place; the tile's tooltip names the files (`PhotoText.Tip`; in a
+browser it is the tile's own `title`, since the words on the picture take no pointer), and a
+screen reader hears "RAW and JPEG" in the photo's name. In the stylesheet the words are
+`ns-both`: `ns-pair` is the page a browser pairs on. The details say "RAW+JPEG, 2 files" as the format and list
 the files, the shown one first, each with its kind and size and "file missing" when it is;
 the single file size among the facts is left out for a pair, since each file says its own.
 This is in the Windows app (`PhotoCell`, `PhotoView`) and on phones and in browsers

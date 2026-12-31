@@ -578,7 +578,7 @@ try {
     Select-Named $app 'Photos'
     [void] (Wait-Words $app (@('All photos', '3 photos') + $names) -seconds 20)
     Invoke-Named $app 'first.png'
-    Wait-Named $app 'Close the photo', 'Add to album'
+    Wait-Named $app 'Close the photo', 'Add to album', 'Format: PNG'       # its details: until the photo is known the button is not offered
     Invoke-Named $app 'Add to album'
     Wait-Named $app 'Add 1 photo to an album', 'Checked, 0 photos', 'Add'
     Select-Named $app 'Checked, 0 photos'
