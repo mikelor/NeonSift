@@ -22,7 +22,7 @@ public sealed class CatalogDatabaseTests : IDisposable
 
         Assert.True(File.Exists(database.Path));
         Assert.Equal(Migrator.Embedded.Count, database.SchemaVersion);
-        Assert.Equal(["AlbumPhotos", "Albums", "Assets", "Devices", "Embeddings", "MarkedPhotos", "ModelFiles", "Models", "PhotoTags", "Roots", "Tags", "Volumes"], database.Read(Tables));
+        Assert.Equal(["AlbumPhotos", "Albums", "AssetIdMark", "Assets", "Devices", "Embeddings", "MarkedPhotos", "ModelFiles", "Models", "PhotoTags", "Roots", "Tags", "Volumes"], database.Read(Tables));
         Assert.Equal("wal", database.Read(connection => Scalar(connection, "PRAGMA journal_mode;")));
     }
 
@@ -206,6 +206,46 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Equal((1L, 1L, 700L, 3L), upgraded.Read(connection => AssetStore.CountDuplicates(connection)));       // the last: files 1 and 2 are the group
         var group = Assert.Single(upgraded.Read(connection => AssetStore.ListDuplicates(connection, 0, 50)));
         Assert.Equal(["a.jpg", @"copy\a.jpg"], group.Select(copy => copy.File.RelativePath));
+    }
+
+    [Fact]
+    public async Task A_catalog_with_photos_takes_the_ids_once_migration_and_no_id_is_given_twice_after_it()
+    {
+        // As a v0.2 catalog was before 010: three photos, ids 1 to 3, and nothing that remembers the highest.
+        await using (var old = Open([.. Migrator.Embedded.Take(9)]))
+        {
+            Assert.Equal(9, old.SchemaVersion);
+            await old.WriteAsync((connection, transaction) => Execute(connection, transaction, TwoCopiesAndOneAlone), TestContext.Current.CancellationToken);
+        }
+
+        await using var upgraded = Open();
+        Assert.Equal(s_latest, upgraded.SchemaVersion);
+        Assert.Equal("3", upgraded.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Assets;")));
+        Assert.Equal("3", upgraded.Read(connection => Scalar(connection, "SELECT Highest FROM AssetIdMark;")));
+
+        // The newest photo goes, and the next one found does not get its id, whichever way it is put in.
+        var volume = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var found = new FoundFile("new.jpg", 10, "2026-12-01T00:00:00Z", "jpeg");
+        var ids = await upgraded.WriteAsync(
+            (connection, transaction) =>
+            {
+                Execute(connection, transaction, "DELETE FROM Assets WHERE AssetId = 3;");
+                return AssetStore.Upsert(connection, transaction, volume, [found], DateTimeOffset.UnixEpoch);
+            },
+            TestContext.Current.CancellationToken);
+        Assert.Equal([4L], ids);
+
+        // Found again, it is the same photo with the same id; and a row put in by hand is counted.
+        var again = await upgraded.WriteAsync(
+            (connection, transaction) =>
+            {
+                var same = AssetStore.Upsert(connection, transaction, volume, [found], DateTimeOffset.UnixEpoch);
+                Execute(connection, transaction, "INSERT INTO Assets (AssetId, VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc) SELECT 40, VolumeId, 'by-hand.jpg', 1, 'now', 'jpeg', 0, 'now' FROM Assets LIMIT 1;");
+                Execute(connection, transaction, "DELETE FROM Assets WHERE AssetId = 40;");
+                return (Same: same[0], Next: AssetStore.Upsert(connection, transaction, volume, [found with { RelativePath = "next.jpg" }], DateTimeOffset.UnixEpoch)[0]);
+            },
+            TestContext.Current.CancellationToken);
+        Assert.Equal((4L, 41L), again);
     }
 
     [Fact]

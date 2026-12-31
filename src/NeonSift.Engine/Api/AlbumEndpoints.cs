@@ -41,7 +41,7 @@ internal static class AlbumEndpoints
             return Refused("invalid_name", problem, StatusCodes.Status400BadRequest);
         }
 
-        var name = request.Name.Trim();
+        var name = Clean(request.Name)!;
         var albumId = await database.WriteDurablyAsync(
             (connection, transaction) => AlbumStore.Create(connection, transaction, name, time.GetUtcNow()), cancellationToken);
         return albumId is { } made && await FindAsync(database, volumes, made, cancellationToken) is { } album
@@ -57,7 +57,7 @@ internal static class AlbumEndpoints
             return Refused("invalid_name", problem, StatusCodes.Status400BadRequest);
         }
 
-        var name = request.Name.Trim();
+        var name = Clean(request.Name)!;
         var renamed = await database.WriteDurablyAsync(
             (connection, transaction) => AlbumStore.Rename(connection, transaction, albumId, name), cancellationToken);
         return renamed switch
@@ -110,7 +110,7 @@ internal static class AlbumEndpoints
         return database.Read(connection => AlbumStore.Get(connection, albumId) is { } album ? ToInfo(connection, album, mounts) : null);
     }
 
-    private static AlbumInfo ToInfo<TMount>(Microsoft.Data.Sqlite.SqliteConnection connection, AlbumRow album, IReadOnlyDictionary<Guid, TMount> mounts) => new(
+    private static AlbumInfo ToInfo(Microsoft.Data.Sqlite.SqliteConnection connection, AlbumRow album, IReadOnlyDictionary<Guid, string> mounts) => new(
         album.AlbumId,
         album.Name,
         album.Photos,
@@ -118,13 +118,19 @@ internal static class AlbumEndpoints
         album.CreatedUtc);
 
     /// <summary>Why a name cannot be an album's, as a sentence for a person; null when it can.</summary>
-    internal static string? NameProblem(string? name) => name?.Trim() switch
+    // shortcut: the length is counted as .NET counts characters, so a name of emoji is full at
+    // about 50; and characters that show nothing (a zero-width joiner) are let through, since
+    // they are also what holds some emoji together. Two names can then look alike and differ.
+    internal static string? NameProblem(string? name) => Clean(name) switch
     {
         null or "" => "An album needs a name.",
         { Length: > AlbumInfo.MaxNameLength } => $"An album's name can be up to {AlbumInfo.MaxNameLength} characters long.",
         var trimmed when trimmed.Any(char.IsControl) => "An album's name cannot have line breaks or other control characters in it.",
         _ => null,
     };
+
+    /// <summary>A name as it is stored: without the spaces around it, and each letter with an accent written the one way (NFC).</summary>
+    internal static string? Clean(string? name) => name?.Trim().Normalize(System.Text.NormalizationForm.FormC);
 
     private static JsonHttpResult<ApiError>? TooMany(AlbumPhotosRequest request) =>
         request.AssetIds is null || request.AssetIds.Count > AlbumPhotosRequest.MaxPhotos

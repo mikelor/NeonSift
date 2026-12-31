@@ -66,6 +66,16 @@ public sealed class AlbumTests : IAsyncDisposable
         Assert.Equal("Garden birds", (await client.RenameAlbumAsync(birds.AlbumId, "Garden birds", Token))!.Name);
         Assert.Null(await client.RenameAlbumAsync(987, "Nothing", Token));
 
+        // Letters other than A to Z too, which SQLite's own comparison does not fold; and a
+        // letter with its accent as one character or as two is the same letter.
+        var summer = await client.CreateAlbumAsync("Été", Token);
+        Assert.Equal("name_taken", (await Assert.ThrowsAsync<NeonSiftApiException>(() => client.CreateAlbumAsync("été", Token))).Error.Code);
+        Assert.Equal("name_taken", (await Assert.ThrowsAsync<NeonSiftApiException>(() => client.CreateAlbumAsync("e\u0301te\u0301", Token))).Error.Code);
+        Assert.Equal("name_taken", (await Assert.ThrowsAsync<NeonSiftApiException>(() => client.RenameAlbumAsync(trip.AlbumId, "ÉTÉ", Token))).Error.Code);
+        Assert.Equal("été", (await client.RenameAlbumAsync(summer.AlbumId, "e\u0301te\u0301", Token))!.Name);       // its own name, in small letters, stored the one way
+        Assert.Equal(["été", "Garden birds", "Trip to the coast"], (await client.GetAlbumsAsync(Token)).Select(album => album.Name));   // É with E, not after Z
+        Assert.True(await client.DeleteAlbumAsync(summer.AlbumId, Token));
+
         Assert.True(await client.DeleteAlbumAsync(birds.AlbumId, Token));
         Assert.False(await client.DeleteAlbumAsync(birds.AlbumId, Token));
         Assert.Equal([trip.AlbumId], (await client.GetAlbumsAsync(Token)).Select(album => album.AlbumId));
@@ -134,6 +144,15 @@ public sealed class AlbumTests : IAsyncDisposable
         Assert.Equal([april], (await client.GetAssetsAsync(filter: new PhotoFilter(Cameras: ["Other 1"], Album: album.AlbumId), cancellationToken: Token)).Items);
         Assert.Empty((await client.GetAssetsAsync(filter: new PhotoFilter(Cameras: ["Other 1"], Album: other.AlbumId), cancellationToken: Token)).Items);
         Assert.Empty((await client.GetAssetsAsync(filter: new PhotoFilter(Album: 987), cancellationToken: Token)).Items);
+        Assert.Empty((await client.GetAssetsAsync(filter: new PhotoFilter(Album: -1), cancellationToken: Token)).Items);
+
+        // With several choices of one kind, with a volume, and with days: the album narrows what they let through.
+        var both = new PhotoFilter(Cameras: ["Snapper 3", "Other 1"], Album: album.AlbumId);
+        Assert.Equal([june, april], (await client.GetAssetsAsync(filter: both, cancellationToken: Token)).Items);
+        Assert.Equal([june, april], (await client.GetAssetsAsync(filter: both with { Volumes = [june.VolumeId, Guid.NewGuid()] }, cancellationToken: Token)).Items);
+        Assert.Empty((await client.GetAssetsAsync(filter: both with { Volumes = [Guid.NewGuid()] }, cancellationToken: Token)).Items);
+        Assert.Equal([june], (await client.GetAssetsAsync(filter: both with { CapturedFrom = new DateOnly(2026, 5, 1), CapturedTo = new DateOnly(2026, 6, 30) }, cancellationToken: Token)).Items);
+        Assert.Equal([april], (await client.GetAssetsAsync(filter: new PhotoFilter(FileTypes: ["jpeg"], CapturedTo: new DateOnly(2026, 4, 30), Album: album.AlbumId), cancellationToken: Token)).Items);
 
         // The identifiers of a stretch are of the album too: what a selection made in it holds.
         Assert.Equal([june.AssetId, april.AssetId], (await client.GetAssetIdsBetweenAsync(april.AssetId, june.AssetId, 0, 10, new PhotoFilter(Album: album.AlbumId), Token)).Ids);

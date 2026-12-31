@@ -109,8 +109,41 @@ public sealed class MarkedPhotoTests
         Write(harness, "other.jpg", 2);
         await AddFolderAgainAsync(harness);
 
-        Assert.Equal(before, harness.Asset("other.jpg")!.AssetId);      // SQLite gives the id out again
         Assert.Empty(Album(harness, "Trip"));
+
+        // Nor does it get its id (010): a selection made before the folder went still names the
+        // first photo, which is not there, and putting it in an album puts in nothing.
+        Assert.NotEqual(before, harness.Asset("other.jpg")!.AssetId);
+        var album = harness.Database.Read(c => AlbumStore.List(c)).Single().AlbumId;
+        Assert.Equal((0, 0, 1), await harness.Database.WriteDurablyAsync((c, t) => AlbumStore.Add(c, t, album, [before], DateTimeOffset.UtcNow), Token));
+        Assert.Empty(Album(harness, "Trip"));
+    }
+
+    [Fact]
+    public async Task A_photo_whose_file_is_deleted_is_not_counted_or_shown_and_is_back_when_the_file_is()
+    {
+        // Not a removed folder and not a drive that is away: the folder is watched, the drive
+        // is there, and the only copy of the file is gone. Its row stays, marked missing.
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        Write(harness, "a.jpg", 1);
+        Write(harness, "b.jpg", 2);
+        await harness.RunAsync(Token);
+        await AddToAlbumAsync(harness, "Trip", "a.jpg", "b.jpg");
+        var a = harness.Asset("a.jpg")!.AssetId;
+
+        File.Delete(PathOf(harness, "a.jpg"));
+        await harness.RunAsync(Token);
+
+        Assert.True(harness.Asset("a.jpg")!.IsMissing);
+        Assert.Equal(["b.jpg"], Album(harness, "Trip"));        // the list, and the count and cover with it
+        var album = harness.Database.Read(c => AlbumStore.List(c)).Single();
+        Assert.Equal((1L, harness.Asset("b.jpg")!.AssetId), (album.Photos, album.CoverAssetId));
+        Assert.DoesNotContain(a, harness.Database.Read(c => AlbumStore.AssetIds(c, album.AlbumId)));       // what a search in the album scans
+        Assert.Equal(2, Count(harness, "AlbumPhotos"));         // remembered
+
+        Write(harness, "a.jpg", 1);
+        await harness.RunAsync(Token);
+        Assert.Equal(["a.jpg", "b.jpg"], Album(harness, "Trip"));
     }
 
     [Fact]
@@ -206,7 +239,7 @@ public sealed class MarkedPhotoTests
         await AddToAlbumAsync(harness, "Trip", "a.jpg", "b.jpg");
         await TagAsync(harness, "boat", "a.jpg");
 
-        var album = harness.Database.Read(AlbumStore.List).Single().AlbumId;
+        var album = harness.Database.Read(c => AlbumStore.List(c)).Single().AlbumId;
         await harness.Database.WriteDurablyAsync(
             (c, t) =>
             {

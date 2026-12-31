@@ -25,6 +25,13 @@ if (args is ["measure-filters", .. var asked])
     return await NeonSift.Benchmarks.FilterPages.RunAsync(asked);
 }
 
+// Time albums in the engine (F2.12): durable writes, many photos at once, the list, an album as a filter, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-albums [--count 100000]
+if (args is ["measure-albums", .. var albums])
+{
+    return await NeonSift.Benchmarks.AlbumTimes.RunAsync(albums);
+}
+
 // Time what selecting from one photo to another asks of the engine (#169) with:
 //   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-selection [--count 100000]
 if (args is ["measure-selection", .. var stretches])
