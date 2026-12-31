@@ -23,12 +23,13 @@ public static class AlbumPhotos
     /// <summary>
     /// Which photos a command is for, by identifier and all of them, however many: the one it
     /// was asked on, the ones selected, or, when everything is selected, every photo of the
-    /// list from its first to its last less the ones taken out.
+    /// list from its first to its last less the ones taken out. Which those are was fixed when
+    /// the command was given (<see cref="PhotoTargets.Except"/>): the selection may be cleared
+    /// or changed while the list is read, and the command still means what it meant.
     /// </summary>
     /// <exception cref="ListChangedException">Everything was selected and the list kept changing while it was read.</exception>
-    public static async Task<IReadOnlyList<long>> IdsAsync(PhotoPages? pages, PhotoSelection selection, PhotoTargets targets, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<long>> IdsAsync(PhotoPages? pages, PhotoTargets targets, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(targets);
         if (!targets.FromTheStart)
         {
@@ -56,8 +57,24 @@ public static class AlbumPhotos
             throw new ListChangedException();
         }
 
-        var except = selection.Except.ToHashSet();
+        var except = (targets.Except ?? []).ToHashSet();
         return [.. stretch.Ids.Where(id => !except.Contains(id))];
+    }
+
+    /// <summary>
+    /// Whether Back, in an open album, goes back to the albums: when no photo is open and no
+    /// search made in the album is left to go back to. Otherwise Back does what it does anywhere.
+    /// </summary>
+    public static bool BackLeaves(bool inAlbum, bool photoOpen, bool canGoBack) => inAlbum && !photoOpen && !canGoBack;
+
+    /// <summary>
+    /// Whether the selection goes when photos were taken out: when it was the selection that
+    /// was taken out, and not when it was one photo beside it, asked for from its menu.
+    /// </summary>
+    public static bool WasTheSelection(PhotoSelection selection, AssetInfo? on)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        return on is null || selection.IsSelected(on.AssetId);
     }
 
     /// <summary>Puts photos in an album, <see cref="AlbumPhotosRequest.MaxPhotos"/> to a request.</summary>

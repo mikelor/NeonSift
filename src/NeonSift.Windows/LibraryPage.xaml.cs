@@ -104,14 +104,14 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         Viewer.AlbumAsked += photo => _ = AddToAlbumAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said));
         if (album is not null)
         {
-            // The folders an album's photos are in are not a way through it. A folder can still be a filter.
+            // The folders an album's photos are in are not a way through it, and are not a filter in it.
             (Folders.Visibility, Split.Visibility) = (Visibility.Collapsed, Visibility.Collapsed);
             (TreeColumn.MinWidth, TreeColumn.Width) = (0, new GridLength(0));
             (LeaveAlbum.Visibility, AlbumMenu.Visibility, TakeOutChosen.Visibility, MenuTakeOut.Visibility) =
                 (Visibility.Visible, Visibility.Visible, Visibility.Visible, Visibility.Visible);
             Header.Padding = new Thickness(8, 8, 16, 8);
             Photos.Margin = new Thickness(8, 0, 0, 0);
-            Bar.WithoutDuplicates();
+            Bar.ForAlbum();
         }
         Bar.Start(backend);
         Bar.Changed += Go;
@@ -176,6 +176,24 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     {
         _album = album;
         Place.Text = HeadingOf(_shown);
+        ToolTipService.SetToolTip(Place, album.Name);       // a long name is cut short in the heading
+    }
+
+    /// <summary>
+    /// The screen is come back to: photos may have been put in the album from Photos
+    /// meanwhile, which nothing reports. A list is brought up to date where it is; what a
+    /// search found is searched for again.
+    /// </summary>
+    internal void Renew()
+    {
+        if (_list is { Pages.IsFound: true } || _list is null)
+        {
+            _ = ShowAsync(_query);
+        }
+        else
+        {
+            OnContent();
+        }
     }
 
     internal void TakeKeyboard() => (LeaveAlbum.Visibility == Visibility.Visible ? LeaveAlbum : (Control)Photos).Focus(FocusState.Programmatic);
@@ -594,7 +612,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        if (!Viewer.IsOpen && !_history.CanGoBack && _album is not null)
+        if (AlbumPhotos.BackLeaves(_album is not null, Viewer.IsOpen, _history.CanGoBack))
         {
             LeaveAsked?.Invoke();       // nothing before this in the album: back is back to the albums
             return;
@@ -1109,15 +1127,16 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// <summary>The photos an album command is for: all of what is selected, however many.</summary>
     private PhotoTargets AllTargets(int? at) => Selection.Targets(PhotoAt(at), int.MaxValue);
 
-    private void Say(string said) => Said.Text = said;
+    private void Say(string said) => Live.Say(Said, said);
 
     private void OnAddChosen(object sender, RoutedEventArgs e) => _ = AddToAlbumAsync(AllTargets(null), Say);
 
     private void OnMenuAdd(object sender, RoutedEventArgs e) => _ = AddToAlbumAsync(AllTargets(_menuAt), Say);
 
-    private void OnTakeOutChosen(object sender, RoutedEventArgs e) => _ = TakeOutAsync(AllTargets(null));
+    private void OnTakeOutChosen(object sender, RoutedEventArgs e) => _ = TakeOutAsync(AllTargets(null), theSelection: true);
 
-    private void OnMenuTakeOut(object sender, RoutedEventArgs e) => _ = TakeOutAsync(AllTargets(_menuAt));
+    private void OnMenuTakeOut(object sender, RoutedEventArgs e) =>
+        _ = TakeOutAsync(AllTargets(_menuAt), AlbumPhotos.WasTheSelection(Selection, PhotoAt(_menuAt)));
 
     /// <summary>
     /// Asks which album, an existing one or a new one, and puts the photos in it. The
@@ -1139,8 +1158,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 return;
             }
 
-            say("Adding…");
-            var ids = await AlbumPhotos.IdsAsync(list?.Pages, Selection, targets, _backend.Closing);
+            say(AlbumsText.Adding);
+            var ids = await AlbumPhotos.IdsAsync(list?.Pages, targets, _backend.Closing);
             say(ids.Count == 0 ? "" : AlbumsText.Added(await AlbumPhotos.AddAsync(_backend.Client, album.AlbumId, ids, _backend.Closing), album.Name));
         }
         catch (OperationCanceledException)
@@ -1154,17 +1173,18 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
         {
             _backend.Note("Photos could not be added to an album", ex);
-            say("The photos could not be added to the album. Try again.");
+            say(AlbumsText.Failure(AlbumsText.AddFailed, null));
         }
         catch (Exception ex)
         {
             _backend.Report("Photos could not be added to an album", ex);
-            say($"The photos could not be added to the album. {Backend.SeeLog}");
+            say(AlbumsText.Failure(AlbumsText.AddFailed, Backend.SeeLog));
         }
     }
 
     /// <summary>Takes photos out of the album shown. They stay in the library; the list is asked for again, without them.</summary>
-    private async Task TakeOutAsync(PhotoTargets targets)
+    /// <param name="theSelection">Whether the photos are the selection, which then goes; not one photo beside it.</param>
+    private async Task TakeOutAsync(PhotoTargets targets, bool theSelection)
     {
         if (_album is not { } album || _list is not { } list || targets.Asked == 0)
         {
@@ -1173,8 +1193,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         try
         {
-            Said.Text = "Taking out…";
-            var ids = await AlbumPhotos.IdsAsync(list.Pages, Selection, targets, _backend.Closing);
+            Said.Text = AlbumsText.TakingOut;
+            var ids = await AlbumPhotos.IdsAsync(list.Pages, targets, _backend.Closing);
             if (ids.Count == 0)
             {
                 Said.Text = "";
@@ -1182,14 +1202,32 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             }
 
             var change = await AlbumPhotos.RemoveAsync(_backend.Client, album.AlbumId, ids, _backend.Closing);
-            Selection.Clear();
-            if (list == _list)
+            if (change.Album is { } now && _album?.AlbumId == now.AlbumId)
             {
-                await list.Pages.RefreshAsync();
+                _album = now;       // its count and cover, for what is said when it is deleted
             }
 
-            Said.Text = AlbumsText.Removed(change, album.Name);
-            Photos.Focus(FocusState.Programmatic);      // the button pressed went with the selection
+            if (theSelection)
+            {
+                Selection.Clear();
+            }
+
+            if (list == _list)
+            {
+                if (list.Pages.IsFound)
+                {
+                    await ShowAsync(_query);        // what a search found is not brought up to date: it is searched for again
+                }
+                else
+                {
+                    await list.Pages.RefreshAsync();
+                }
+            }
+
+            Say(AlbumsText.Removed(change, album.Name));
+
+            // The button pressed went with the selection. With no photo left there is no grid either.
+            (Photos.Visibility == Visibility.Visible ? (Control)Photos : LeaveAlbum).Focus(FocusState.Programmatic);
         }
         catch (OperationCanceledException)
         {
@@ -1202,12 +1240,12 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
         {
             _backend.Note("Photos could not be taken out of an album", ex);
-            Said.Text = "The photos could not be taken out of the album. Try again.";
+            Say(AlbumsText.Failure(AlbumsText.TakeOutFailed, null));
         }
         catch (Exception ex)
         {
             _backend.Report("Photos could not be taken out of an album", ex);
-            Said.Text = $"The photos could not be taken out of the album. {Backend.SeeLog}";
+            Say(AlbumsText.Failure(AlbumsText.TakeOutFailed, Backend.SeeLog));
         }
     }
 

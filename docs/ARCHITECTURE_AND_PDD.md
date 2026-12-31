@@ -1870,7 +1870,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
 * **Albums** (`AlbumsPage`, `AlbumDialogs`, #171) is the third item of the menu: a tile for
   each album with its newest photo, its name and its count. An open album is `LibraryPage`
   again, given the album: the same grid, search, filters, selection and viewer, without the
-  folder tree and without *Identical files*, which are the whole library's. The album is
+  folder tree, without *Identical files*, which are the whole library's, and without the
+  *Folder* filter, which goes to the tree. The album is
   not among the filters the person sees: it is added to what the engine is asked
   (`AlbumPhotos.In`), so *Clear the filters*, Back and the search history can never leave
   the album, and Back with nothing before it goes to the albums. The filter lists still
@@ -1880,9 +1881,15 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   name the engine refuses is said in that dialog, which stays open. Which photos are meant
   is `AlbumPhotos.IdsAsync`: the selection's identifiers, or, after *Select all*, every
   photo of the list from its first to its last as the engine has it, less the ones taken
-  out, so pages never scrolled to are in it. They go 50,000 to a request. The selection
-  stays afterwards. *Take out* is offered only in an open album and says that the photos
-  stay in the library. *Rename* and *Delete album* are in the album's menu, on its tile
+  out, so pages never scrolled to are in it. Which photos were taken out of "all" is copied
+  when the command is given (`PhotoTargets.Except`), so clearing the selection while the
+  list is read does not change what the command means. They go 50,000 to a request. The
+  selection stays afterwards. *Take out* is offered only in an open album and says that the photos
+  stay in the library; what a search found is then searched for again, since such a list
+  does not follow the library. An open album is asked for again when the person comes back
+  to Albums, as nothing reports a photo added to it from Photos, and the list of albums
+  follows the library while it is shown. What was done is said aloud too (`Live.Say`).
+  *Rename* and *Delete album* are in the album's menu, on its tile
   (F2 and Delete too) and over the open album; deleting is a second dialog whose default is
   Cancel and which says how many photos stay. What is said is `AlbumsText`, tested.
   On a phone or in a browser (`Albums.razor`) the albums are listed and an album opens in

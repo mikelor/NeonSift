@@ -21,6 +21,8 @@ public sealed partial class AlbumsPage : UserControl
     private IReadOnlyList<AlbumInfo> _albums = [];
     private AlbumInfo? _current;        // the album the keyboard is on
     private AlbumInfo? _menuOn;
+    private bool _pointed;              // the menu was asked for with the mouse or a finger, on an album or beside them
+    private readonly Action _onContent;
 
     internal AlbumsPage(Backend backend)
     {
@@ -28,7 +30,22 @@ public sealed partial class AlbumsPage : UserControl
         InitializeComponent();
         Title.Text = AlbumsText.Title;
         New.Content = NewHere.Content = AlbumsText.NewAlbum;
-        Unloaded += (_, _) => _listing.End();
+
+        // Raised on another thread, and for as long as the app runs: this screen listens only while it is shown.
+        // A scan changes what an album shows: a cover gets its picture, a file goes missing or comes back.
+        _onContent = () => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (Opened.Content is null && Visibility == Visibility.Visible && !Backend.Closing.IsCancellationRequested)
+            {
+                _ = ListAsync();
+            }
+        });
+        Loaded += (_, _) => backend.Library.ContentChanged += _onContent;
+        Unloaded += (_, _) =>
+        {
+            backend.Library.ContentChanged -= _onContent;
+            _listing.End();
+        };
         _ = ListAsync();
     }
 
@@ -43,7 +60,11 @@ public sealed partial class AlbumsPage : UserControl
     /// <summary>The screen is shown again: albums may have been added to from Photos meanwhile.</summary>
     internal void Shown()
     {
-        if (Opened.Content is null)
+        if (Opened.Content is LibraryPage open)
+        {
+            open.Renew();
+        }
+        else
         {
             _ = ListAsync();
         }
@@ -62,7 +83,9 @@ public sealed partial class AlbumsPage : UserControl
     }
 
     // Nothing may leave this: it is not awaited.
-    private async Task ListAsync(long? focus = null)
+    /// <param name="focus">The album to put the keyboard on.</param>
+    /// <param name="keyboard">The keyboard is this screen's to place: what had it is gone.</param>
+    private async Task ListAsync(long? focus = null, bool keyboard = false)
     {
         var turn = _listing.Begin(Backend.Closing);
         try
@@ -73,13 +96,22 @@ public sealed partial class AlbumsPage : UserControl
                 return;
             }
 
-            _albums = albums;
-            (_current, _menuOn) = (null, null);
-            Tiles.ItemsSource = albums.Cast<object>().ToList();     // a list of plain objects: the grid takes no list of a type of ours
-            Count.Text = albums.Count switch { 0 => "", 1 => "1 album", _ => $"{albums.Count:N0} albums" };
+            // The same albums as before are left as they are: the list keeps its place and the keyboard.
+            if (Tiles.ItemsSource is null || !albums.SequenceEqual(_albums))
+            {
+                _albums = albums;
+                (_current, _menuOn) = (null, null);
+                Tiles.ItemsSource = albums.Cast<object>().ToList();     // a list of plain objects: the grid takes no list of a type of ours
+            }
+
+            Count.Text = AlbumsText.Count(albums.Count);
             if (albums.Count == 0)
             {
                 Tell(AlbumsText.NoneHeading, AlbumsText.NoneText, make: true);
+                if (keyboard)
+                {
+                    NewHere.Focus(FocusState.Programmatic);
+                }
             }
             else
             {
@@ -100,6 +132,10 @@ public sealed partial class AlbumsPage : UserControl
             if (turn.IsLatest)
             {
                 Tell("The engine is not answering", "NeonSift could not reach its engine. It may be starting.", again: true);
+                if (keyboard)
+                {
+                    Again.Focus(FocusState.Programmatic);
+                }
             }
         }
         catch (Exception ex)
@@ -108,6 +144,10 @@ public sealed partial class AlbumsPage : UserControl
             if (turn.IsLatest)
             {
                 Tell("The albums could not be shown", Backend.SeeLog, again: true);
+                if (keyboard)
+                {
+                    Again.Focus(FocusState.Programmatic);
+                }
             }
         }
     }
@@ -190,16 +230,21 @@ public sealed partial class AlbumsPage : UserControl
         e.Handled = true;
     }
 
-    private void OnRightTapped(object sender, RightTappedRoutedEventArgs e) => _menuOn = AlbumAt(e.OriginalSource);
+    private void OnRightTapped(object sender, RightTappedRoutedEventArgs e) => (_menuOn, _pointed) = (AlbumAt(e.OriginalSource), true);
 
     private void OnMenuOpening(object? sender, object e)
     {
-        _menuOn ??= _current;       // opened from the keyboard
+        if (!_pointed)
+        {
+            _menuOn ??= _current;       // opened from the keyboard: the album the keyboard is on
+        }
+
+        // Asked for beside the albums, the menu is for none of them.
         MenuOpen.IsEnabled = MenuRename.IsEnabled = MenuDelete.IsEnabled = _menuOn is not null;
     }
 
     private void OnMenuClosed(object? sender, object e) =>
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _menuOn = null);      // after the command that was chosen
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => (_menuOn, _pointed) = (null, false));      // after the command that was chosen
 
     private void OnMenuOpen(object sender, RoutedEventArgs e)
     {
@@ -246,7 +291,7 @@ public sealed partial class AlbumsPage : UserControl
         Opened.Content = null;
         (Opened.Visibility, List.Visibility) = (Visibility.Collapsed, Visibility.Visible);
         New.Focus(FocusState.Programmatic);     // until the album left is laid out again
-        _ = ListAsync(focus);
+        _ = ListAsync(focus, keyboard: true);
     }
 
     // ---- making, renaming, deleting ----
@@ -255,10 +300,10 @@ public sealed partial class AlbumsPage : UserControl
     {
         try
         {
-            if (await AlbumDialogs.NameAsync(XamlRoot, Backend, AlbumsText.NewAlbum, "Make album", "",
+            if (await AlbumDialogs.NameAsync(XamlRoot, Backend, AlbumsText.NewAlbum, AlbumsText.MakeButton, "",
                     async name => await Backend.Client.CreateAlbumAsync(name, Backend.Closing)) is { } made)
             {
-                Said.Text = $"Made the album “{made.Name}”. Select photos in Photos and choose Add to album.";
+                Live.Say(Said, AlbumsText.Made(made.Name));
                 await ListAsync(made.AlbumId);
             }
         }
@@ -274,7 +319,7 @@ public sealed partial class AlbumsPage : UserControl
     {
         try
         {
-            if (await AlbumDialogs.NameAsync(XamlRoot, Backend, $"Rename “{album.Name}”", "Rename", album.Name,
+            if (await AlbumDialogs.NameAsync(XamlRoot, Backend, AlbumsText.RenameHeading(album.Name), AlbumsText.RenameButton, album.Name,
                     name => Backend.Client.RenameAlbumAsync(album.AlbumId, name, Backend.Closing)) is not { } renamed)
             {
                 return;
@@ -286,6 +331,7 @@ public sealed partial class AlbumsPage : UserControl
             }
             else
             {
+                Live.Say(Said, AlbumsText.Renamed(album.Name, renamed.Name));
                 await ListAsync(renamed.AlbumId);
             }
         }
@@ -306,15 +352,16 @@ public sealed partial class AlbumsPage : UserControl
 
             // Gone already is deleted too: the person wanted it gone.
             await Backend.Client.DeleteAlbumAsync(album.AlbumId, Backend.Closing);
-            Said.Text = AlbumsText.Deleted(album.Name);
             if (Opened.Content is not null)
             {
                 Leave(null);
+                Live.Say(Said, AlbumsText.Deleted(album.Name));
             }
             else
             {
+                Live.Say(Said, AlbumsText.Deleted(album.Name));
                 New.Focus(FocusState.Programmatic);     // the album that had the keyboard is gone
-                await ListAsync();
+                await ListAsync(keyboard: true);
             }
         }
         catch (OperationCanceledException)
@@ -324,12 +371,12 @@ public sealed partial class AlbumsPage : UserControl
         catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
         {
             Backend.Note("An album could not be deleted", ex);
-            Said.Text = "The album could not be deleted. Try again.";
+            Live.Say(Said, AlbumsText.Failure(AlbumsText.DeleteFailed, null));
         }
         catch (Exception ex)
         {
             Backend.Report("An album could not be deleted", ex);
-            Said.Text = $"The album could not be deleted. {Backend.SeeLog}";
+            Live.Say(Said, AlbumsText.Failure(AlbumsText.DeleteFailed, Backend.SeeLog));
         }
     }
 }

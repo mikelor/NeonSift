@@ -56,7 +56,7 @@ public sealed class AlbumPhotosTests
         var selection = new PhotoSelection();
         selection.Extend(Enumerable.Range(1, 250).Select(id => (long)id));
 
-        var ids = await AlbumPhotos.IdsAsync(pages, selection, selection.Targets(null, int.MaxValue), Token);
+        var ids = await AlbumPhotos.IdsAsync(pages, selection.Targets(null, int.MaxValue), Token);
 
         Assert.Equal(Enumerable.Range(1, 250).Select(id => (long)id), ids.Order());
     }
@@ -69,7 +69,7 @@ public sealed class AlbumPhotosTests
         var selection = new PhotoSelection();
         selection.Toggle(pages.At(0).Asset!);
 
-        var ids = await AlbumPhotos.IdsAsync(pages, selection, selection.Targets(pages.At(5).Asset, int.MaxValue), Token);
+        var ids = await AlbumPhotos.IdsAsync(pages, selection.Targets(pages.At(5).Asset, int.MaxValue), Token);
 
         Assert.Equal([pages.At(5).Asset!.AssetId], ids);
     }
@@ -84,7 +84,7 @@ public sealed class AlbumPhotosTests
         selection.All(pages.Count);
         selection.Toggle(pages.At(3).Asset!);       // one taken out
 
-        var ids = await AlbumPhotos.IdsAsync(pages, selection, selection.Targets(null, int.MaxValue), Token);
+        var ids = await AlbumPhotos.IdsAsync(pages, selection.Targets(null, int.MaxValue), Token);
 
         Assert.Equal(449, ids.Count);
         Assert.DoesNotContain(pages.At(3).Asset!.AssetId, ids);
@@ -101,7 +101,7 @@ public sealed class AlbumPhotosTests
         var selection = new PhotoSelection();
         selection.All(pages.Count);
 
-        var ids = await AlbumPhotos.IdsAsync(pages, selection, selection.Targets(null, int.MaxValue), Token);
+        var ids = await AlbumPhotos.IdsAsync(pages, selection.Targets(null, int.MaxValue), Token);
 
         Assert.Equal([6L, 31L], ids.Order());
     }
@@ -114,7 +114,7 @@ public sealed class AlbumPhotosTests
         var selection = new PhotoSelection();
         selection.All(pages.Count);
 
-        var ids = await AlbumPhotos.IdsAsync(pages, selection, selection.Targets(null, int.MaxValue), Token);
+        var ids = await AlbumPhotos.IdsAsync(pages, selection.Targets(null, int.MaxValue), Token);
 
         Assert.Equal([1L, 2L, 3L, 4L, 5L], ids);
     }
@@ -125,8 +125,8 @@ public sealed class AlbumPhotosTests
         var pages = await OpenAsync(Library(0));
         var selection = new PhotoSelection();
 
-        Assert.Empty(await AlbumPhotos.IdsAsync(pages, selection, new PhotoTargets([], FromTheStart: true, Asked: 0), Token));
-        Assert.Empty(await AlbumPhotos.IdsAsync(null, selection, new PhotoTargets([], FromTheStart: true, Asked: 0), Token));
+        Assert.Empty(await AlbumPhotos.IdsAsync(pages, new PhotoTargets([], FromTheStart: true, Asked: 0), Token));
+        Assert.Empty(await AlbumPhotos.IdsAsync(null, new PhotoTargets([], FromTheStart: true, Asked: 0), Token));
     }
 
     [Fact]
@@ -179,5 +179,61 @@ public sealed class AlbumPhotosTests
         Assert.Equal((2, 1, 0), (change.Changed, change.Unchanged, change.NotFound));
         Assert.Equal([1L], client.Albums[7]);
         Assert.Equal(5, client.Assets.Count);
+    }
+
+    [Fact]
+    public async Task A_command_means_the_photos_it_was_given_for_though_the_selection_is_cleared_while_the_list_is_read()
+    {
+        // 450 photos, all selected but one. The engine is slow to say which photos the list
+        // holds, and "Select none" is pressed meanwhile. The photo taken out stays out.
+        var client = Library(450);
+        var pages = await OpenAsync(client);
+        var selection = new PhotoSelection();
+        selection.All(pages.Count);
+        var spared = pages.At(3).Asset!;
+        selection.Toggle(spared);
+        var held = new TaskCompletionSource();
+        client.BeforeIds = () => held.Task;
+
+        var targets = selection.Targets(null, int.MaxValue);
+        var reading = AlbumPhotos.IdsAsync(pages, targets, Token);
+        selection.Clear();
+        held.SetResult();
+        var ids = await reading;
+
+        Assert.Equal(449, ids.Count);
+        Assert.DoesNotContain(spared.AssetId, ids);
+    }
+
+    [Fact]
+    public void The_photos_taken_out_of_all_are_a_copy_that_a_later_change_does_not_reach()
+    {
+        var selection = new PhotoSelection();
+        selection.All(10);
+        selection.Toggle(LibraryClient.Photo(4));
+
+        var targets = selection.Targets(null, int.MaxValue);
+        selection.Toggle(LibraryClient.Photo(5));
+
+        Assert.Equal([4L], targets.Except);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]      // an album, nothing open, nothing to go back to
+    [InlineData(true, true, false, false)]      // an open photo is closed first
+    [InlineData(true, false, true, false)]      // a search made in the album is gone back to first
+    [InlineData(false, false, false, false)]    // Photos is left by nothing
+    public void Back_leaves_an_album_only_when_there_is_nothing_else_to_go_back_to(bool inAlbum, bool photoOpen, bool canGoBack, bool leaves) =>
+        Assert.Equal(leaves, AlbumPhotos.BackLeaves(inAlbum, photoOpen, canGoBack));
+
+    [Fact]
+    public void Taking_out_one_photo_beside_the_selection_leaves_the_selection_and_taking_out_the_selection_ends_it()
+    {
+        var selection = new PhotoSelection();
+        selection.Toggle(LibraryClient.Photo(1));
+
+        Assert.False(AlbumPhotos.WasTheSelection(selection, LibraryClient.Photo(2)));      // from the menu of a photo that is not selected
+        Assert.True(AlbumPhotos.WasTheSelection(selection, LibraryClient.Photo(1)));       // from the menu of one that is
+        Assert.True(AlbumPhotos.WasTheSelection(selection, null));                         // from the button above the photos
     }
 }

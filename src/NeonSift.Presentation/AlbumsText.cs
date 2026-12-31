@@ -25,6 +25,59 @@ public static class AlbumsText
 
     public const string NewAlbum = "New album";
 
+    public const string MakeButton = "Make album";
+
+    public const string RenameButton = "Rename";
+
+    public const string AddButton = "Add";
+
+    public const string NameLabel = "Name";
+
+    /// <summary>Over the list of albums in the question which album to add to.</summary>
+    public const string ExistingLabel = "An album you have";
+
+    /// <summary>Over the box for a new album's name: after the list, or alone when there are no albums.</summary>
+    public static string NewLabel(bool afterOthers) => afterOthers ? "Or a new album" : "A new album";
+
+    public const string FilesStay = "The photos' files stay where they are.";
+
+    public const string Adding = "Adding…";
+
+    public const string TakingOut = "Taking out…";
+
+    public const string NotAnswering = "The engine is not answering. Try again.";
+
+    public static string Failed(string log) => $"That did not work. {log}";
+
+    public const string AddFailed = "The photos could not be added to the album.";
+
+    public const string TakeOutFailed = "The photos could not be taken out of the album.";
+
+    public const string DeleteFailed = "The album could not be deleted.";
+
+    /// <summary>A failure, with what to do: try again when the engine may answer next time, or look in the log.</summary>
+    public static string Failure(string what, string? log) => log is null ? $"{what} Try again." : $"{what} {log}";
+
+    /// <summary>How many albums there are, beside the heading; nothing when there are none.</summary>
+    public static string Count(int albums) => albums switch
+    {
+        0 => "",
+        1 => "1 album",
+        _ => string.Create(CultureInfo.CurrentCulture, $"{albums:N0} albums"),
+    };
+
+    public static string Made(string name) => $"Made the album “{name}”. Select photos in Photos and choose Add to album.";
+
+    public static string RenameHeading(string name) => $"Rename “{name}”";
+
+    public static string Renamed(string was, string now) => $"Renamed “{was}” to “{now}”.";
+
+    /// <summary>
+    /// Whether the question which album can be answered: an album is chosen, or a name is
+    /// typed. They exclude each other on the screen: choosing empties the name, typing lets go of the album.
+    /// </summary>
+    public static bool CanAdd(bool albumChosen, string? typed) => albumChosen || !string.IsNullOrWhiteSpace(typed);
+
     public const string NamePlaceholder = "Name of the album";
 
     public const string Gone = "That album is no longer there. It may have been deleted.";
@@ -56,7 +109,7 @@ public static class AlbumsText
 
         return query.Narrowed == PhotoFilter.None
             ? note with { Heading = EmptyHeading, Text = viewing ? EmptyTextViewing : EmptyText, Lead = null }
-            : note with { Heading = "No photos here", Text = "This album holds no photos from this folder.", Lead = null };
+            : note with { Heading = "No photos here", Text = "This album holds no photos from this drive or folder.", Lead = null };
     }
 
     /// <summary>The heading of the question which album to add to.</summary>

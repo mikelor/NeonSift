@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using NeonSift.Client;
 using NeonSift.Contracts;
@@ -49,24 +48,21 @@ internal static class AlbumDialogs
         var panel = new StackPanel { Spacing = 8, MinWidth = 360 };
         if (albums.Count > 0)
         {
-            panel.Children.Add(new TextBlock { Text = "An album you have" });
+            panel.Children.Add(new TextBlock { Text = AlbumsText.ExistingLabel });
             panel.Children.Add(list);
-            panel.Children.Add(Labeled(name, "Or a new album"));
         }
-        else
-        {
-            panel.Children.Add(Labeled(name, "A new album"));
-        }
+
+        panel.Children.Add(Labeled(name, AlbumsText.NewLabel(afterOthers: albums.Count > 0)));
 
         panel.Children.Add(problem);
         panel.Children.Add(new TextBlock
         {
-            Text = "The photos' files stay where they are.",
+            Text = AlbumsText.FilesStay,
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["MutedBrush"],
             TextWrapping = TextWrapping.Wrap,
         });
 
-        var dialog = Dialog(root, AlbumsText.AddHeading(photos), panel, "Add");
+        var dialog = Dialog(root, AlbumsText.AddHeading(photos), panel, AlbumsText.AddButton);
         dialog.IsPrimaryButtonEnabled = false;
 
         // One or the other: choosing an album empties the name, and typing a name lets go of the album.
@@ -77,7 +73,7 @@ internal static class AlbumDialogs
                 name.Text = "";
             }
 
-            dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null || name.Text.Trim().Length > 0;
+            dialog.IsPrimaryButtonEnabled = AlbumsText.CanAdd(list.SelectedItem is not null, name.Text);
         };
         name.TextChanged += (_, _) =>
         {
@@ -86,7 +82,7 @@ internal static class AlbumDialogs
                 list.SelectedItem = null;
             }
 
-            dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null || name.Text.Trim().Length > 0;
+            dialog.IsPrimaryButtonEnabled = AlbumsText.CanAdd(list.SelectedItem is not null, name.Text);
         };
 
         AlbumInfo? chosen = null;
@@ -126,7 +122,7 @@ internal static class AlbumDialogs
         name.SelectAll();
         var problem = Problem();
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(Labeled(name, "Name"));
+        panel.Children.Add(Labeled(name, AlbumsText.NameLabel));
         panel.Children.Add(problem);
 
         var dialog = Dialog(root, heading, panel, button);
@@ -189,16 +185,16 @@ internal static class AlbumDialogs
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
             backend.Note("An album could not be named", ex);
-            wrong = "The engine is not answering. Try again.";
+            wrong = AlbumsText.NotAnswering;
         }
         catch (Exception ex)
         {
             backend.Report("An album could not be named", ex);
-            wrong = $"That did not work. {Backend.SeeLog}";
+            wrong = AlbumsText.Failed(Backend.SeeLog);
         }
 
-        (problem.Text, problem.Visibility) = (wrong, Visibility.Visible);
-        FrameworkElementAutomationPeer.FromElement(problem)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        problem.Visibility = Visibility.Visible;
+        Live.Say(problem, wrong);
         return null;
     }
 
@@ -210,7 +206,7 @@ internal static class AlbumDialogs
             Visibility = Visibility.Collapsed,
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AttentionBrush"],
         };
-        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
+        AutomationProperties.SetLiveSetting(problem, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         return problem;
     }
 

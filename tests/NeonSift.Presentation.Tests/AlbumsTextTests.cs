@@ -141,4 +141,59 @@ public sealed class AlbumsTextTests : IDisposable
 
         Assert.Same(plain, AlbumsText.Note(plain, SearchQuery.None, 12, searched: false));
     }
+
+    [Fact]
+    public void An_album_with_no_photos_on_the_drive_chosen_says_so_and_offers_nothing_to_clear()
+    {
+        var query = new SearchQuery(Filter: new PhotoFilter(Volumes: [Guid.Parse("11111111-1111-1111-1111-111111111111")]));
+        var plain = LibraryText.Note(query, 0, null);
+        Assert.False(plain.OffersClearing);
+
+        var note = AlbumsText.Note(plain, query, 0, searched: false);
+
+        Assert.Equal("No photos here", note.Heading);
+        Assert.Equal("This album holds no photos from this drive or folder.", note.Text);
+        Assert.Null(note.Lead);
+    }
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(1, "1 album")]
+    [InlineData(2, "2 albums")]
+    [InlineData(1200, "1,200 albums")]
+    public void How_many_albums_there_are_is_said_beside_the_heading(int albums, string expected) =>
+        Assert.Equal(expected, AlbumsText.Count(albums));
+
+    [Theory]
+    [InlineData(true, "", true)]
+    [InlineData(false, "Summer", true)]
+    [InlineData(false, "", false)]
+    [InlineData(false, "   ", false)]
+    [InlineData(false, null, false)]
+    public void Add_can_be_chosen_once_an_album_is_picked_or_a_name_is_typed(bool albumChosen, string? typed, bool can) =>
+        Assert.Equal(can, AlbumsText.CanAdd(albumChosen, typed));
+
+    [Fact]
+    public void What_was_done_to_an_album_is_said_with_its_name()
+    {
+        Assert.Equal("Made the album “Summer”. Select photos in Photos and choose Add to album.", AlbumsText.Made("Summer"));
+        Assert.Equal("Rename “Summer”", AlbumsText.RenameHeading("Summer"));
+        Assert.Equal("Renamed “Summer” to “Winter”.", AlbumsText.Renamed("Summer", "Winter"));
+        Assert.Equal("The album “Summer” was deleted. Its photos are still in your library.", AlbumsText.Deleted("Summer"));
+    }
+
+    [Fact]
+    public void A_failure_says_to_try_again_or_where_the_log_is()
+    {
+        Assert.Equal("The photos could not be added to the album. Try again.", AlbumsText.Failure(AlbumsText.AddFailed, null));
+        Assert.Equal("The album could not be deleted. See the log.", AlbumsText.Failure(AlbumsText.DeleteFailed, "See the log."));
+        Assert.Equal("That did not work. See the log.", AlbumsText.Failed("See the log."));
+    }
+
+    [Fact]
+    public void The_box_for_a_new_name_is_labeled_by_whether_there_are_albums_to_choose_from()
+    {
+        Assert.Equal("Or a new album", AlbumsText.NewLabel(afterOthers: true));
+        Assert.Equal("A new album", AlbumsText.NewLabel(afterOthers: false));
+    }
 }

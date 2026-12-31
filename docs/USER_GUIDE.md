@@ -186,8 +186,8 @@ In the Windows app:
   including the ones you have not scrolled to.
 * **Albums**, at the top of the window, shows your albums by name, each with its newest
   photo and how many it holds. **New album** makes an empty one. Select an album to open it.
-* **An open album** is the same grid as Photos: you can search in it, filter it, open a
-  photo and select photos. The arrow at its top left goes back to the albums. To take photos
+* **An open album** is the same grid as Photos: you can search in it, filter it by date,
+  drive, camera and file type, open a photo and select photos. The arrow at its top left goes back to the albums. To take photos
   out, select them and choose **Take out**; they stay in your library.
 * **To rename or delete an album**, use **Album** above its photos, or the right mouse
   button on it in the list (F2 and Delete with the keyboard). Deleting asks first and says

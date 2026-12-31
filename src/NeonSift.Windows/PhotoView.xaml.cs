@@ -39,7 +39,7 @@ public sealed partial class PhotoView : UserControl
     {
         if (_asset == about)
         {
-            Said.Text = said;
+            Live.Say(Said, said);
         }
     }
 
