@@ -443,16 +443,25 @@ try {
     Wait-Like $app '1 group of identical files. The 1 extra copy takes *'
     [void] (Wait-Words $app 'Back to the photos' -seconds 20)
     Wait-Like $app '2 identical files, * each'
-    Wait-Like $app 'NeonSift never deletes or moves a file.*'
+    Wait-Like $app 'NeonSift never deletes or moves a file.*does not compare them byte by byte.'
     $shown = @(Get-Names $app | Where-Object { $_ -like 'Show second.png in Explorer, *' })
     if ($shown.Count -ne 2) { throw "The identical files' screen offers to show $($shown.Count) files of 2 in Explorer: $($shown -join ' | ')" }
     if (-not ($shown -like '*\Twice\Copies on *')) { throw "The copy's folder is not said: $($shown -join ' | ')" }
     if ((Get-Words $app) -contains 'first.png') { throw 'The photos behind the identical files can still be reached.' }
+    # At the size of CI's screen as well: the screen is new, and a button out of view there has got past this check before.
+    $was = Get-Place $app
+    $wide = Set-Size $app 1024 768
+    Wait-Like $app '2 identical files, * each'
+    $shown = @(Get-Names $app | Where-Object { $_ -like 'Show second.png in Explorer, *' })
+    if ($shown.Count -ne 2) { throw "At $wide the identical files' screen offers to show $($shown.Count) files of 2 in Explorer." }
+    [void] (Wait-Words $app 'Back to the photos')
+    [void] [NeonSiftCheck.Win]::MoveWindow($app.MainWindowHandle, $was.Left, $was.Top, $was.Right - $was.Left, $was.Bottom - $was.Top, $true)
+    Start-Sleep -Milliseconds 800
     Invoke-Named $app 'Back to the photos'
     [void] (Wait-Words $app (@('All photos', '4 photos') + $names) -seconds 20)
     Close-App $app
     Assert-NoErrors $data
-    '9. Identical files: both places a photo is kept are listed, each can be shown in Explorer, and nothing is said to be deleted'
+    "9. Identical files: both places a photo is kept are listed, each can be shown in Explorer, also at $wide; nothing is said to be deleted, and what is compared is said"
 }
 finally {
     foreach ($process in $started) {

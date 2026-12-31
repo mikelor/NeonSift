@@ -105,10 +105,16 @@ internal static class AssetEndpoints
         take = Math.Clamp(take, 1, MaxDuplicateGroups);
 
         var mounts = await volumes.GetMountsAsync(cancellationToken);
-        var (groups, totals, labels) = database.Read(connection => (
-            AssetStore.ListDuplicates(connection, skip, take),
-            AssetStore.CountDuplicates(connection),
-            VolumeStore.ListVolumes(connection).ToDictionary(volume => volume.VolumeId, volume => volume.Label)));
+        // One snapshot for the three: a scan that commits between them would otherwise give
+        // totals that are not those of the groups listed.
+        var (groups, totals, labels) = database.Read(connection =>
+        {
+            using var snapshot = connection.BeginTransaction(deferred: true);
+            return (
+                AssetStore.ListDuplicates(connection, skip, take, snapshot),
+                AssetStore.CountDuplicates(connection, snapshot),
+                VolumeStore.ListVolumes(connection, snapshot).ToDictionary(volume => volume.VolumeId, volume => volume.Label));
+        });
 
         // The folder is relative to the volume, as for one photo's details.
         DuplicateCopy Copy((AssetListing File, string Modified) copy) => new(

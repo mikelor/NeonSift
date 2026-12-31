@@ -72,4 +72,16 @@ public sealed class DuplicatesTextTests
     {
         Assert.Contains("never deletes or moves", DuplicatesText.Promise, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void What_is_said_claims_the_size_and_a_fingerprint_and_never_a_comparison_byte_for_byte()
+    {
+        Assert.Contains("same size", DuplicatesText.Compared, StringComparison.Ordinal);
+        Assert.Contains("fingerprint", DuplicatesText.Compared, StringComparison.Ordinal);
+        Assert.Contains("does not compare them byte by byte", DuplicatesText.Compared, StringComparison.Ordinal);
+
+        string[] said = [DuplicatesText.Promise, DuplicatesText.Compared, DuplicatesText.Nothing(reading: false).Text, DuplicatesText.Nothing(reading: true).Text];
+        Assert.All(said, text => Assert.DoesNotContain("byte for byte", text, StringComparison.OrdinalIgnoreCase));
+        Assert.All(said, text => Assert.DoesNotContain("exactly the same", text, StringComparison.OrdinalIgnoreCase));
+    }
 }

@@ -132,6 +132,16 @@ public sealed class FilterTextTests
         Assert.All(slots.Where(slot => slot != type), slot => Assert.True(type.GivesWay > slot.GivesWay));
     }
 
+    [Fact]
+    public void What_is_not_a_filter_leaves_a_narrow_toolbar_before_any_filter_does()
+    {
+        Assert.True(FilterSlot.NotAFilter > 0);     // nought would leave the order to the bar
+        Assert.All(FilterText.Slots(PhotoFilter.None, s_volumes), slot => Assert.True(slot.GivesWay > FilterSlot.NotAFilter));
+        Assert.All(
+            FilterText.Slots(new PhotoFilter(Volumes: [s_drive], Folder: @"D:\Photos", Cameras: ["X"], FileTypes: ["jpeg"]), s_volumes),
+            slot => Assert.True(slot.GivesWay > FilterSlot.NotAFilter));
+    }
+
     /// <summary>
     /// Filters hold lists, which a record compares by reference. The hash leaves the lists
     /// out: equal filters still hash alike, which is all that Assert.Equal needs of it.

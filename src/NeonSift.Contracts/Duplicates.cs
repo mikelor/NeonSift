@@ -7,7 +7,7 @@ namespace NeonSift.Contracts;
 /// <param name="FileModifiedUtc">When the file was last changed, as its drive says. Identical files have the same date taken, and not always this one.</param>
 public sealed record DuplicateCopy(AssetInfo Asset, string VolumeLabel, string Folder, DateTimeOffset? FileModifiedUtc);
 
-/// <summary>Files whose contents are identical, byte for byte: two or more.</summary>
+/// <summary>Files taken to be identical, two or more: the same size and the same hash of the whole file.</summary>
 /// <param name="FileSizeBytes">The size of each of them.</param>
 /// <param name="Copies">The files, by volume and then by path.</param>
 public sealed record DuplicateGroup(long FileSizeBytes, IReadOnlyList<DuplicateCopy> Copies);

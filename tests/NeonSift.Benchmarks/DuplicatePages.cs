@@ -38,7 +38,7 @@ internal static class DuplicatePages
                 },
                 CancellationToken.None);
 
-            var (groups, files, bytes) = database.Read(AssetStore.CountDuplicates);
+            var (groups, files, bytes) = database.Read(c => AssetStore.CountDuplicates(c));
             var all = database.Read(AssetStore.CountAll);
             Console.WriteLine($"{all:N0} files, {groups:N0} groups, {files:N0} extra files, {bytes / 1e9:F1} GB; milliseconds: median (slowest) of 15");
             var plan = database.Read(c =>
@@ -54,7 +54,7 @@ internal static class DuplicatePages
                 return string.Join("; ", steps);
             });
             Console.WriteLine($"how SQLite finds the groups: {plan}");
-            Console.WriteLine($"count the groups:        {FilterPages.Time(() => database.Read(AssetStore.CountDuplicates))}");
+            Console.WriteLine($"count the groups:        {FilterPages.Time(() => database.Read(c => AssetStore.CountDuplicates(c)))}");
             Console.WriteLine($"first 50 groups:         {FilterPages.Time(() => database.Read(c => AssetStore.ListDuplicates(c, 0, 50)))}");
             Console.WriteLine($"50 groups in the middle: {FilterPages.Time(() => database.Read(c => AssetStore.ListDuplicates(c, (int)groups / 2, 50)))}");
             Console.WriteLine($"last 50 groups:          {FilterPages.Time(() => database.Read(c => AssetStore.ListDuplicates(c, (int)groups - 50, 50)))}");

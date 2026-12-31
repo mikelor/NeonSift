@@ -1505,6 +1505,18 @@ more photos found. Every later page took about 1 ms.
 `GET /duplicates`). Files are identical when their `ContentHash` and their size are the same;
 nothing looser is listed.
 
+* **What that claims, and what it does not.** `ContentHash` is `XxHash128` over every byte of
+  the file (`XxHash128FileHasher` reads to the end; nothing is sampled). The files themselves
+  are never compared, so "identical" means the same size and the same 128-bit hash. The hash
+  is not cryptographic: two different files a person happens to own colliding is not a
+  practical risk, but files built to collide could. So the screen, the guide and the release
+  notes say what is compared and that it is not byte by byte (`DuplicatesText.Compared`), and
+  none of them says "byte for byte". A hash is taken again only when the scan sees a file's
+  size or modified time change (`Scanner`, then `AssetStore.Upsert` clears it): a file altered
+  with both kept is listed by its old hash until one of them changes. The file is read with
+  full sharing, so one being written while it is hashed gets the hash of what was read, and
+  the right one at the next scan, when its modified time has moved.
+
 * **What counts as a copy** (`AssetStore.CanBeCopy`): the file is there (`IsMissing = 0`), has
   been hashed, and is not empty. Every empty file has the same hash, and a photo of no bytes
   is a file that failed, not a copy of every other one that did. A file on a drive that is away
@@ -1519,7 +1531,10 @@ nothing looser is listed.
   call, so a device is refused with 403. What the list is for is getting to each file, which
   is done on the computer that holds them; phones and browsers have no such screen (F2.19).
 * **`IX_Assets_Copies`** is a partial index on `(ContentHash, FileSizeBytes)` holding only the
-  files that count, so finding the groups is one pass over it and no row of the table is read.
+  files that count, so finding the groups is one pass over it, already in the order they are
+  grouped by. SQLite still reads each file's row (its plan says `USING INDEX`, not `COVERING
+  INDEX`, as `IsMissing` is not in the index); the times below are with that. A test asks
+  SQLite for the plan of the query `AssetStore` runs and fails if the index is not in it.
   Its `WHERE` must stay word for word what `CanBeCopy` says, or SQLite does not use it.
 
 Measured 2026-12-30 on the X2 Elite (`measure-duplicates` in `NeonSift.Benchmarks`): 106,000

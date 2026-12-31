@@ -155,6 +155,58 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);
     }
 
+    private const string TwoCopiesAndOneAlone =
+        """
+        INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('00000000-0000-0000-0000-000000000001', 'Label', 0, 'now');
+        INSERT INTO Assets (VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash) VALUES
+            ('00000000-0000-0000-0000-000000000001', 'a.jpg',         700, '2026-12-01T00:00:00Z', 'jpeg', 1, '2026-12-01T00:00:00', x'000102030405060708090A0B0C0D0E0F'),
+            ('00000000-0000-0000-0000-000000000001', 'copy\a.jpg',    700, '2026-12-02T00:00:00Z', 'jpeg', 1, '2026-12-01T00:00:00', x'000102030405060708090A0B0C0D0E0F'),
+            ('00000000-0000-0000-0000-000000000001', 'alone.jpg',     700, '2026-12-01T00:00:00Z', 'jpeg', 1, '2026-12-01T00:00:00', x'FF0102030405060708090A0B0C0D0E0F');
+        """;
+
+    [Fact]
+    public async Task A_catalog_with_photos_takes_the_identical_files_migration_and_lists_its_groups()
+    {
+        // As a v0.2 catalog was before 009: the photos are there and hashed, the index is not.
+        await using (var old = Open([.. Migrator.Embedded.Take(8)]))
+        {
+            Assert.Equal(8, old.SchemaVersion);
+            await old.WriteAsync((connection, transaction) => Execute(connection, transaction, TwoCopiesAndOneAlone), TestContext.Current.CancellationToken);
+        }
+
+        await using var upgraded = Open();
+
+        Assert.Equal(s_latest, upgraded.SchemaVersion);
+        Assert.Equal("3", upgraded.Read(connection => Scalar(connection, "SELECT COUNT(*) FROM Assets;")));
+        Assert.Equal((1L, 1L, 700L), upgraded.Read(connection => AssetStore.CountDuplicates(connection)));
+        var group = Assert.Single(upgraded.Read(connection => AssetStore.ListDuplicates(connection, 0, 50)));
+        Assert.Equal(["a.jpg", @"copy\a.jpg"], group.Select(copy => copy.File.RelativePath));
+    }
+
+    [Fact]
+    public async Task The_groups_of_identical_files_are_found_by_walking_their_index()
+    {
+        await using var database = Open();
+        await database.WriteAsync((connection, transaction) => Execute(connection, transaction, TwoCopiesAndOneAlone), TestContext.Current.CancellationToken);
+
+        // The query AssetStore runs, not a copy of it: the index is partial, and SQLite uses it
+        // only while its WHERE is what AssetStore.CanBeCopy says. Drift there fails here.
+        var plan = database.Read(connection =>
+        {
+            using var command = connection.Command("EXPLAIN QUERY PLAN " + AssetStore.DuplicateGroups);
+            using var reader = command.ExecuteReader();
+            var steps = new List<string>();
+            while (reader.Read())
+            {
+                steps.Add(reader.GetString(3));
+            }
+
+            return string.Join(" | ", steps);
+        });
+        Assert.Contains("USING INDEX IX_Assets_Copies", plan, StringComparison.Ordinal);
+        Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);       // grouped in the index's own order
+    }
+
     [Fact]
     public async Task Photos_are_counted_under_their_own_folder_only()
     {

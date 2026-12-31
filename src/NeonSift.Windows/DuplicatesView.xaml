@@ -3,8 +3,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              IsTabStop="False" Foreground="{ThemeResource TextBrush}">
-    <Grid RowDefinitions="Auto,Auto,*" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" KeyDown="OnKey"
-          AutomationProperties.Name="Identical files" AutomationProperties.LandmarkType="Main">
+    <Grid RowDefinitions="Auto,Auto,*" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" KeyDown="OnKey">
+        <!-- No landmark of its own: the page it covers is the window's "Main", and two are one too many. -->
         <Grid Padding="8,8,16,8" ColumnSpacing="10" ColumnDefinitions="Auto,Auto,*">
             <Button x:Name="BackButton" Padding="8,5" Click="OnBack" AutomationProperties.Name="Back to the photos"
                     ToolTipService.ToolTip="Back to the photos (Escape)">
@@ -27,8 +27,9 @@
                 </Grid.ColumnDefinitions>
             <StackPanel Padding="16,0,16,24" Spacing="10">
                 <TextBlock x:Name="Reading" TextWrapping="Wrap" Foreground="{ThemeResource MutedBrush}" Visibility="Collapsed" />
-                <TextBlock x:Name="Said" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
                 <StackPanel x:Name="Groups" Spacing="10" />
+                <!-- Why more groups did not come, beside the button that asks for them: it is pressed at the foot of the list. -->
+                <TextBlock x:Name="Said" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
                 <Button x:Name="More" Content="Show more groups" Click="OnMore" Visibility="Collapsed" />
 
                 <!-- In place of the groups when there are none, or the engine did not answer. -->

@@ -12,6 +12,14 @@ public static class DuplicatesText
     public const string Promise =
         "NeonSift never deletes or moves a file. Show in Explorer opens the folder a file is in, and what to keep is yours to decide there.";
 
+    /// <summary>
+    /// What "identical" rests on, said where a person decides what to keep. It is the size and
+    /// a hash of the whole file that are compared (XxHash128), not the files byte by byte, and
+    /// the screen must not claim more than that.
+    /// </summary>
+    public const string Compared =
+        "Files are listed as identical when they are the same size and a fingerprint of their whole contents is the same. NeonSift does not compare them byte by byte.";
+
     /// <summary>Said while photos are still being read, when some groups are already listed.</summary>
     public const string StillReading = "NeonSift is still reading your photos, so more may turn up.";
 
@@ -73,7 +81,7 @@ public static class DuplicatesText
     /// <param name="reading">Photos are still being read, so the answer is not final.</param>
     public static (string Heading, string Text) Nothing(bool reading) => reading
         ? ("No identical files so far", "NeonSift is still reading your photos, so some may turn up. Come back when the status at the bottom says it has finished.")
-        : ("No identical files", "No file NeonSift has read is the same, byte for byte, as another. A resized or re-saved copy of a picture is not counted, and neither is a RAW file beside its JPEG.");
+        : ("No identical files", "No two files NeonSift has read are the same size with the same fingerprint of their contents. A resized or re-saved copy of a picture is not counted, and neither is a RAW file beside its JPEG.");
 
     /// <summary>Whether photos are still being read, so that more groups may turn up.</summary>
     public static bool IsReading(IngestionStatus status) => status is not (Idle or Paused or Faulted);

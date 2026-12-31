@@ -24,10 +24,16 @@ public sealed class DuplicateList(INeonSiftClient client, int pageSize = Duplica
     public bool HasMore => Totals is null || _asked < Totals.TotalGroups;
 
     /// <summary>
-    /// Fetches the next page and returns the groups it added. Where the next page starts is
-    /// counted in what was asked for, not in what came back: a group can come back short of
-    /// one that lost a file meanwhile, and counting those would ask for some group twice.
+    /// Fetches the next page and returns the groups it added.
     /// </summary>
+    /// <remarks>
+    /// The next page starts at what was asked for so far, not at how many groups came back.
+    /// The engine takes a page of <c>pageSize</c> groups by offset, and a group it then leaves
+    /// out for being down to a single file (<c>AssetStore.ListDuplicates</c>; an engine that
+    /// reads in one snapshot leaves none out) still held a place in that page,
+    /// so a page of 50 that comes back as 49 covered places 0 to 49, and the next begins at 50.
+    /// Beginning at 49 would ask for the last group of the page a second time.
+    /// </remarks>
     public async Task<IReadOnlyList<DuplicateGroup>> MoreAsync(CancellationToken cancellationToken = default)
     {
         if (!HasMore)

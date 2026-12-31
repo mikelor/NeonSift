@@ -635,14 +635,15 @@ internal static class AssetStore
     private const string CanBeCopy = "IsMissing = 0 AND ContentHash IS NOT NULL AND FileSizeBytes > 0";
 
     // By size as well as by hash: files of different sizes are never identical, whatever a hash says.
-    private const string DuplicateGroups =
+    // Internal for the test that this is answered from IX_Assets_Copies.
+    internal const string DuplicateGroups =
         $"SELECT ContentHash, FileSizeBytes, COUNT(*) AS Copies FROM Assets WHERE {CanBeCopy} GROUP BY ContentHash, FileSizeBytes HAVING COUNT(*) > 1";
 
     /// <summary>How many groups of identical files there are, the files beyond the first of each, and the space those take.</summary>
-    public static (long Groups, long ExtraFiles, long ExtraBytes) CountDuplicates(SqliteConnection connection)
+    public static (long Groups, long ExtraFiles, long ExtraBytes) CountDuplicates(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
         using var command = connection.Command(
-            $"SELECT COUNT(*), COALESCE(SUM(Copies - 1), 0), COALESCE(SUM((Copies - 1) * FileSizeBytes), 0) FROM ({DuplicateGroups});");
+            $"SELECT COUNT(*), COALESCE(SUM(Copies - 1), 0), COALESCE(SUM((Copies - 1) * FileSizeBytes), 0) FROM ({DuplicateGroups});", transaction);
         using var reader = command.ExecuteReader();
         reader.Read();
         return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
@@ -650,13 +651,15 @@ internal static class AssetStore
 
     /// <summary>
     /// A page of the groups of identical files, those whose extra copies take the most space
-    /// first, each with its files by volume and path and when each was last changed.
+    /// first, each with its files by volume and path and when each was last changed. Give it
+    /// the transaction the totals are read in, so that the two describe one moment.
     /// </summary>
-    public static List<List<(AssetListing File, string Modified)>> ListDuplicates(SqliteConnection connection, int skip, int take)
+    public static List<List<(AssetListing File, string Modified)>> ListDuplicates(
+        SqliteConnection connection, int skip, int take, SqliteTransaction? transaction = null)
     {
         var page = new List<(byte[] Hash, long Size)>();
         using (var groups = connection.Command(
-            $"{DuplicateGroups} ORDER BY (COUNT(*) - 1) * FileSizeBytes DESC, ContentHash LIMIT @take OFFSET @skip;"))
+            $"{DuplicateGroups} ORDER BY (COUNT(*) - 1) * FileSizeBytes DESC, ContentHash LIMIT @take OFFSET @skip;", transaction))
         {
             using var reader = groups.With("@take", take).With("@skip", skip).ExecuteReader();
             while (reader.Read())
@@ -667,7 +670,7 @@ internal static class AssetStore
 
         var listed = new List<List<(AssetListing, string)>>(page.Count);
         using var files = connection.Command(
-            $"SELECT {ListingColumns}, FileModifiedUtc FROM Assets WHERE ContentHash = @hash AND FileSizeBytes = @size AND {CanBeCopy} ORDER BY VolumeId, RelativePath;");
+            $"SELECT {ListingColumns}, FileModifiedUtc FROM Assets WHERE ContentHash = @hash AND FileSizeBytes = @size AND {CanBeCopy} ORDER BY VolumeId, RelativePath;", transaction);
         var hash = files.CreateParameter();
         hash.ParameterName = "@hash";
         files.Parameters.Add(hash);
@@ -684,7 +687,7 @@ internal static class AssetStore
                 copies.Add((ReadListing(reader), reader.GetString(18)));
             }
 
-            // A file can go between the two readings. What is then one file is not a group.
+            // Without a transaction a file can go between the two readings. What is then one file is not a group.
             if (copies.Count > 1)
             {
                 listed.Add(copies);

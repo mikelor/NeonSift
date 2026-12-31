@@ -35,7 +35,11 @@ public sealed partial class SearchBar : UserControl
     private AppBarButton? _next;    // where the keyboard goes once the button it is on is gone
     private string? _likeKey;   // the picture shown of the photo being compared with
 
-    public SearchBar() => InitializeComponent();
+    public SearchBar()
+    {
+        InitializeComponent();
+        (DuplicatesLine.DynamicOverflowOrder, DuplicatesButton.DynamicOverflowOrder) = (FilterSlot.NotAFilter, FilterSlot.NotAFilter);     // under "More" before any filter
+    }
 
     /// <summary>The person asked for another search, or other filters.</summary>
     internal event Action<SearchChange>? Changed;

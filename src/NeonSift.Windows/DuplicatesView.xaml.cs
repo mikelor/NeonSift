@@ -24,7 +24,7 @@ public sealed partial class DuplicatesView : UserControl
     {
         InitializeComponent();
         Title.Text = DuplicatesText.Title;
-        Promise.Message = DuplicatesText.Promise;
+        Promise.Message = $"{DuplicatesText.Promise} {DuplicatesText.Compared}";
     }
 
     /// <summary>The screen was closed: the library is shown again.</summary>
@@ -65,7 +65,11 @@ public sealed partial class DuplicatesView : UserControl
         }
     }
 
-    private void OnAgain(object sender, RoutedEventArgs e) => _ = StartAsync();
+    private void OnAgain(object sender, RoutedEventArgs e)
+    {
+        BackButton.Focus(FocusState.Programmatic);      // the button pressed is about to go, and the keyboard with it
+        _ = StartAsync();
+    }
 
     private void OnMore(object sender, RoutedEventArgs e) => _ = MoreAsync(first: false);
 
@@ -106,7 +110,7 @@ public sealed partial class DuplicatesView : UserControl
             foreach (var group in added)
             {
                 var view = new DuplicateGroupView(group, Summary.Foreground);
-                view.RevealAsked += copy => _ = RevealAsync(copy);
+                view.RevealAsked += copy => _ = RevealAsync(view, copy);
                 Groups.Children.Add(view);
                 _ = PictureAsync(view, backend, turn.Token);
             }
@@ -120,9 +124,10 @@ public sealed partial class DuplicatesView : UserControl
             Reading.Text = DuplicatesText.StillReading;
             Reading.Visibility = reading && list.Groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             (More.Visibility, More.IsEnabled) = (list.HasMore ? Visibility.Visible : Visibility.Collapsed, true);
-            if (!first && added.Count > 0 && Groups.Children[^added.Count] is DuplicateGroupView next)
+            Said.Visibility = Visibility.Collapsed;
+            if (!first)
             {
-                next.StartBringIntoView();      // the button pressed has moved down, or gone
+                Land(added.Count > 0 ? Groups.Children[^added.Count] as DuplicateGroupView : null);
             }
         }
         catch (OperationCanceledException)
@@ -151,14 +156,39 @@ public sealed partial class DuplicatesView : UserControl
         More.IsEnabled = true;
         if (Groups.Children.Count > 0)
         {
-            // What is listed stays. "Show more groups" is still there to press again.
+            // What is listed stays. "Show more groups" is still there to press again, and has the keyboard again.
             (Said.Text, Said.Visibility) = ($"{heading}. {text}", Visibility.Visible);
+            More.Focus(FocusState.Programmatic);
             return;
         }
 
         Summary.Text = "";
         (MessageHeading.Text, MessageText.Text) = (heading, text);
         (Message.Visibility, Again.Visibility) = (Visibility.Visible, Visibility.Visible);
+    }
+
+    /// <summary>
+    /// Puts the keyboard on the first of the groups just added. The button that asked for them
+    /// was off while they came and has moved down or gone, so the keyboard was nowhere, and
+    /// Escape with it.
+    /// </summary>
+    private void Land(DuplicateGroupView? next)
+    {
+        Groups.UpdateLayout();      // what was just added can take the keyboard only once it is laid out
+        if (next is not null)
+        {
+            next.StartBringIntoView();
+            if (next.FocusFirst())
+            {
+                return;
+            }
+        }
+
+        // Nothing came, or every file of the first new group is on a drive that is away.
+        if (More.Visibility != Visibility.Visible || !More.Focus(FocusState.Programmatic))
+        {
+            BackButton.Focus(FocusState.Programmatic);
+        }
     }
 
     private async Task PictureAsync(DuplicateGroupView view, Backend backend, CancellationToken token)
@@ -187,7 +217,7 @@ public sealed partial class DuplicatesView : UserControl
         }
     }
 
-    private async Task RevealAsync(Contracts.DuplicateCopy copy)
+    private async Task RevealAsync(DuplicateGroupView view, Contracts.DuplicateCopy copy)
     {
         if (_backend is not { } backend || _files is not { } files)
         {
@@ -196,8 +226,7 @@ public sealed partial class DuplicatesView : UserControl
 
         try
         {
-            var problem = await files.RevealAsync(copy.Asset, backend.Closing);
-            (Said.Text, Said.Visibility) = (problem ?? "", problem is null ? Visibility.Collapsed : Visibility.Visible);
+            view.Say(copy, await files.RevealAsync(copy.Asset, backend.Closing));       // beside the button pressed, not at the top of a long list
         }
         catch (OperationCanceledException)
         {
@@ -206,7 +235,7 @@ public sealed partial class DuplicatesView : UserControl
         catch (Exception ex)
         {
             backend.Report("A file could not be shown in Explorer", ex);
-            (Said.Text, Said.Visibility) = ($"The file could not be shown in Explorer. {Backend.SeeLog}", Visibility.Visible);
+            view.Say(copy, $"The file could not be shown in Explorer. {Backend.SeeLog}");
         }
     }
 }
