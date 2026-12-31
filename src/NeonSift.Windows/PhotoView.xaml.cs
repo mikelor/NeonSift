@@ -118,6 +118,9 @@ public sealed partial class PhotoView : UserControl
         FileName.Text = "";
         Said.Text = "";
         Facts.Children.Clear();
+        Files.Children.Clear();
+        Files.Visibility = Visibility.Collapsed;
+        Reveal.Visibility = Visibility.Visible;
         VisualStateManager.GoToState(this, "NoNotice", useTransitions: false);
         ShowPosition();
         Act(false);
@@ -264,6 +267,51 @@ public sealed partial class PhotoView : UserControl
             Grid.SetColumn(fact, 1);
             Facts.Children.Add(label);
             Facts.Children.Add(fact);
+        }
+
+        ShowFiles(asset, detail);
+    }
+
+    /// <summary>
+    /// A RAW and its JPEG: both files by name, each with its kind and size and its own Show in
+    /// Explorer, which then takes the place of the one button a single file has.
+    /// </summary>
+    private void ShowFiles(AssetInfo asset, AssetDetail? detail)
+    {
+        var files = PhotoText.Files(asset, detail);
+        var hadKeyboard = Files.Children.OfType<FrameworkElement>().SelectMany(row => ((Panel)row).Children.OfType<Button>())
+            .FirstOrDefault(button => button.FocusState != FocusState.Unfocused)?.Tag;
+        Files.Children.Clear();
+        Files.Visibility = files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Reveal.Visibility = files.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var file in files)
+        {
+            var name = new TextBlock { Text = file.FileName, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            var about = new TextBlock { Text = file.About, Opacity = 0.65, TextWrapping = TextWrapping.Wrap };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(name, $"{file.FileName}, {file.About}");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(about, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            var show = new Button { Content = "Show in Explorer", IsEnabled = file.CanBeShown, Tag = file.AssetId, Margin = new Thickness(0, 4, 0, 0) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(show, $"Show {file.FileName} in Explorer");
+            show.Click += OnRevealOne;
+            var row = new StackPanel();
+            row.Children.Add(name);
+            row.Children.Add(about);
+            row.Children.Add(show);
+            Files.Children.Add(row);
+
+            // The list is drawn again when the details arrive: the keyboard stays on the button it was on.
+            if (hadKeyboard is long id && id == file.AssetId)
+            {
+                show.Loaded += (_, _) => show.Focus(FocusState.Keyboard);
+            }
+        }
+    }
+
+    private async void OnRevealOne(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: long assetId })
+        {
+            await DoAsync((files, _, token) => files.RevealAsync(assetId, token));
         }
     }
 

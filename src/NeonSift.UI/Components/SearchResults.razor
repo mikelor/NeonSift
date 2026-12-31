@@ -72,6 +72,10 @@
                     {
                         <span class="ns-mark ns-mark-@mark.Kind">@mark.Text</span>
                     }
+                    @if (PhotoText.Pair(asset) is { } pair)
+                    {
+                        <span class="ns-pair" title="@PhotoText.PairExplanation(asset)">@pair</span>
+                    }
                 </button>
             }
         </div>

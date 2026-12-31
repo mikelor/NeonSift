@@ -114,7 +114,9 @@ function Close-App([System.Diagnostics.Process] $app) {
 # Puts photos in a data folder the way a person does, by having the engine watch their folder,
 # and returns when it has cataloged them. The engine is the published one, run without the app.
 # A name in $copies is copied, byte for byte, into a folder "Copies" beside it: an identical file.
-function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @()) {
+# A name in $pairs is saved as a JPEG with a file of the same name ending .CR2 beside it, as a
+# camera set to RAW+JPEG leaves them. The .CR2 holds no picture: a pair is of names.
+function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @(), [string[]] $pairs = @()) {
     Add-Type -AssemblyName System.Drawing
     New-Item -ItemType Directory $photos | Out-Null
     $shade = 40
@@ -128,6 +130,13 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string
         $picture.Save((Join-Path $photos $name), [System.Drawing.Imaging.ImageFormat]::Png)
         $picture.Dispose()
         $shade += 60
+    }
+
+    foreach ($name in $pairs) {
+        $picture = [System.Drawing.Bitmap]::new(64 + $wider++, 48)
+        $picture.Save((Join-Path $photos "$name.jpg"), [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        $picture.Dispose()
+        [System.IO.File]::WriteAllBytes((Join-Path $photos "$name.CR2"), [byte[]] (1..2048 | ForEach-Object { $_ % 251 }))
     }
 
     if ($copies) { New-Item -ItemType Directory (Join-Path $photos 'Copies') | Out-Null }
@@ -160,8 +169,8 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string
     do {
         Start-Sleep -Milliseconds 300
         $cataloged = @(Invoke-RestMethod "$address/api/v1/roots" -Headers $headers)[0].photos
-        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count) photos in 60 s." }
-    } until ($cataloged -eq $names.Count + $copies.Count)
+        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count + $pairs.Count) photos in 60 s." }
+    } until ($cataloged -eq $names.Count + $copies.Count + $pairs.Count)      # a pair is one photo
 
     # Cataloged is not yet hashed, and identical files are found by their hashes.
     if ($copies) {
@@ -595,6 +604,27 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '12. Albums: one is made, a taken name is refused, an open photo is added and shown in it, and it is deleted in two steps with the photos still in the library'
+
+    # A RAW and its JPEG: one photo that says so, and both files in its details, each with its own way to Explorer.
+    $data = Join-Path $work 'pairs-data'
+    Add-Photos $data (Join-Path $work 'pairs') @('alone.png') -pairs @('both')
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '2 photos')
+    Wait-Named $app 'both.jpg, RAW and JPEG', 'alone.png'
+    Invoke-Named $app 'both.jpg, RAW and JPEG'
+    Wait-Named $app 'Close the photo', 'Show both.jpg in Explorer', 'Show both.CR2 in Explorer', 'Format: RAW+JPEG, 2 files'
+    foreach ($file in 'both.jpg', 'both.CR2') {
+        if (-not (Find-Named $app "Show $file in Explorer").Current.IsEnabled) { throw "Show in Explorer is not offered for $file, which is there." }
+    }
+    if ((Get-Names $app) -contains 'Show in Explorer') { throw 'A pair has a Show in Explorer that names no file, beside the two that do.' }
+    Invoke-Named $app 'Close the photo'
+    Invoke-Named $app 'alone.png'
+    Wait-Named $app 'Close the photo', 'Show in Explorer'
+    if ((Get-Names $app) -contains 'Show both.CR2 in Explorer') { throw 'A photo that is one file lists the files of the photo opened before it.' }
+    Invoke-Named $app 'Close the photo'
+    Close-App $app
+    Assert-NoErrors $data
+    '13. A RAW and its JPEG: one photo of two that says RAW and JPEG, its details list both files, each with its own Show in Explorer, and a photo that is one file has the one button'
 }
 finally {
     foreach ($process in $started) {

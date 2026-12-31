@@ -92,8 +92,12 @@ the JPEG. Counts, searches, albums and tags treat the two files as one photo, an
 on a RAW kind of file finds it. A HEIC takes the JPEG's place when there is no JPEG. If the
 JPEG is deleted, the RAW is the photo from the next scan on, still in its albums and under
 its tags. Files in two different folders are two photos, and so is a picture you exported
-as PNG or TIFF. The screens do not yet say which photos are such pairs, or name the RAW
-file; both files are untouched on your disk.
+as PNG or TIFF. Both files are untouched on your disk.
+
+Such a photo says **RAW+JPEG** in the corner of its picture. Open it and its details list
+both files, each with its kind and size. In the Windows app each file has its own **Show in
+Explorer**; **Open** and **Copy** are of the JPEG. Adding the photo to an album or tagging
+it covers both files.
 
 If you move one of the two files to another folder and leave the other, they are two
 photos from the next scan on, and an album or tag the photo had then lists both. Take out

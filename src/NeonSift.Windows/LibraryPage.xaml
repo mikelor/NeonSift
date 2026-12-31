@@ -65,7 +65,7 @@
             </Grid>
 
             <ItemsView x:Name="Photos" Grid.Row="1" SelectionMode="None" IsItemInvokedEnabled="True" ItemInvoked="OnInvoked"
-                       PreviewKeyDown="OnGridKey" KeyUp="OnGridKeyUp" GotFocus="OnGridFocus" RightTapped="OnRightTapped"
+                       PreviewKeyDown="OnGridKey" GotFocus="OnGridFocus" RightTapped="OnRightTapped"
                        AutomationProperties.Name="Photos, newest first">
                 <ItemsView.Layout>
                     <UniformGridLayout MinItemWidth="176" MinItemHeight="176" MinRowSpacing="3" MinColumnSpacing="3" ItemsStretch="Uniform" />

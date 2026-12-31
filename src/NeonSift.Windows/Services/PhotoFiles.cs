@@ -26,14 +26,17 @@ internal sealed class PhotoFiles(Backend backend)
     private static readonly TimeSpan s_longestLook = TimeSpan.FromSeconds(5);
 
     /// <summary>Where a photo's file is, or why that cannot be said, in words for a person.</summary>
-    public async Task<(string? Path, string? Problem)> FindAsync(AssetInfo asset, CancellationToken cancellationToken)
+    public Task<(string? Path, string? Problem)> FindAsync(AssetInfo asset, CancellationToken cancellationToken) => FindAsync(asset.AssetId, cancellationToken);
+
+    /// <summary>The same for a file by its identifier: the RAW of a pair is a file the grid has no photo for.</summary>
+    public async Task<(string? Path, string? Problem)> FindAsync(long assetId, CancellationToken cancellationToken)
     {
         try
         {
             var volumes = await backend.Client.GetVolumesAsync(cancellationToken);
-            if (await backend.Client.GetAssetAsync(asset.AssetId, cancellationToken) is not { } detail)
+            if (await backend.Client.GetAssetAsync(assetId, cancellationToken) is not { } detail)
             {
-                return (null, "This photo is no longer in the catalog.");
+                return (null, "This file is no longer in the catalog.");
             }
 
             if (LibraryText.PathOf(detail, volumes) is not { } path)
@@ -62,9 +65,12 @@ internal sealed class PhotoFiles(Backend backend)
     }
 
     /// <summary>Opens the photo's folder in Explorer with the file selected. Null when it did, otherwise why not.</summary>
-    public async Task<string?> RevealAsync(AssetInfo asset, CancellationToken cancellationToken)
+    public Task<string?> RevealAsync(AssetInfo asset, CancellationToken cancellationToken) => RevealAsync(asset.AssetId, cancellationToken);
+
+    /// <summary>The same for one file of a photo, by its identifier.</summary>
+    public async Task<string?> RevealAsync(long assetId, CancellationToken cancellationToken)
     {
-        var (path, problem) = await FindAsync(asset, cancellationToken);
+        var (path, problem) = await FindAsync(assetId, cancellationToken);
         if (path is null)
         {
             return problem;

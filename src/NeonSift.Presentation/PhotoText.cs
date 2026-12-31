@@ -76,6 +76,56 @@ public static class PhotoText
             ? $"RAW ({mediaType[4..].ToUpperInvariant()})"
             : mediaType.ToUpperInvariant();
 
+    /// <summary>
+    /// "RAW+JPEG" for a photo the camera saved as a RAW file and a JPEG (or "RAW+HEIF"), which
+    /// the library lists once; null for a photo that is one file. Words, since a sign alone
+    /// would have to be learned.
+    /// </summary>
+    public static string? Pair(AssetInfo asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        return asset.Paired is { Count: > 0 } ? $"RAW+{Format(asset.MediaType)}" : null;
+    }
+
+    /// <summary>"One photo in 2 files: IMG_1.JPG and IMG_1.CR2", for the tooltip of a pair; null for a photo that is one file.</summary>
+    public static string? PairExplanation(AssetInfo asset)
+    {
+        if (Pair(asset) is null)
+        {
+            return null;
+        }
+
+        var behind = asset.Paired!.Select(file => file.FileName).ToList();
+        return $"One photo in {behind.Count + 1} files: {asset.FileName}{(behind.Count > 1 ? ", " + string.Join(", ", behind[..^1]) : "")} and {behind[^1]}";
+    }
+
+    /// <summary>
+    /// The files of a photo that is more than one file, the one shown first: each with its
+    /// kind and size, and whether it can be shown where it is. Empty for a photo that is one
+    /// file, whose kind and size are among <see cref="Facts"/>.
+    /// </summary>
+    /// <param name="asset">The photo.</param>
+    /// <param name="detail">Its details when they are here: the size of the file that is shown comes with them.</param>
+    public static IReadOnlyList<PhotoFile> Files(AssetInfo asset, AssetDetail? detail)
+    {
+        if (Pair(asset) is null)
+        {
+            return [];
+        }
+
+        // The files of a pair are in one folder, so on one drive: away together.
+        var files = new List<PhotoFile>
+        {
+            new(asset.AssetId, asset.FileName, About(asset.MediaType, detail?.FileSizeBytes, asset.IsMissing), !asset.IsMissing && asset.IsVolumeOnline),
+        };
+        files.AddRange(asset.Paired!.Select(file =>
+            new PhotoFile(file.AssetId, file.FileName, About(file.MediaType, file.FileSizeBytes, file.IsMissing), !file.IsMissing && asset.IsVolumeOnline)));
+        return files;
+
+        static string About(string mediaType, long? bytes, bool missing) =>
+            Format(mediaType) + (bytes is { } size ? $", {FileSize(size)}" : "") + (missing ? ", file missing" : "");
+    }
+
     /// <summary>The camera as one name. Most cameras repeat the maker's name in the model.</summary>
     public static string? Camera(AssetInfo asset) => (asset.CameraMake, asset.CameraModel) switch
     {
@@ -123,7 +173,8 @@ public static class PhotoText
             facts.Add(("Location", string.Create(culture, $"{latitude:F5}, {longitude:F5}")));
         }
 
-        facts.Add(("Format", Format(asset.MediaType)));
+        var pair = Pair(asset);
+        facts.Add(("Format", pair is null ? Format(asset.MediaType) : $"{pair}, {asset.Paired!.Count + 1} files"));
         if (TagsText.Fact(detail) is { } tags)
         {
             facts.Add(("Tags", tags));
@@ -131,7 +182,11 @@ public static class PhotoText
 
         if (detail is not null)
         {
-            facts.Add(("File size", FileSize(detail.FileSizeBytes)));
+            if (pair is null)
+            {
+                facts.Add(("File size", FileSize(detail.FileSizeBytes)));       // of a pair, each file says its own (Files)
+            }
+
             facts.Add(("Volume", detail.VolumeLabel.Length == 0 ? "Unnamed volume" : detail.VolumeLabel));
             facts.Add(("Folder", detail.Folder.Length == 0 ? "Top level" : detail.Folder));
         }
@@ -149,9 +204,17 @@ public static class PhotoText
     {
         var when = asset.CapturedAt is { } taken ? $", taken {taken.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)}" : string.Empty;
         var mark = Mark(asset) is { } m ? $", {m.Text.ToLower(CultureInfo.CurrentCulture)}" : string.Empty;
-        return $"{asset.FileName}{when}{mark}";
+        var pair = Pair(asset) is { } both ? $", {both.Replace("+", " and ", StringComparison.Ordinal)}" : string.Empty;     // read aloud as words
+        return $"{asset.FileName}{pair}{when}{mark}";
     }
 }
+
+/// <summary>One file of a photo that is more than one file: a RAW and its JPEG.</summary>
+/// <param name="AssetId">The file's own identifier, to ask the engine where it is.</param>
+/// <param name="FileName">Its name.</param>
+/// <param name="About">"RAW (CR2), 24.1 MB", and "file missing" when it is.</param>
+/// <param name="CanBeShown">Whether the file can be reached now: it is not missing and its drive is connected.</param>
+public sealed record PhotoFile(long AssetId, string FileName, string About, bool CanBeShown);
 
 /// <summary>A state the grid marks on a photo.</summary>
 /// <param name="Kind">Stable name used for styling: missing, offline, failed, pending.</param>

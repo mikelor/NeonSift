@@ -57,6 +57,17 @@
                 }
             </dl>
 
+            @* A RAW and its JPEG: both files by name, with what each is. *@
+            @if (PhotoText.Files(_asset, _detail) is { Count: > 0 } files)
+            {
+                <ul class="ns-files" aria-label="The files of this photo">
+                    @foreach (var file in files)
+                    {
+                        <li @key="file.AssetId"><span class="ns-file-name">@file.FileName</span><span class="ns-muted">@file.About</span></li>
+                    }
+                </ul>
+            }
+
             @if (HostContext?.Shell is not null && _detail is not null && _asset is { IsMissing: false })
             {
                 @if (_asset.IsVolumeOnline)

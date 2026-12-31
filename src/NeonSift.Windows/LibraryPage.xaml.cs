@@ -51,7 +51,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private long? _from;            // the photo a stretch made with Shift begins at when nothing was ticked: the one the keyboard was on
     private int? _menuAt;
     private GridLead? _lead;        // where the button in the message goes
-    private bool _moving;
+    private (bool Ctrl, bool Shift, long At)? _move;       // an arrow key was pressed with these held, and the keyboard has not arrived yet
     private bool _refreshing;
     private bool _refreshAgain;
     private bool _listingRoots;
@@ -990,7 +990,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        var (ctrl, _) = Held();
+        var (ctrl, shift) = Held();
         switch (e.Key)
         {
             case VirtualKey.Space when _current is { } at:
@@ -1006,7 +1006,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 Selection.Clear();
                 break;
             case VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End:
-                _moving = true;     // the grid moves the keyboard to another photo; OnGridFocus hears where
+                // The grid moves the keyboard to another photo, and OnGridFocus hears where: later, and on a busy
+                // machine after the keys were let go. What was held is what was held now.
+                _move = (ctrl, shift, Environment.TickCount64);
                 return;
             default:
                 return;
@@ -1014,8 +1016,6 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         e.Handled = true;
     }
-
-    private void OnGridKeyUp(object sender, KeyRoutedEventArgs e) => _moving = false;
 
     private void OnGridFocus(object sender, RoutedEventArgs e)
     {
@@ -1025,12 +1025,16 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         _current = slot.Index;
-        var (ctrl, shift) = Held();
+        // Letting the key go does not end the move: the keyboard may arrive after that. A move that went nowhere
+        // (an arrow at the edge) is forgotten by its age, so that a click later is not taken for it.
+        var moved = _move is { } move && Environment.TickCount64 - move.At < 2000 ? _move : null;
+        _move = null;
+        var (ctrl, shift) = moved is { } by ? (by.Ctrl, by.Shift) : Held();
         if (!shift)
         {
             _from = slot.Asset?.AssetId;
         }
-        else if (_moving)
+        else if (moved is not null)
         {
             _ = ExtendAsync(slot.Index, keep: ctrl);
         }

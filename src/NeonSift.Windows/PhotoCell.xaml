@@ -69,6 +69,13 @@
                        AutomationProperties.AccessibilityView="Raw" />
         </Border>
 
+        <!-- A RAW and its JPEG, listed once: in words, beside whatever else the photo is marked with. -->
+        <Border x:Name="PairTag" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" IsHitTestVisible="False"
+                Background="{ThemeResource GroundBrush}" CornerRadius="3" Padding="7,1,7,2">
+            <TextBlock x:Name="PairText" Foreground="{ThemeResource TextBrush}" FontSize="12" FontWeight="SemiBold"
+                       AutomationProperties.AccessibilityView="Raw" />
+        </Border>
+
         <!-- To select with the mouse or a finger alone: a plain click on the photo opens it. -->
         <Grid x:Name="Check" Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent"
               Visibility="Collapsed" PointerPressed="OnCheckPressed" PointerReleased="OnCheckReleased"
