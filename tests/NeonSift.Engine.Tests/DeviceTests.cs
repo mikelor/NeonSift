@@ -101,6 +101,8 @@ public sealed class DeviceTests : IAsyncDisposable
     [InlineData("/api/v1/devices/me")]
     [InlineData("/api/v1/albums")]
     [InlineData("/api/v1/assets?album=1")]
+    [InlineData("/api/v1/tags")]
+    [InlineData("/api/v1/assets?tag=1")]
     public async Task A_device_may_look(string path)
     {
         var device = await PairAsync();
@@ -142,6 +144,13 @@ public sealed class DeviceTests : IAsyncDisposable
         { "POST", "/api/v1/albums/1/photos" },
         { "POST", "/api/v1/albums/1/photos/remove" },
         { "GET", "/api/v1/albums/1" },
+
+        // Tags too: a device sees them, and filters by them, and changes none.
+        { "POST", "/api/v1/tags/photos" },
+        { "POST", "/api/v1/tags/of" },
+        { "POST", "/api/v1/tags/1/photos/remove" },
+        { "PUT", "/api/v1/tags/1" },
+        { "DELETE", "/api/v1/tags/1" },
     };
 
     [Theory]

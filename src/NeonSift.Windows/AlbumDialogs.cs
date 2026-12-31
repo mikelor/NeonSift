@@ -17,6 +17,9 @@ internal static class AlbumDialogs
 {
     private static bool s_open;     // Windows shows one dialog at a time and throws at a second
 
+    /// <summary>Whether a question is up now: albums' or tags'. Another is not asked over it.</summary>
+    internal static bool IsOpen => s_open;
+
     /// <summary>
     /// Asks which album photos go in: one there is, or a new one, which is made before this
     /// returns. Null when the person thought better of it.
@@ -198,7 +201,7 @@ internal static class AlbumDialogs
         return null;
     }
 
-    private static TextBlock Problem()
+    internal static TextBlock Problem()
     {
         var problem = new TextBlock
         {
@@ -219,7 +222,7 @@ internal static class AlbumDialogs
         return panel;
     }
 
-    private static ContentDialog Dialog(XamlRoot root, string heading, UIElement content, string button) => new()
+    internal static ContentDialog Dialog(XamlRoot root, string heading, UIElement content, string button) => new()
     {
         XamlRoot = root,
         Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
@@ -230,7 +233,7 @@ internal static class AlbumDialogs
         DefaultButton = ContentDialogButton.Primary,
     };
 
-    private static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
     {
         s_open = true;
         try

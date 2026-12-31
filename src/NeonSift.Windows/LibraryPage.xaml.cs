@@ -45,6 +45,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private SearchQuery _query;
     private SearchQuery _shown = SearchQuery.None;      // what the photos on screen are of; _query is ahead of it while an answer is waited for
     private SearchResponse? _found;         // what the search on screen came back with
+    private HashSet<long> _byName = [];     // the photos of it that a name found
     private string? _searching;             // what to say while a search is waited for
     private int? _current;          // the photo the keyboard is on
     private long? _from;            // the photo a stretch made with Shift begins at when nothing was ticked: the one the keyboard was on
@@ -102,6 +103,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         // Look-alikes of a photo, within whatever filters are already chosen.
         Viewer.SimilarAsked += FindSimilar;
         Viewer.AlbumAsked += photo => _ = AddToAlbumAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said));
+        Viewer.TagsAsked += photo => _ = EditTagsAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said), photo);
+        Bar.ManageTagsAsked += () => _ = ManageTagsAsync();
         if (album is not null)
         {
             // The folders an album's photos are in are not a way through it, and are not a filter in it.
@@ -213,6 +216,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     void IPhotoGrid.Left(PhotoCell cell) => _cells.Remove(cell);
 
     void IPhotoGrid.Ticked(int index) => ToggleAt(index);
+
+    bool IPhotoGrid.FoundByName(long assetId) => _byName.Contains(assetId);
 
     /// <summary>Selects the photo in a place, or unselects it. A place whose photo has not arrived holds nothing to select yet.</summary>
     internal void ToggleAt(int index)
@@ -755,6 +760,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             Place.Text = heading;
             var list = _list = new PhotoList(pages, heading);
             (_shown, _found, _searching) = (query, found, null);
+            _byName = found is null ? [] : [.. found.Hits.Where(hit => hit.ByName).Select(hit => hit.Asset.AssetId)];
             pages.CountChanged += () => OnCount(list);
             _stretcher.End();
             Selection.Clear();       // another list: what was selected may not be in it, and "all" was all of that one
@@ -801,6 +807,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         void Empty()
         {
             (_list, _found, _searching, _shown) = (null, null, null, query);
+            _byName = [];
             (_current, _from, _menuAt) = (null, null, null);
             Place.Text = heading;
             Photos.ItemsSource = null;
@@ -1050,7 +1057,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     {
         _menuAt ??= _current;       // opened from the keyboard
         MenuOpen.IsEnabled = PhotoAt(_menuAt) is not null;
-        MenuReveal.IsEnabled = MenuCopy.IsEnabled = MenuAdd.IsEnabled = MenuTakeOut.IsEnabled = Targets(_menuAt).Asked > 0;
+        MenuReveal.IsEnabled = MenuCopy.IsEnabled = MenuAdd.IsEnabled = MenuTakeOut.IsEnabled = MenuTags.IsEnabled = Targets(_menuAt).Asked > 0;
         MenuTakeOut.Text = AlbumsText.RemoveCommand(Targets(_menuAt).Asked);
         MenuSimilar.IsEnabled = _menuAt is { } on && _list?.Pages.At(on).Asset is { } photo && PhotoText.CanBeCompared(photo);
         MenuSelect.Visibility = _menuAt is null ? Visibility.Collapsed : Visibility.Visible;
@@ -1179,6 +1186,114 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         {
             _backend.Report("Photos could not be added to an album", ex);
             say(AlbumsText.Failure(AlbumsText.AddFailed, Backend.SeeLog));
+        }
+    }
+
+    // ---- tags ----
+
+    private void OnTagChosen(object sender, RoutedEventArgs e) => _ = EditTagsAsync(AllTargets(null), Say);
+
+    private void OnMenuTags(object sender, RoutedEventArgs e) => _ = EditTagsAsync(AllTargets(_menuAt), Say);
+
+    /// <summary>
+    /// Shows the tags on photos, to add one or take one off. The selection stays. When the
+    /// photos on screen are those of a tag, they are asked for again afterwards: one may have
+    /// lost the tag it is shown for. Nothing may leave this: it is not awaited.
+    /// </summary>
+    /// <param name="viewed">The photo open in the viewer, when it was asked there: its facts are shown anew.</param>
+    private async Task EditTagsAsync(PhotoTargets targets, Action<string> say, AssetInfo? viewed = null)
+    {
+        if (targets.Asked == 0 || AlbumDialogs.IsOpen)
+        {
+            return;
+        }
+
+        try
+        {
+            var list = _list;
+            say(targets.FromTheStart ? TagsText.Working : "");
+            var ids = await AlbumPhotos.IdsAsync(list?.Pages, targets, _backend.Closing);
+            say("");
+            if (ids.Count == 0 || !await TagDialogs.EditAsync(XamlRoot, _backend, ids))
+            {
+                return;
+            }
+
+            await AfterTagsAsync(list, viewed);
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (ListChangedException)
+        {
+            say(LibraryText.StretchListChanged);
+        }
+        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            _backend.Note("The photos' tags could not be shown", ex);
+            say(AlbumsText.Failure(TagsText.ListFailed, null));
+        }
+        catch (Exception ex)
+        {
+            _backend.Report("The photos' tags could not be shown", ex);
+            say(AlbumsText.Failure(TagsText.ListFailed, Backend.SeeLog));
+        }
+    }
+
+    /// <summary>Every tag, to rename one or remove it everywhere. A tag removed is taken out of the filters too.</summary>
+    private async Task ManageTagsAsync()
+    {
+        try
+        {
+            var list = _list;
+            var (changed, removed) = await TagDialogs.ManageAsync(XamlRoot, _backend);
+            if (!changed)
+            {
+                return;
+            }
+
+            if (_query.Filter.Tags.Intersect(removed).Any())
+            {
+                Bar.TagsChanged();
+                Go(new SearchChange(_query with { Filter = _query.Filter with { Tags = _query.Filter.Tags.Except(removed).ToArray() } }));
+                return;
+            }
+
+            await AfterTagsAsync(list, Viewer.IsOpen ? Viewer.Shown : null);
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex)
+        {
+            _backend.Report("The tags could not be shown", ex);
+            Say(AlbumsText.Failure(TagsText.ListFailed, Backend.SeeLog));
+        }
+    }
+
+    // Tags changed: the toolbar names them anew, the open photo lists its own anew, and photos shown for a tag are asked for again.
+    private async Task AfterTagsAsync(PhotoList? list, AssetInfo? viewed)
+    {
+        Bar.TagsChanged();
+        if (viewed is not null)
+        {
+            await Viewer.TagsChangedAsync(viewed);
+        }
+
+        if (list is null || list != _list || !TagsText.Stale(_shown, list.Pages.IsFound))
+        {
+            return;
+        }
+
+        if (list.Pages.IsFound)
+        {
+            await ShowAsync(_query);        // what a search found is not brought up to date: it is searched for again
+        }
+        else
+        {
+            await list.Pages.RefreshAsync();
         }
     }
 

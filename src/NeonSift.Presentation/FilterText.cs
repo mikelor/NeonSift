@@ -7,7 +7,8 @@ namespace NeonSift.Presentation;
 /// <param name="Text">What it lets through, in a few words.</param>
 /// <param name="Detail">The whole of it, for a tooltip, when <paramref name="Text"/> is shortened.</param>
 /// <param name="Without">The filters that are left when this one is taken off.</param>
-public sealed record FilterChip(string Text, string? Detail, PhotoFilter Without);
+/// <param name="Key">What the chip stands for (the kind and the id), the same however it reads: two tags not yet named read alike.</param>
+public sealed record FilterChip(string Text, string? Detail, PhotoFilter Without, string Key);
 
 /// <summary>The kinds of filter there are, in the order the toolbar holds them.</summary>
 public enum FilterKind
@@ -17,6 +18,7 @@ public enum FilterKind
     Folder,
     Camera,
     FileType,
+    Tag,
 }
 
 /// <summary>One kind of filter as the toolbar shows it, in use or not.</summary>
@@ -35,7 +37,7 @@ public sealed record FilterSlot(FilterKind Kind, string Label, string? Detail, b
     /// first. The last filters go first, and one in use outstays every one that is not, so
     /// that what narrows the photos is in view for as long as there is room.
     /// </summary>
-    public int GivesWay => (InUse ? 10 : 0) + 6 - (int)Kind;     // from 2: what is in the toolbar and is not a filter has NotAFilter, and goes first
+    public int GivesWay => (InUse ? 10 : 0) + 7 - (int)Kind;     // from 2: what is in the toolbar and is not a filter has NotAFilter, and goes first
 
     /// <summary>
     /// When what is in the toolbar and is not a filter (Identical files, and the line before
@@ -48,12 +50,13 @@ public sealed record FilterSlot(FilterKind Kind, string Label, string? Detail, b
 public static class FilterText
 {
     /// <summary>The filters in use, one for each thing chosen. A folder and the volume it is on are one: neither means anything here without the other.</summary>
-    public static IReadOnlyList<FilterChip> Chips(PhotoFilter filter, IReadOnlyList<VolumeInfo> volumes)
+    /// <param name="tags">The tags there are, to name the ones chosen by.</param>
+    public static IReadOnlyList<FilterChip> Chips(PhotoFilter filter, IReadOnlyList<VolumeInfo> volumes, IReadOnlyList<TagInfo>? tags = null)
     {
         var chips = new List<FilterChip>();
         if (Dates(filter.CapturedFrom, filter.CapturedTo) is { } dates)
         {
-            chips.Add(new FilterChip(dates, null, filter with { CapturedFrom = null, CapturedTo = null }));
+            chips.Add(new FilterChip(dates, null, filter with { CapturedFrom = null, CapturedTo = null }, "taken"));
         }
 
         foreach (var volumeId in filter.Volumes)
@@ -61,14 +64,16 @@ public static class FilterText
             var volume = Volume(volumes.FirstOrDefault(known => known.VolumeId == volumeId));
             var without = filter with { Volumes = [.. filter.Volumes.Where(other => other != volumeId)], Folder = null };
             chips.Add(filter.Folder is { } folder
-                ? new FilterChip($"In {Leaf(folder)}", $"{folder} on {volume}", without)
-                : new FilterChip($"On {volume}", null, without));
+                ? new FilterChip($"In {Leaf(folder)}", $"{folder} on {volume}", without, $"drive {volumeId}")
+                : new FilterChip($"On {volume}", null, without, $"drive {volumeId}"));
         }
 
         chips.AddRange(filter.Cameras.Select(camera =>
-            new FilterChip(camera, null, filter with { Cameras = [.. filter.Cameras.Where(other => other != camera)] })));
+            new FilterChip(camera, null, filter with { Cameras = [.. filter.Cameras.Where(other => other != camera)] }, $"camera {camera}")));
         chips.AddRange(filter.FileTypes.Select(type =>
-            new FilterChip(FileType(type), null, filter with { FileTypes = [.. filter.FileTypes.Where(other => other != type)] })));
+            new FilterChip(FileType(type), null, filter with { FileTypes = [.. filter.FileTypes.Where(other => other != type)] }, $"type {type}")));
+        chips.AddRange(filter.Tags.Select(tag =>
+            new FilterChip($"Tagged {Tag(tags, tag)}", null, filter with { Tags = [.. filter.Tags.Where(other => other != tag)] }, string.Create(CultureInfo.InvariantCulture, $"tag {tag}"))));
 
         return chips;
     }
@@ -78,7 +83,8 @@ public static class FilterText
     /// on a drive, and neither means anything here without the other: the folder is then the
     /// one in use, its drive is named beside it, and taking the folder off takes off both.
     /// </summary>
-    public static IReadOnlyList<FilterSlot> Slots(PhotoFilter filter, IReadOnlyList<VolumeInfo> volumes)
+    /// <param name="tags">The tags there are, to name the ones chosen by.</param>
+    public static IReadOnlyList<FilterSlot> Slots(PhotoFilter filter, IReadOnlyList<VolumeInfo> volumes, IReadOnlyList<TagInfo>? tags = null)
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(volumes);
@@ -100,6 +106,7 @@ public static class FilterText
                 : new FilterSlot(FilterKind.Folder, "Folder", null, false, nowhere),
             Slot(FilterKind.Camera, "Camera", filter.Cameras, filter with { Cameras = [] }),
             Slot(FilterKind.FileType, "File type", [.. filter.FileTypes.Select(FileType)], filter with { FileTypes = [] }),
+            Slot(FilterKind.Tag, "Tag", [.. filter.Tags.Select(tag => Tag(tags, tag))], filter with { Tags = [] }),
         ];
     }
 
@@ -132,6 +139,10 @@ public static class FilterText
         { Label.Length: 0 } => "Unnamed volume",
         _ => volume.Label,
     };
+
+    /// <summary>A chosen tag's name. One that is not among the tags known was removed, or the tags have not been asked for yet.</summary>
+    public static string Tag(IReadOnlyList<TagInfo>? tags, long tagId) =>
+        tags?.FirstOrDefault(tag => tag.TagId == tagId)?.Name ?? (tags is null ? "one chosen" : "one no longer there");
 
     /// <summary>The last part of a folder's path, which is the name it goes by.</summary>
     public static string Leaf(string folder) => folder[(folder.LastIndexOf('\\') + 1)..];

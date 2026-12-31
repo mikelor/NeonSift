@@ -47,13 +47,16 @@
             {
                 var index = i;
                 var asset = _response.Hits[i].Asset;
-                var mark = PhotoText.Mark(asset);
+                var named = _response.Hits[i].ByName;
+
+                // What is wrong with it comes first; otherwise, that a name found it and not the picture.
+                var mark = PhotoText.Mark(asset) ?? (named ? SearchText.FoundByName : null);
                 <button type="button"
                         class="ns-cell @(mark is null ? null : $"ns-cell-{mark.Kind}")"
                         role="listitem"
                         data-index="@index"
-                        aria-label="@PhotoText.Label(asset)"
-                        title="@(mark?.Explanation ?? asset.FileName)"
+                        aria-label="@PhotoText.Label(asset, named)"
+                        title="@(mark == SearchText.FoundByName ? $"{asset.FileName}: {mark.Explanation}" : mark?.Explanation ?? asset.FileName)"
                         @key="asset.AssetId"
                         @onclick="() => _open = index"
                         @onkeydown="e => OnKeyAsync(index, e.Key)">

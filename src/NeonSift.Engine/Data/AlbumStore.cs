@@ -121,7 +121,9 @@ internal static class AlbumStore
             return null;
         }
 
-        using var command = connection.Command("INSERT INTO Albums (Name, CreatedUtc) VALUES (@name, @now) RETURNING AlbumId;", transaction);
+        // The id after the highest ever given (013), so no album gets the id of one that was deleted.
+        using var command = connection.Command(
+            "INSERT INTO Albums (AlbumId, Name, CreatedUtc) VALUES ((SELECT Highest + 1 FROM AlbumIdMark), @name, @now) RETURNING AlbumId;", transaction);
         return (long)command.With("@name", name).With("@now", now.ToDbText()).ExecuteScalar()!;
     }
 
@@ -144,9 +146,10 @@ internal static class AlbumStore
         return true;
     }
 
+    /// <summary>The album of a name, whatever the case of its letters; null when there is none.</summary>
     // Every name is read: there are few, and the one writer is the only one who adds a name,
     // so no other can slip in between this look and the insert that follows it.
-    private static long? Named(SqliteConnection connection, SqliteTransaction transaction, string name)
+    public static long? Named(SqliteConnection connection, SqliteTransaction? transaction, string name)
     {
         using var command = connection.Command("SELECT AlbumId, Name FROM Albums;", transaction);
         using var reader = command.ExecuteReader();

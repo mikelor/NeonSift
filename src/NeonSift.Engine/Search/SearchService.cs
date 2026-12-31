@@ -18,9 +18,15 @@ internal readonly record struct SearchOutcome(SearchResponse? Response, ApiError
 /// or the stored vector of a photo), scans the index, and reads the photos it found from the
 /// catalog. Every hit is read from the catalog at the end, so a photo deleted since the index
 /// last looked never comes back.
+/// <para>
+/// Words are also looked for in names (F2.1): of files, folders, cameras and lenses, and of
+/// tags and albums, through the index of names (<see cref="NameStore"/>). What the two ways
+/// find is one list (<see cref="ByName"/>). Names need no model, so they answer when the
+/// pictures cannot be searched at all, and the answer then says so.
+/// </para>
 /// </summary>
 internal sealed partial class SearchService(
-    SearchIndex index, Embedder embedder, CatalogDatabase database, VolumeCatalog volumes, ILogger<SearchService> logger)
+    SearchIndex index, Embedder embedder, CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, ILogger<SearchService> logger)
 {
     public const int MaxTopK = 500;
     public const int MaxTextLength = 500;
@@ -34,6 +40,161 @@ internal sealed partial class SearchService(
     public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        var described = await DescribedAsync(request, started, cancellationToken).ConfigureAwait(false);
+
+        // What was asked wrongly is refused whatever a name would find, and a photo's look-alikes have no name.
+        var text = TagEndpoints.Clean(request.Text);
+        if (string.IsNullOrEmpty(text) || request.SimilarToAssetId.HasValue
+            || (described.Response is null && described.Status != StatusCodes.Status503ServiceUnavailable))
+        {
+            return described;
+        }
+
+        var top = Math.Clamp(request.TopK, 1, MaxTopK);
+        var photos = PhotoFilterRules.Normalize(
+            request.Filter ?? new PhotoFilter(request.VolumeId is { } volume ? [volume] : null, CapturedFrom: request.CapturedFrom, CapturedTo: request.CapturedTo));
+        var pictures = described.Response?.Hits ?? [];
+        Named names;
+        try
+        {
+            names = database.Read(connection => ByName(connection, filtered, text, photos, top, [.. pictures.Select(hit => hit.Asset.AssetId)]));
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // The pictures were searched, or could not be; a fault in the index of names takes nothing from that answer.
+            LogNamesFailed(ex);
+            return described;
+        }
+
+        if (names.Order.Count == 0)
+        {
+            return described;       // nothing is called that, or none of it is within the filters
+        }
+
+        var mounts = await volumes.GetMountsAsync(cancellationToken).ConfigureAwait(false);
+        var scores = pictures.ToDictionary(hit => hit.Asset.AssetId, hit => hit.Score);
+        var hits = new List<SearchHit>(names.Order.Count);
+        foreach (var id in names.Order)
+        {
+            if (names.Listings.TryGetValue(id, out var listing))
+            {
+                // A photo found by name alone has no score: nothing was compared with it.
+                hits.Add(new SearchHit(AssetEndpoints.ToInfo(listing, mounts.ContainsKey(listing.VolumeId)), scores.GetValueOrDefault(id), names.Found.Contains(id)));
+            }
+        }
+
+        return new(
+            new SearchResponse(
+                hits, described.Response?.Searched ?? 0, Stopwatch.GetElapsedTime(started).TotalMilliseconds, described.Response?.Model ?? "",
+                names.Exact.Count == 0 ? null : names.Exact, hits.Count(hit => hit.ByName), described.Response is null ? described.Error!.Message : null),
+            null, StatusCodes.Status200OK);
+    }
+
+    /// <summary>What names found, put together with what the pictures showed.</summary>
+    /// <param name="Order">Every photo of the answer, best first: found by name, by the picture, or both.</param>
+    /// <param name="Found">Those of them a name found.</param>
+    /// <param name="Exact">The tags and albums whose whole name is what was typed.</param>
+    internal readonly record struct Named(List<long> Order, HashSet<long> Found, List<SearchName> Exact, Dictionary<long, AssetListing> Listings);
+
+    /// <summary>How far down a list a photo may be and still count: the constant of reciprocal rank fusion, as it is usually set.</summary>
+    private const int RankDamping = 60;
+
+    /// <summary>
+    /// The most photos looked at for a name when nothing narrows the library: the ones added
+    /// last. A word in the name of a folder of thousands finds them all, and nobody reads
+    /// that far down. Within filters every match is looked at, or the few the filters let
+    /// through could all be among those left out.
+    /// </summary>
+    internal const int MostByName = 2000;
+
+    /// <summary>
+    /// The photos whose names hold what was typed, merged with those the pictures gave.
+    /// First, what is called exactly that: the photos of a tag or an album of that name, and
+    /// a file of that name, newest first. Then the rest, by reciprocal rank: the two kinds of
+    /// score do not compare, so a photo's place in each list is what counts, and one that is
+    /// in both rises. In the list of names, photos under a tag or in an album whose name holds
+    /// the words come before those whose path, camera or lens does: a tag was put there by hand.
+    /// Within each, the newest first, as the library has them.
+    /// </summary>
+    internal static Named ByName(Microsoft.Data.Sqlite.SqliteConnection connection, FilteredLists filtered, string text, PhotoFilter photos, int top, long[] pictures)
+    {
+        var exactLabels = new List<SearchName>();
+        var first = new HashSet<long>();
+        if (TagStore.Named(connection, text) is { } tagId && TagStore.Get(connection, tagId) is { } tag)
+        {
+            exactLabels.Add(new(SearchName.Tag, tag.Name, tagId));
+            first.UnionWith(TagStore.AssetIds(connection, [tagId]));
+        }
+
+        if (AlbumStore.Named(connection, null, text) is { } albumId && AlbumStore.Get(connection, albumId) is { } album)
+        {
+            exactLabels.Add(new(SearchName.Album, album.Name, albumId));
+            first.UnionWith(AlbumStore.AssetIds(connection, albumId));
+        }
+
+        var (tags, albums) = NameStore.Labels(connection, text);
+        var labeled = TagStore.AssetIds(connection, tags);
+        foreach (var other in albums)
+        {
+            labeled.UnionWith(AlbumStore.AssetIds(connection, other));
+        }
+
+        var called = NameStore.Photos(connection, text, MostByName);
+        var holding = called.Count == MostByName && photos != PhotoFilter.None
+            ? NameStore.Every(connection, text)
+            : [.. called.Select(photo => photo.AssetId)];
+
+        // A file of exactly that name is among the first, with or without its extension,
+        // however many newer photos hold the word.
+        first.UnionWith(NameStore.Exactly(connection, text, MostByName));
+        if (first.Count == 0 && labeled.Count == 0 && called.Count == 0)
+        {
+            return new([], [], exactLabels, []);
+        }
+
+        // Where each photo a name or a picture found is in the library's own order, newest
+        // first; one the filters keep out has no place. The library is walked once and only
+        // what was found is kept, not a place for every photo there is.
+        var wanted = new HashSet<long>(first);
+        wanted.UnionWith(labeled);
+        wanted.UnionWith(holding);
+        wanted.UnionWith(pictures);
+        var library = filtered.All(connection, photos);
+        var place = new Dictionary<long, int>(wanted.Count);
+        for (var i = 0; i < library.Length; i++)
+        {
+            if (wanted.Contains(library[i]))
+            {
+                place[library[i]] = i;
+            }
+        }
+
+        var order = first.Where(place.ContainsKey).OrderBy(id => place[id]).Take(top).ToList();
+        var found = order.ToHashSet();
+
+        var byName = labeled.Where(id => place.ContainsKey(id) && !first.Contains(id)).OrderBy(id => place[id])
+            .Concat(holding.Where(id => place.ContainsKey(id) && !first.Contains(id) && !labeled.Contains(id)).OrderBy(id => place[id]))
+            .Take(top).ToList();
+        var merged = new Dictionary<long, double>();
+        void Count(IReadOnlyList<long> list)
+        {
+            for (var rank = 0; rank < list.Count; rank++)
+            {
+                merged[list[rank]] = merged.GetValueOrDefault(list[rank]) + (1.0 / (RankDamping + rank + 1));
+            }
+        }
+
+        Count(byName);
+        Count([.. pictures.Where(id => !first.Contains(id))]);
+        found.UnionWith(byName);
+        order.AddRange(merged.OrderByDescending(pair => pair.Value).ThenBy(pair => place.GetValueOrDefault(pair.Key, int.MaxValue)).Select(pair => pair.Key).Take(top - order.Count));
+
+        return new(order, found, exactLabels, AssetStore.GetListings(connection, [.. order]));
+    }
+
+    /// <summary>The search of what is in the pictures: by words through the model, or by a photo's own vector.</summary>
+    private async Task<SearchOutcome> DescribedAsync(SearchRequest request, long started, CancellationToken cancellationToken)
+    {
 
         var text = request.Text?.Trim();
         var hasText = !string.IsNullOrEmpty(text);
@@ -156,6 +317,19 @@ internal sealed partial class SearchService(
             filter = filter with { Only = inAlbum };
         }
 
+        if (photos.Tags.Count > 0)
+        {
+            // Read now and not kept, as for an album.
+            var tagged = database.Read(connection => TagStore.AssetIds(connection, photos.Tags));
+            filter.Only?.IntersectWith(tagged);
+            if ((filter.Only ?? tagged).Count == 0)
+            {
+                return Found([], snapshot, started);
+            }
+
+            filter = filter with { Only = filter.Only ?? tagged };
+        }
+
         filter = filter with { ExceptAssetId = except, MinScore = minScore };
         var scored = snapshot.Scan(query, Math.Clamp(request.TopK, 1, MaxTopK), filter);
         if (scored.Length == 0)
@@ -212,6 +386,9 @@ internal sealed partial class SearchService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The search text could not be embedded")]
     private partial void LogTextFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The index of names could not be asked; the search went on without it")]
+    private partial void LogNamesFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The search index could not be read from the catalog")]
     private partial void LogIndexFailed(Exception exception);

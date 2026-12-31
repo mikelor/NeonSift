@@ -29,9 +29,9 @@ internal static class AssetEndpoints
     private static async Task<Results<Ok<AssetPage>, JsonHttpResult<ApiError>>> ListAssetsAsync(
         CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, CancellationToken cancellationToken,
         int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);
@@ -64,9 +64,9 @@ internal static class AssetEndpoints
         CatalogDatabase database, FilteredLists filtered,
         int skip = 0, int take = 100, long? from = null, long? to = null,
         Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);
@@ -168,7 +168,8 @@ internal static class AssetEndpoints
         {
             var row = AssetStore.GetListing(connection, assetId);
             var label = row is null ? null : VolumeStore.ListVolumes(connection).FirstOrDefault(v => v.VolumeId == row.VolumeId)?.Label;
-            return (row, label);
+            IReadOnlyList<TagInfo> tags = row is null ? [] : [.. TagStore.OfAsset(connection, assetId).Select(TagEndpoints.ToInfo)];
+            return (row, label, tags);
         });
 
         if (found.row is not { } asset)
@@ -182,7 +183,8 @@ internal static class AssetEndpoints
             ToInfo(asset, mounts.ContainsKey(asset.VolumeId)),
             found.label ?? string.Empty,
             Path.GetDirectoryName(asset.RelativePath) ?? string.Empty,
-            asset.FileSizeBytes));
+            asset.FileSizeBytes,
+            found.tags));
     }
 
     /// <summary>

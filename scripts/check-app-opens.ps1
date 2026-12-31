@@ -270,7 +270,7 @@ function Get-Names([System.Diagnostics.Process] $app) {
 # Says how many were under "More".
 function Assert-Filters([System.Diagnostics.Process] $app, [string] $size) {
     # Each by its whole name, or its name and what it is set to: "Folders", the tree, is not "Folder".
-    $filters = 'Taken', 'Drive', 'Folder', 'Camera', 'File type'
+    $filters = 'Taken', 'Drive', 'Folder', 'Camera', 'File type', 'Tag'
     $have = Get-Names $app
     $under = @($filters | Where-Object { $filter = $_; -not ($have | Where-Object { $_ -eq $filter -or $_ -like "${filter}: *" }) })
     if ($under) {
@@ -307,7 +307,7 @@ function Test-FilterKeys([System.Diagnostics.Process] $app) {
     }
     [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
     Start-Sleep -Milliseconds 300
-    if ('Taken', 'Drive', 'Folder', 'Camera', 'File type' -contains (Get-Focused)) { throw "Tab among the filters went to another filter, '$(Get-Focused)': the toolbar is not one stop." }
+    if ('Taken', 'Drive', 'Folder', 'Camera', 'File type', 'Tag' -contains (Get-Focused)) { throw "Tab among the filters went to another filter, '$(Get-Focused)': the toolbar is not one stop." }
     'the arrow keys move between them and Tab leaves them in one press'
 }
 

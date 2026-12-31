@@ -73,6 +73,23 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
         Task.FromResult<AlbumPhotosResult?>(null);
 
+    public virtual Task<IReadOnlyList<TagInfo>> GetTagsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TagInfo>>([]);
+
+    public virtual Task<IReadOnlyList<TagInfo>> GetTagsOfAsync(IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TagInfo>>([]);
+
+    public virtual Task<TagPhotosResult> TagAsync(string name, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new TagPhotosResult(assetIds.Count, 0, 0, new TagInfo(1, name, assetIds.Count)));
+
+    public virtual Task<TagPhotosResult?> UntagAsync(long tagId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<TagPhotosResult?>(null);
+
+    public virtual Task<TagInfo?> RenameTagAsync(long tagId, string name, CancellationToken cancellationToken = default) =>
+        Task.FromResult<TagInfo?>(null);
+
+    public virtual Task<bool> DeleteTagAsync(long tagId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     public virtual Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default) =>
         Task.FromResult<AssetDetail?>(null);
 

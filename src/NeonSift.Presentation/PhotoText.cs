@@ -124,6 +124,11 @@ public static class PhotoText
         }
 
         facts.Add(("Format", Format(asset.MediaType)));
+        if (TagsText.Fact(detail) is { } tags)
+        {
+            facts.Add(("Tags", tags));
+        }
+
         if (detail is not null)
         {
             facts.Add(("File size", FileSize(detail.FileSizeBytes)));
@@ -133,6 +138,11 @@ public static class PhotoText
 
         return facts;
     }
+
+    /// <summary>What a screen reader says for a photo in the grid.</summary>
+    /// <param name="asset">The photo.</param>
+    /// <param name="byName">Whether a search found it by a name and not by what is in the picture.</param>
+    public static string Label(AssetInfo asset, bool byName) => byName ? $"{Label(asset)}, found by name" : Label(asset);
 
     /// <summary>What a screen reader says for a photo in the grid.</summary>
     public static string Label(AssetInfo asset)

@@ -34,6 +34,38 @@ public sealed partial class PhotoView : UserControl
     /// <summary>The person asked to put the photo shown in an album. What came of it is told with <see cref="SayOf"/>.</summary>
     internal event Action<AssetInfo>? AlbumAsked;
 
+    /// <summary>The person asked for the tags of the photo shown. When they changed, <see cref="TagsChangedAsync"/> shows them anew.</summary>
+    internal event Action<AssetInfo>? TagsAsked;
+
+    /// <summary>The tags of a photo changed: its facts are asked for again, if it is still the one shown.</summary>
+    internal async Task TagsChangedAsync(AssetInfo about)
+    {
+        if (_backend is not { } backend || _asset != about)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await backend.Client.GetAssetAsync(about.AssetId, backend.Closing) is { } detail && _asset == about)
+            {
+                ShowFacts(about, detail);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex) when (Retries.IsPassing(ex))
+        {
+            backend.Note("A photo's tags could not be shown anew", ex);       // they are right the next time the photo is opened
+        }
+        catch (Exception ex)
+        {
+            backend.Report("A photo's tags could not be shown anew", ex);
+        }
+    }
+
     /// <summary>Says something about the photo shown, under its buttons: nothing when another photo is shown by now.</summary>
     internal void SayOf(AssetInfo about, string said)
     {
@@ -44,6 +76,9 @@ public sealed partial class PhotoView : UserControl
     }
 
     internal bool IsOpen => Visibility == Visibility.Visible;
+
+    /// <summary>The photo shown now, once it is known.</summary>
+    internal AssetInfo? Shown => _asset;
 
     internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
     {
@@ -297,6 +332,14 @@ public sealed partial class PhotoView : UserControl
         if (_asset is { } asset)
         {
             AlbumAsked?.Invoke(asset);
+        }
+    }
+
+    private void OnTags(object sender, RoutedEventArgs e)
+    {
+        if (_asset is { } asset)
+        {
+            TagsAsked?.Invoke(asset);
         }
     }
 

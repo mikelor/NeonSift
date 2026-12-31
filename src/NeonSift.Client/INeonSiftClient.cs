@@ -117,6 +117,29 @@ public interface INeonSiftClient
     /// <summary>Takes photos out of an album; they and their files stay as they are. Null when there is no such album.</summary>
     Task<AlbumPhotosResult?> RemoveFromAlbumAsync(long albumId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Every tag, by name. The photos of one are <see cref="GetAssetsAsync"/> with <see cref="PhotoFilter.Tags"/>; a photo's own tags are in <see cref="AssetDetail.Tags"/>.</summary>
+    Task<IReadOnlyList<TagInfo>> GetTagsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The tags on some photos, at most <see cref="TagPhotosRequest.MaxPhotos"/>, each with how many of those photos it is on. The owner's only.</summary>
+    Task<IReadOnlyList<TagInfo>> GetTagsOfAsync(IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Puts a tag on photos, at most <see cref="TagPhotosRequest.MaxPhotos"/> in one call. The
+    /// tag is made if there is none of that name, whatever the case of its letters. The owner's only.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The word cannot be a tag (<c>invalid_name</c>).</exception>
+    Task<TagPhotosResult> TagAsync(string name, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Takes a tag off photos. A tag taken off its last photo is gone. Null when there is no such tag. The owner's only.</summary>
+    Task<TagPhotosResult?> UntagAsync(long tagId, IReadOnlyList<long> assetIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Gives a tag another name on every photo. Null when there is no such tag. The owner's only.</summary>
+    /// <exception cref="NeonSiftApiException">The word cannot be a tag (<c>invalid_name</c>), or another tag is that word (<c>name_taken</c>).</exception>
+    Task<TagInfo?> RenameTagAsync(long tagId, string name, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a tag from every photo. No photo and no file is touched. False when there is no such tag. The owner's only.</summary>
+    Task<bool> DeleteTagAsync(long tagId, CancellationToken cancellationToken = default);
+
     /// <summary>One photo with the detail the inspector shows, or null when there is no such photo.</summary>
     Task<AssetDetail?> GetAssetAsync(long assetId, CancellationToken cancellationToken = default);
 

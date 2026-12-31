@@ -12,10 +12,46 @@ public static class SearchText
         return $"Searching for {query.Describe()}…";
     }
 
-    /// <summary>"12 photos found among 30,000, closest first, in 45 ms".</summary>
+    /// <summary>
+    /// "12 photos found among 30,000, closest first, in 45 ms", and after it how many of them
+    /// a name found. When only names could be searched, that is what it says.
+    /// </summary>
     public static string Summary(SearchResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
+        var culture = CultureInfo.CurrentCulture;
+        if (response.NotDescribed is not null)
+        {
+            return (response.Hits.Count == 1
+                ? $"1 photo found by name, in {Elapsed(response)}."
+                : string.Create(culture, $"{response.Hits.Count:N0} photos found by name, in {Elapsed(response)}."))
+                + Exact(response) + " What is in the pictures was not searched: Settings, Engine shows what that needs.";
+        }
+
+        return Described(response) + ByName(response);
+    }
+
+    /// <summary>The photo a name found, as the grid marks it.</summary>
+    public static PhotoMark FoundByName { get; } = new(
+        "named", "By name", "Found by a name: the file's or its folder's, the camera's or the lens's, a tag on it or an album it is in.");
+
+    // How many of the photos a name found, and what that name is a name of when it is all of one.
+    private static string ByName(SearchResponse response) => response.Named switch
+    {
+        0 => "",
+        _ when response.Named == response.Hits.Count => (response.Named == 1 ? ". It was found by name." : ". All were found by name.") + Exact(response),
+        1 => ". 1 was found by name." + Exact(response),
+        _ => string.Create(CultureInfo.CurrentCulture, $". {response.Named:N0} were found by name.") + Exact(response),
+    };
+
+    private static string Exact(SearchResponse response)
+    {
+        var kinds = (response.Names ?? []).Select(name => name.Kind == SearchName.Album ? "an album" : "a tag").Distinct().ToArray();
+        return kinds.Length == 0 ? "" : $" “{response.Names![0].Name}” is {string.Join(" and ", kinds)}; its photos come first.";
+    }
+
+    private static string Described(SearchResponse response)
+    {
         var culture = CultureInfo.CurrentCulture;
         return response.Hits.Count == 1
             ? string.Create(culture, $"1 photo found among {response.Searched:N0}, in {Elapsed(response)}")

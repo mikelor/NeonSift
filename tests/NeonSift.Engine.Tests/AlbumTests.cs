@@ -79,7 +79,12 @@ public sealed class AlbumTests : IAsyncDisposable
         Assert.True(await client.DeleteAlbumAsync(birds.AlbumId, Token));
         Assert.False(await client.DeleteAlbumAsync(birds.AlbumId, Token));
         Assert.Equal([trip.AlbumId], (await client.GetAlbumsAsync(Token)).Select(album => album.AlbumId));
-        Assert.Equal("birds", (await client.CreateAlbumAsync("birds", Token)).Name);        // the name is free again
+        var again = await client.CreateAlbumAsync("birds", Token);
+        Assert.Equal("birds", again.Name);        // the name is free again
+
+        // But not the id: an address that still names the deleted album must not come to mean this one.
+        Assert.True(again.AlbumId > summer.AlbumId);
+        Assert.Empty((await client.GetAssetsAsync(filter: new PhotoFilter(Album: birds.AlbumId), cancellationToken: Token)).Items);
     }
 
     [Theory]

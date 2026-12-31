@@ -108,7 +108,7 @@ public static class LibraryText
         }
 
         // A folder and nothing else: there is no filter to clear, the folder is just empty.
-        return filter is { Cameras.Count: 0, FileTypes.Count: 0, CapturedFrom: null, CapturedTo: null, Volumes.Count: 1 }
+        return filter is { Cameras.Count: 0, FileTypes.Count: 0, Tags.Count: 0, CapturedFrom: null, CapturedTo: null, Volumes.Count: 1 }
             ? new GridNote(none, "No photos here", "This folder holds no photos that NeonSift has scanned.")
             : new GridNote(none, "No photos match", SearchText.NoneMatch(filter), OffersClearing: true);
     }

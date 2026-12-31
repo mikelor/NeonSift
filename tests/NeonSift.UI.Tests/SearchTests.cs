@@ -153,6 +153,94 @@ public sealed class SearchBarTests : UiTestContext
     }
 
     [Fact]
+    public void Tags_put_on_photos_on_the_pc_narrow_them_here_and_are_named_among_the_filters_in_use()
+    {
+        Library.Tags.AddRange([new TagInfo(4, "beach", 12), new TagInfo(9, "Sea", 1)]);
+        var (bar, sent) = RenderBar();
+        bar.Find(".ns-filters-toggle").Click();
+        bar.WaitForAssertion(() => Assert.Equal(["beach, 12 photos", "Sea, 1 photo"], Choices(bar, ".ns-filter-tag")));
+        Assert.Equal("Tag: any tag", Says(bar, ".ns-filter-tag"));
+
+        bar.Find("input[value='9']").Change(true);
+        bar.Find("input[value='4']").Change(true);
+        Assert.Equal([4L, 9L], sent[^1].Filter.Tags);
+        Assert.Equal("Tag: 2 tags", Says(bar, ".ns-filter-tag"));
+        Assert.Equal(["Tagged beach", "Tagged Sea"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        Assert.Equal(new PhotoFilter(Tags: [9]), sent[^1].Filter);
+
+        // Nothing here adds a tag, renames one or removes one.
+        Assert.DoesNotContain("Rename", bar.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_bookmark_with_a_tag_names_it_at_once_and_one_removed_since_can_still_be_taken_off()
+    {
+        Library.Tags.Add(new TagInfo(4, "beach", 12));
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Tags: [4, 77])));
+
+        bar.WaitForAssertion(() => Assert.Equal(["Tagged beach", "Tagged one no longer there"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent)));
+        bar.Find(".ns-filters-toggle").Click();
+        bar.WaitForAssertion(() => Assert.Equal(["one no longer there", "beach, 12 photos"], Choices(bar, ".ns-filter-tag")));
+
+        bar.FindAll(".ns-chip")[1].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4]), sent[^1].Filter);
+    }
+
+    [Fact]
+    public void Two_tags_in_the_address_read_alike_until_the_engine_names_them_and_nothing_breaks()
+    {
+        // A page opened or reloaded with two tags chosen: both chips say the same until the tags are listed.
+        var held = new TaskCompletionSource();
+        Library.TagsHeld = held.Task;
+        Library.Tags.AddRange([new TagInfo(4, "beach", 12), new TagInfo(9, "Sea", 1)]);
+        var (bar, _) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Tags: [4, 9])));
+        Assert.Equal(["Tagged one chosen", "Tagged one chosen"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+
+        held.SetResult();
+        bar.WaitForAssertion(() => Assert.Equal(["Tagged beach", "Tagged Sea"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent)));
+    }
+
+    [Fact]
+    public void Two_tags_that_are_gone_read_alike_and_each_filter_can_still_be_taken_off()
+    {
+        Library.Tags.Add(new TagInfo(4, "beach", 12));
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Cameras: ["Maker 7"], Tags: [4, 77, 78])));
+        bar.WaitForAssertion(() => Assert.Equal(
+            ["Maker 7", "Tagged beach", "Tagged one no longer there", "Tagged one no longer there"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent)));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 77, 78]), sent[^1].Filter);
+        bar.FindAll(".ns-chip")[1].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 78]), sent[^1].Filter);
+        Assert.Equal(["Tagged beach", "Tagged one no longer there"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+    }
+
+    [Fact]
+    public void When_the_tags_cannot_be_listed_two_chosen_stay_unnamed_and_another_filter_still_comes_off()
+    {
+        Library.TagsFailure = new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound);
+        var (bar, sent) = RenderBar(new SearchQuery(Filter: new PhotoFilter(Cameras: ["Maker 7"], Tags: [4, 9])));
+
+        bar.FindAll(".ns-chip")[0].Click();
+        Assert.Equal(new PhotoFilter(Tags: [4, 9]), sent[^1].Filter);
+        Assert.Equal(["Tagged one chosen", "Tagged one chosen"], bar.FindAll(".ns-chip span:first-child").Select(chip => chip.TextContent));
+    }
+
+    [Fact]
+    public void An_engine_with_no_tags_to_list_offers_no_tag_filter_and_every_other_filter_still()
+    {
+        TwoVolumes();
+        Library.TagsFailure = new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound);
+        var (bar, _) = RenderBar();
+
+        bar.Find(".ns-filters-toggle").Click();
+        bar.WaitForAssertion(() => Assert.Equal(["Maker Model 7", "Other 1"], Choices(bar, ".ns-filter-camera")));
+        Assert.Empty(bar.FindAll(".ns-filter-tag"));
+    }
+
+    [Fact]
     public void What_was_removed_leaves_the_keyboard_on_the_filters_button()
     {
         var (bar, _) = RenderBar(new SearchQuery("dog", Filter: new PhotoFilter(Cameras: ["a", "b"])));
@@ -289,6 +377,37 @@ public sealed class SearchResultsTests : UiTestContext
         Assert.Equal("5 photos found among 5, closest first, in 12 ms", results.Find(".ns-found-count").TextContent.Trim());
         Assert.Equal($"thumbs/{1:x32}_grid", results.FindAll(".ns-found-grid img")[0].GetAttribute("src"));
         Assert.Equal(["0", "1", "2", "3", "4"], results.FindAll(".ns-cell").Select(cell => cell.GetAttribute("data-index")));
+    }
+
+    [Fact]
+    public void A_photo_a_name_found_is_marked_and_the_count_says_how_many_were()
+    {
+        Library.OnSearch = (_, _) => Task.FromResult(new SearchResponse(
+            [.. Library.Assets.Select((asset, i) => new SearchHit(asset, i < 2 ? 0f : 0.4f, ByName: i < 2))], 5, 12.4, "test-model (1)",
+            [new SearchName(SearchName.Tag, "Holiday", 4)], Named: 2));
+
+        var results = RenderResults(new SearchQuery("holiday"));
+
+        results.WaitForAssertion(() => Assert.Equal(5, results.FindAll(".ns-found-grid .ns-cell").Count));
+        Assert.Equal(
+            "5 photos found among 5, closest first, in 12 ms. 2 were found by name. “Holiday” is a tag; its photos come first.",
+            results.Find(".ns-found-count").TextContent.Trim());
+        Assert.Equal(["By name", "By name"], results.FindAll(".ns-mark-named").Select(mark => mark.TextContent));
+        var cells = results.FindAll(".ns-cell");
+        Assert.EndsWith(", found by name", cells[0].GetAttribute("aria-label"), StringComparison.Ordinal);
+        Assert.StartsWith(Library.Assets[0].FileName + ": Found by a name", cells[0].GetAttribute("title"), StringComparison.Ordinal);
+        Assert.DoesNotContain("found by name", cells[2].GetAttribute("aria-label"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void When_only_names_could_be_searched_the_count_says_so()
+    {
+        Library.OnSearch = (_, _) => Task.FromResult(new SearchResponse(
+            [new SearchHit(Library.Assets[0], 0f, ByName: true)], 0, 2, "", Named: 1, NotDescribed: "The search model is not installed."));
+
+        var results = RenderResults(new SearchQuery("img_0001"));
+
+        results.WaitForAssertion(() => Assert.StartsWith("1 photo found by name, in 2 ms. What is in the pictures was not searched", results.Find(".ns-found-count").TextContent.Trim(), StringComparison.Ordinal));
     }
 
     [Fact]
@@ -614,7 +733,7 @@ public sealed class SearchAddressTests
     [Fact]
     public void Everything_that_can_be_searched_for_or_filtered_by_comes_back_from_its_address()
     {
-        var filter = new PhotoFilter([Guid.NewGuid()], @"R&D = 100%\Üí + 🏖#1?", ["Canon EOS R5", "R&D, two"], ["raw:cr3", "jpeg"], new DateOnly(2024, 2, 29), new DateOnly(2023, 1, 1));
+        var filter = new PhotoFilter([Guid.NewGuid()], @"R&D = 100%\Üí + 🏖#1?", ["Canon EOS R5", "R&D, two"], ["raw:cr3", "jpeg"], new DateOnly(2024, 2, 29), new DateOnly(2023, 1, 1), Tags: [9, 4]);
         foreach (var query in (SearchQuery[])
             [SearchQuery.None, new("cats & dogs = 100% + #1? 🐕"), new("dog", Filter: filter), new(SimilarTo: new LikePhoto(42), Filter: filter), new(Filter: filter),
              new(Filter: new PhotoFilter([Guid.NewGuid(), Guid.NewGuid()]))])
@@ -645,6 +764,7 @@ public sealed class SearchAddressTests
         // Nor what the engine would refuse: the same twice, too long, or a folder on two volumes.
         var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
         Assert.Equal(new PhotoFilter(Cameras: ["a"]), SearchAddress.Read($"?camera=a&camera=a&camera={new string('x', 201)}").Filter);
+        Assert.Equal(new PhotoFilter(Tags: [7]), SearchAddress.Read("?tag=7&tag=7&tag=-2&tag=0&tag=x&tag=99999999999999999999").Filter);
         Assert.Equal(new PhotoFilter([one]), SearchAddress.Read($"?volume={one}&folder={new string('x', 2001)}").Filter);
         Assert.Equal(new PhotoFilter([one, two]), SearchAddress.Read($"?volume={one}&volume={two}&folder=x").Filter);
     }

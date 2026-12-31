@@ -21,8 +21,8 @@ public sealed class FilterTextTests
     {
         var slots = FilterText.Slots(PhotoFilter.None, s_volumes);
 
-        Assert.Equal([FilterKind.Taken, FilterKind.Drive, FilterKind.Folder, FilterKind.Camera, FilterKind.FileType], slots.Select(slot => slot.Kind));
-        Assert.Equal(["Taken", "Drive", "Folder", "Camera", "File type"], slots.Select(slot => slot.Label));
+        Assert.Equal([FilterKind.Taken, FilterKind.Drive, FilterKind.Folder, FilterKind.Camera, FilterKind.FileType, FilterKind.Tag], slots.Select(slot => slot.Kind));
+        Assert.Equal(["Taken", "Drive", "Folder", "Camera", "File type", "Tag"], slots.Select(slot => slot.Label));
         Assert.All(slots, slot => Assert.False(slot.InUse));
         Assert.All(slots, slot => Assert.Null(slot.Detail));
     }
@@ -40,6 +40,36 @@ public sealed class FilterTextTests
         Assert.Equal("Camera: 2 chosen", two.Label);
         Assert.Equal("Camera: Maker 7, Otherco 3", two.Detail);
         Assert.Equal("Remove filter: Camera: Maker 7, Otherco 3", two.Removal);
+    }
+
+    [Fact]
+    public void Tags_chosen_are_named_once_the_tags_are_known_and_one_that_was_removed_says_so()
+    {
+        TagInfo[] tags = [new(4, "beach", 12), new(9, "sea", 3)];
+        var filter = new PhotoFilter(Cameras: ["Maker 7"], Tags: [4, 9]);
+
+        Assert.Equal("Tag: beach", FilterText.Slots(new PhotoFilter(Tags: [4]), s_volumes, tags).Single(slot => slot.Kind == FilterKind.Tag).Label);
+        var two = FilterText.Slots(filter, s_volumes, tags).Single(slot => slot.Kind == FilterKind.Tag);
+        Assert.Equal(("Tag: 2 chosen", "Tag: beach, sea", true), (two.Label, two.Detail, two.InUse));
+        Assert.Equal(filter with { Tags = [] }, two.Without, PhotoFilterComparer.Instance);
+
+        // Before the engine has said which tags there are, and after one was removed everywhere.
+        Assert.Equal("Tag: one chosen", Slot(new PhotoFilter(Tags: [4]), FilterKind.Tag).Label);
+        Assert.Equal("Tag: one no longer there", FilterText.Slots(new PhotoFilter(Tags: [77]), s_volumes, tags).Single(slot => slot.Kind == FilterKind.Tag).Label);
+
+        // A phone's chips: one for each, each taken off alone.
+        var chips = FilterText.Chips(filter, s_volumes, tags);
+        Assert.Equal(["Maker 7", "Tagged beach", "Tagged sea"], chips.Select(chip => chip.Text));
+        Assert.Equal(filter with { Tags = [9] }, chips[1].Without, PhotoFilterComparer.Instance);
+
+        // Chips that read alike are still told apart: two tags not yet named, two that are gone, two drives not known.
+        var alike = FilterText.Chips(new PhotoFilter(Volumes: [Guid.NewGuid(), Guid.NewGuid()], Tags: [4, 9]), [], null);
+        Assert.Equal("Tagged one chosen", alike[2].Text);
+        Assert.Equal(alike[2].Text, alike[3].Text);
+        Assert.Equal(alike[0].Text, alike[1].Text);
+        Assert.Equal(4, alike.Select(chip => chip.Key).Distinct().Count());
+        Assert.Equal(["tag 77", "tag 78"], FilterText.Chips(new PhotoFilter(Tags: [77, 78]), s_volumes, tags).Select(chip => chip.Key));
+        Assert.Equal(chips.Count, chips.Select(chip => chip.Key).Distinct().Count());
     }
 
     [Fact]
@@ -127,8 +157,8 @@ public sealed class FilterTextTests
         Assert.Equal(idle.OrderByDescending(slot => slot.GivesWay), idle);      // the first stays longest
         Assert.All(idle, slot => Assert.True(slot.GivesWay > 0));               // nought would leave the order to the bar
 
-        var slots = FilterText.Slots(new PhotoFilter(FileTypes: ["jpeg"]), s_volumes);
-        var type = slots.Single(slot => slot.Kind == FilterKind.FileType);
+        var slots = FilterText.Slots(new PhotoFilter(Tags: [4]), s_volumes);
+        var type = slots.Single(slot => slot.Kind == FilterKind.Tag);
         Assert.All(slots.Where(slot => slot != type), slot => Assert.True(type.GivesWay > slot.GivesWay));
     }
 
