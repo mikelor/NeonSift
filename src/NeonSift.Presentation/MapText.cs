@@ -74,6 +74,20 @@ public static class MapText
 
     public const string GroupNotOpened = "Those photos could not be opened. Try again.";
 
+    /// <summary>Beside the count over the strip: that a photo there is chosen twice is not seen from looking at it.</summary>
+    public const string StripHint = "Choose a photo to see where it was taken. Choose it again to open it.";
+
+    public const string StripName = "Photos of this group";
+
+    public const string StripCloser = "Zoom in on these";
+
+    public const string StripClose = "Close";
+
+    public const string StripCloseAloud = "Close the photos of this group";
+
+    /// <summary>Over the strip: how many photos are in it.</summary>
+    public static string Here(int count) => $"{LibraryText.Photos(count)} here";
+
     public const string TurnOffCommand = "Turn off the map's pictures";
 
     public const string ServerCommand = "Choose another map server…";

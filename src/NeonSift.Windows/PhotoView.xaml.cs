@@ -80,6 +80,9 @@ public sealed partial class PhotoView : UserControl
     /// <summary>The photo shown now, once it is known.</summary>
     internal AssetInfo? Shown => _asset;
 
+    /// <summary>The photo that was shown when this was closed: its place in the list may be another's by now.</summary>
+    internal long? LastShown { get; private set; }
+
     internal void Open(Backend backend, PhotoFiles files, PhotoList list, int index)
     {
         (_backend, _files, _list, _index) = (backend, files, list, index);
@@ -98,6 +101,7 @@ public sealed partial class PhotoView : UserControl
         _viewing.End();
         Visibility = Visibility.Collapsed;
         Large.Source = null;
+        LastShown = _asset?.AssetId;
         _asset = null;
         Closed?.Invoke(_index);
     }

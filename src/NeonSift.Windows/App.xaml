@@ -15,6 +15,38 @@
             <Color x:Key="SystemAccentColorLight2">#5FD8E8</Color>
             <Color x:Key="SystemAccentColorLight3">#8DE4EF</Color>
 
+            <!-- A photo on the map. Here and not with the marker, or each of a hundred and more would read it anew; and with few
+                 elements, as all of them are on screen at once. -->
+            <Style x:Key="MapMarkerStyle" TargetType="Button">
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-4" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Over.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Over.Opacity" Value="0.6" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter />
+                                <Border x:Name="Over" Opacity="0" BorderBrush="{ThemeResource MarkerTextBrush}" BorderThickness="3" CornerRadius="6" IsHitTestVisible="False" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- The same values as neonsift.css. In high contrast, Windows' own colors. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
@@ -31,6 +63,9 @@
                     <SolidColorBrush x:Key="AttentionBrush" Color="#E2A93B" />
                     <SolidColorBrush x:Key="GoneBrush" Color="#FF6B5A" />
                     <SolidColorBrush x:Key="StageBrush" Color="#111112" />
+                    <SolidColorBrush x:Key="MarkerBrush" Color="#0B1220" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="#F2FBFF" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="#5FD8E8" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="GroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -46,6 +81,9 @@
                     <SolidColorBrush x:Key="AttentionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="GoneBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="StageBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="MarkerBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

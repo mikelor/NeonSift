@@ -39,6 +39,9 @@
      14. Map: it asks before anything is fetched, and says what is sent and to whom; after "Not
          now" the map is there without pictures, and says that these photos have no position. It
          is never turned on here, so nothing is asked of OpenStreetMap's server.
+     15. Photos on the map, without its pictures: one opens, three are a web around their place,
+         and 23 a strip under the map, where the first choice points a photo out and the second
+         opens it. A photo that is closed goes back to what it was opened from.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -120,7 +123,8 @@ function Close-App([System.Diagnostics.Process] $app) {
 # A name in $copies is copied, byte for byte, into a folder "Copies" beside it: an identical file.
 # A name in $pairs is saved as a JPEG with a file of the same name ending .CR2 beside it, as a
 # camera set to RAW+JPEG leaves them. The .CR2 holds no picture: a pair is of names.
-function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @(), [string[]] $pairs = @()) {
+# A name in $places is saved as a JPEG taken there: whole degrees north and east.
+function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string[]] $copies = @(), [string[]] $pairs = @(), [hashtable] $places = @{}) {
     Add-Type -AssemblyName System.Drawing
     New-Item -ItemType Directory $photos | Out-Null
     $shade = 40
@@ -141,6 +145,22 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string
         $picture.Save((Join-Path $photos "$name.jpg"), [System.Drawing.Imaging.ImageFormat]::Jpeg)
         $picture.Dispose()
         [System.IO.File]::WriteAllBytes((Join-Path $photos "$name.CR2"), [byte[]] (1..2048 | ForEach-Object { $_ % 251 }))
+    }
+
+    foreach ($name in $places.Keys) {
+        $picture = [System.Drawing.Bitmap]::new(64 + $wider++, 48)
+        # Latitude and longitude as EXIF has them: degrees, minutes and seconds, each over 1. An item of one's own is only to be had unmade.
+        foreach ($part in @(1, 2, [byte[]] (78, 0)), @(2, 5, $places[$name][0]), @(3, 2, [byte[]] (69, 0)), @(4, 5, $places[$name][1])) {
+            $item = [System.Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([System.Drawing.Imaging.PropertyItem])
+            $item.Id = $part[0]
+            $item.Type = $part[1]
+            $item.Value = if ($part[2] -is [byte[]]) { $part[2] } else { [byte[]] ($part[2], 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0) }
+            $item.Len = $item.Value.Length
+            $picture.SetPropertyItem($item)
+        }
+
+        $picture.Save((Join-Path $photos $name), [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        $picture.Dispose()
     }
 
     if ($copies) { New-Item -ItemType Directory (Join-Path $photos 'Copies') | Out-Null }
@@ -173,8 +193,8 @@ function Add-Photos([string] $data, [string] $photos, [string[]] $names, [string
     do {
         Start-Sleep -Milliseconds 300
         $cataloged = @(Invoke-RestMethod "$address/api/v1/roots" -Headers $headers)[0].photos
-        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count + $pairs.Count) photos in 60 s." }
-    } until ($cataloged -eq $names.Count + $copies.Count + $pairs.Count)      # a pair is one photo
+        if ($watch.Elapsed.TotalSeconds -gt 60) { throw "The engine cataloged $cataloged of $($names.Count + $copies.Count + $pairs.Count + $places.Count) photos in 60 s." }
+    } until ($cataloged -eq $names.Count + $copies.Count + $pairs.Count + $places.Count)      # a pair is one photo
 
     # Cataloged is not yet hashed, and identical files are found by their hashes.
     if ($copies) {
@@ -206,6 +226,23 @@ function Find-Named([System.Diagnostics.Process] $app, [string] $like) {
     $found = $all | Where-Object { $_.Current.Name -like $like } | Select-Object -First 1
     if (-not $found) { throw "The window has nothing named like '$like'." }
     $found
+}
+
+# A control of one kind by its name. A photo on the map has a tooltip that says the same, and that cannot be pressed.
+function Find-Control([System.Diagnostics.Process] $app, [System.Windows.Automation.ControlType] $type, [string] $like) {
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $typed = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $found = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $typed) | Where-Object { $_.Current.Name -like $like } | Select-Object -First 1
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt 10)
+    throw "The window has no $($type.ProgrammaticName) named like '$like'."
+}
+
+function Invoke-Button([System.Diagnostics.Process] $app, [string] $name) {
+    (Find-Control $app ([System.Windows.Automation.ControlType]::Button) $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 # Waits for something by its name, whether or not the window is tall enough to show it: on a
@@ -646,6 +683,55 @@ try {
         if (Test-Path (Join-Path $data $left)) { throw "The map was never turned on, and '$left' is in the data folder." }
     }
     '14. Map: it asks first and says what is sent and to whom, and after "Not now" is there without pictures, with nothing fetched'
+
+    # Photos on the map, without its pictures: one opens, a few are a web around their place, and many a strip under the map.
+    $data = Join-Path $work 'places-data'
+    $places = @{ 'alone.jpg' = 20, 80 }
+    1..3 | ForEach-Object { $places["few-$_.jpg"] = 45, 10 }
+    1..23 | ForEach-Object { $places["many-$_.jpg"] = 10, 150 }
+    Add-Photos $data (Join-Path $work 'places') @() -places $places
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    [void] (Set-Size $app 1024 768)
+    Select-Named $app 'Map'
+    Wait-Named $app 'Not now', 'Turn on the map'
+    Invoke-Named $app 'Not now'
+    # What is offered over the screen takes the room a web needs, on a small screen.
+    while ($offer = (Get-Names $app) -like 'Not now*' | Select-Object -First 1) {
+        Invoke-Button $app $offer
+        Start-Sleep -Milliseconds 500
+    }
+
+    Wait-Named $app '27 photos on the map.', '1 photo near 20.00° north, 80.00° east', '3 photos near 45.00° north, 10.00° east', '23 photos near 10.00° north, 150.00° east'
+    Invoke-Button $app '1 photo near 20.00° north, 80.00° east'
+    [void] (Wait-Words $app 'alone.jpg', 'Close the photo')
+    Invoke-Named $app 'Close the photo'
+    Wait-Named $app '3 photos near 45.00° north, 10.00° east'
+    Invoke-Button $app '3 photos near 45.00° north, 10.00° east'
+    Wait-Named $app 'few-1.jpg', 'few-2.jpg', 'few-3.jpg'
+    Invoke-Button $app 'few-2.jpg'
+    Wait-Named $app 'Close the photo'
+    Invoke-Named $app 'Close the photo'
+    Wait-Named $app 'few-1.jpg', 'few-2.jpg', 'few-3.jpg'
+    Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+    Wait-Named $app '23 photos here', 'Close the photos of this group'
+    $typed = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $buttons = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Descendants, $typed)
+    if ($buttons | Where-Object { $_.Current.Name -like 'few-*' }) { throw 'Another group was opened, and the web of the one before is still there.' }
+    $photo = Find-Control $app ([System.Windows.Automation.ControlType]::ListItem) 'many-*.jpg'
+    $photo.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Start-Sleep -Milliseconds 500
+    if ((Get-Names $app) -contains 'Close the photo') { throw 'The first choice of a photo in the strip opened it, and was to point it out.' }
+    $photo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Named $app 'Close the photo'
+    Invoke-Named $app 'Close the photo'
+    Wait-Named $app '23 photos here'
+    Invoke-Named $app 'Close the photos of this group'
+    Start-Sleep -Milliseconds 500
+    if ((Get-Names $app) -contains '23 photos here') { throw 'The strip was closed and is still there.' }
+    Close-App $app
+    Assert-NoErrors $data
+    '15. Photos on the map: one opens, 3 are a web around their place and 23 a strip under the map, and a photo opened from either goes back to it'
 }
 finally {
     foreach ($process in $started) {

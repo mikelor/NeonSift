@@ -7,17 +7,19 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
 using NeonSift.Contracts;
 using NeonSift.Presentation;
+using NeonSift.WindowsApp.Services;
 using Windows.System;
 using Windows.UI.ViewManagement;
 
 namespace NeonSift.WindowsApp;
 
 /// <summary>
-/// A map of NeonSift's own, with no web view (design 11.12): pictures under buttons that stand for
-/// groups of photos. It asks whoever holds it for the pictures and is given the groups; it knows no address. How
-/// it moves, where it rests and which pictures are asked for when are in <c>NeonSift.Presentation</c>,
+/// A map of NeonSift's own, with no web view (design 11.12): pictures under buttons that are photos and
+/// groups of them, and a small group spread out around its place. It asks whoever holds it for the map's pictures and is
+/// given the groups; it knows no address. How it moves, where it rests and which pictures are asked for when are in <c>NeonSift.Presentation</c>,
 /// where they are tested. Nothing runs while it is still: frames are taken only while something moves.
 /// </summary>
 public sealed partial class PhotoMap : UserControl
@@ -28,7 +30,11 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>A screen of 3840 by 2160 shows about 170. Each is a quarter of a megabyte, and the engine has them all.</summary>
     private const int KeptPictures = 250;
 
-    private readonly MapMotion _motion = new(new UISettings().AnimationsEnabled);
+    /// <summary>Between a photo and what lies over the map.</summary>
+    private const double Gap = 8;
+
+    private readonly bool _animates;
+    private readonly MapMotion _motion;
     private readonly MapTileLine _line = new(TimeProvider.System);
     private readonly Dictionary<int, Level> _levels = [];
     private readonly Dictionary<MapTile, LinkedListNode<(MapTile Tile, BitmapImage Picture)>> _pictures = [];
@@ -36,11 +42,22 @@ public sealed partial class PhotoMap : UserControl
     private readonly Dictionary<MapTile, CancellationTokenSource> _coming = [];
     private readonly Dictionary<(string Id, int Turn), MapMarker> _markers = [];
     private readonly Stack<MapMarker> _spare = new();
+    private readonly List<(MapMarker Photo, Line Thread, double X, double Y)> _web = [];
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _again;
     private List<(MapGroup Group, MapPoint At)> _groups = [];
     private List<MapTile> _wanted = [];
     private Func<MapTile, CancellationToken, Task<byte[]?>>? _source;
     private MapViewport? _said;
+    private Backend? _backend;
+    private int _chosenTurn;    // the copy of the world whose marker was chosen last
+    private MapPoint _webAt;
+    private double _webZoom;
+    private long _webOpened;
+    private bool _dims;
+    private double _coveredAbove;
+    private (double Latitude, double Longitude)? _pointedOut;
+    private MapPoint? _ring;
+    private MapPoint? _held;    // what stays in view when the map's size changes, until the person moves the map
     private long _lastFrame;
     private bool _framing;
     private bool _stale;
@@ -49,6 +66,8 @@ public sealed partial class PhotoMap : UserControl
 
     public PhotoMap()
     {
+        _animates = new UISettings().AnimationsEnabled;
+        _motion = new MapMotion(_animates);
         InitializeComponent();
         AutomationProperties.SetName(this, MapText.Aloud);
         _again = DispatcherQueue.CreateTimer();
@@ -66,15 +85,21 @@ public sealed partial class PhotoMap : UserControl
         {
             var at = e.GetPosition(Surface);
             _motion.ZoomBy(1, at.X, at.Y);
-            Redraw();
+            ByHand();
         };
-        Surface.Tapped += (_, _) => Focus(FocusState.Pointer);
+        Surface.Tapped += (_, _) =>
+        {
+            CloseWeb();
+            Focus(FocusState.Pointer);
+        };
         SizeChanged += (_, e) =>
         {
             Root.Clip = new RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
             if (e.NewSize is { Width: > 0, Height: > 0 })
             {
                 _motion.Size(e.NewSize.Width, e.NewSize.Height);
+                FitWeb();
+                Hold();
                 Redraw();
             }
         };
@@ -83,11 +108,18 @@ public sealed partial class PhotoMap : UserControl
             _again.Stop();
             StopFrames();
             Leave(_ => true);
+            foreach (var marker in _markers.Values.Concat(_web.Select(each => each.Photo)))
+            {
+                marker.Clear();
+            }
         };
     }
 
-    /// <summary>A group was chosen: with the mouse, a finger, Enter or a screen reader.</summary>
+    /// <summary>A group, or one photo, was chosen: with the mouse, a finger, Enter or a screen reader.</summary>
     internal event Action<MapGroup>? Chosen;
+
+    /// <summary>A photo of the group that is spread out was chosen: its place in the list.</summary>
+    internal event Action<int>? PhotoChosen;
 
     /// <summary>Another part of the world is shown, or at another zoom. Said once for each frame at most.</summary>
     internal event Action<MapViewport>? Moved;
@@ -103,6 +135,31 @@ public sealed partial class PhotoMap : UserControl
 
     /// <summary>What is shown.</summary>
     internal MapViewport View => _motion.View;
+
+    /// <summary>The group that is spread out on the map, if one is.</summary>
+    internal MapGroup? WebOf { get; private set; }
+
+    /// <summary>The photo of the group spread out that has the keyboard, if one does.</summary>
+    internal AssetInfo? WebKeyboard => _web.Find(each => each.Photo.FocusState != FocusState.Unfocused).Photo?.Asset;
+
+    /// <summary>How much of the map something of the screen's own lies over, from the top down. A web moves out from under it, or closes when it cannot.</summary>
+    internal double CoveredAbove
+    {
+        get => _coveredAbove;
+        set
+        {
+            if (value != _coveredAbove)
+            {
+                _coveredAbove = value;
+                FitWeb();
+                Hold();
+                Redraw();
+            }
+        }
+    }
+
+    // The zoom buttons are at the right, and whose the map is at the bottom.
+    private MapEdges Edges => new(Gap, Gap + _coveredAbove, Gap + Zooms.ActualWidth + Zooms.Margin.Right, Gap + (Credit.Visibility == Visibility.Visible ? Credit.ActualHeight : 0));
 
     /// <summary>Whether anybody can see the map. While not, no picture is asked for, and none that failed is tried again.</summary>
     internal bool IsWatched
@@ -121,6 +178,9 @@ public sealed partial class PhotoMap : UserControl
             }
         }
     }
+
+    /// <summary>Said once, before anything is shown: where the photos' thumbnails come from.</summary>
+    internal void Start(Backend backend) => _backend = backend;
 
     /// <summary>Opens where another map was, for the screen that takes that one's place when the engine starts again.</summary>
     internal void OpenAt(MapViewport view) => _motion.OpenAt(view.Center, view.Zoom);
@@ -167,6 +227,9 @@ public sealed partial class PhotoMap : UserControl
         Redraw();
     }
 
+    /// <summary>Whether <see cref="Closer"/> would go anywhere from here.</summary>
+    internal bool CanGoCloser(MapGroup group) => _motion.CanGoCloser(group.Area);
+
     /// <summary>Zooms until the group comes apart. False when it would not, however close.</summary>
     internal bool Closer(MapGroup group)
     {
@@ -178,9 +241,155 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>Puts the keyboard on a group's marker, or on the map when it is not in view.</summary>
     internal void FocusOn(MapGroup? group)
     {
-        var marker = group is null ? null : _markers.FirstOrDefault(each => each.Key.Id == group.Id).Value;
+        var marker = group is null ? null
+            : _markers.GetValueOrDefault((group.Id, _chosenTurn)) ?? _markers.FirstOrDefault(each => each.Key.Id == group.Id).Value;
         (marker ?? (Control)this).Focus(FocusState.Programmatic);
     }
+
+    /// <summary>
+    /// Spreads a group's photos around it, each on a thread. The map moves so that all of them are in view: one that is not
+    /// could not be chosen. For a group that is spread out already it shows the photos as they are now.
+    /// </summary>
+    /// <returns>False when there is not the room for that, and nothing is spread out.</returns>
+    internal bool Spread(MapGroup group, PhotoPages pages)
+    {
+        var again = WebOf?.Id == group.Id;
+        if (_backend is not { } backend)
+        {
+            return false;
+        }
+
+        long? on = null;        // the photo that has the keyboard, in the web that is laid out anew
+        if (!again || _web.Count != pages.Count)
+        {
+            on = again ? WebKeyboard?.AssetId : null;
+            CloseWeb();
+            var at = MapPoint.From(group.Latitude, group.Longitude);
+            _webAt = at with { X = at.X + _chosenTurn };
+            if (!_motion.Bring(_webAt, MapWeb.Reach(pages.Count), Edges, wholly: true))
+            {
+                return false;
+            }
+
+            _dims = !new AccessibilitySettings().HighContrast;      // there a color mixed with what is behind is none of the person's
+            (WebOf, _webZoom, _webOpened) = (group, View.Zoom, again ? 0 : Stopwatch.GetTimestamp());
+            foreach (var (x, y) in MapWeb.Places(pages.Count))
+            {
+                var index = _web.Count;
+                var photo = new MapMarker();
+                AutomationProperties.SetPositionInSet(photo, index + 1);
+                AutomationProperties.SetSizeOfSet(photo, pages.Count);
+                photo.Click += (_, _) => PhotoChosen?.Invoke(index);
+                var thread = new Line { Stroke = ThreadSample.BorderBrush, StrokeThickness = 2 };
+                Threads.Children.Add(thread);
+                Web.Children.Add(photo);
+                _web.Add((photo, thread, x, y));
+            }
+        }
+
+        for (var index = 0; index < _web.Count; index++)
+        {
+            var asset = pages.At(index).Asset;
+            _web[index].Photo.Show(backend, asset);
+            if (on is not null && asset?.AssetId == on)
+            {
+                _web[index].Photo.Focus(FocusState.Programmatic);
+            }
+        }
+
+        Redraw();
+        return true;
+    }
+
+    /// <summary>Takes the photos of a group that is spread out away again. The keyboard, if it is on one, goes to the group.</summary>
+    internal void CloseWeb()
+    {
+        if (WebOf is not { } group)
+        {
+            return;
+        }
+
+        if (_web.Exists(each => each.Photo.FocusState != FocusState.Unfocused))
+        {
+            FocusOn(group);
+        }
+
+        WebOf = null;
+        foreach (var (photo, _, _, _) in _web)
+        {
+            photo.Clear();
+        }
+
+        _web.Clear();
+        Web.Children.Clear();
+        Threads.Children.Clear();
+        Redraw();
+    }
+
+    /// <summary>Puts the keyboard on a photo of the group that is spread out, or on the map when none is.</summary>
+    internal void FocusWeb(int index)
+    {
+        if (_web.Count > 0)
+        {
+            _web[Math.Clamp(index, 0, _web.Count - 1)].Photo.Focus(FocusState.Programmatic);
+        }
+        else
+        {
+            Focus(FocusState.Programmatic);
+        }
+    }
+
+    /// <summary>Rings the place a photo was taken at, and moves the map so that it is in view; null takes the ring away.</summary>
+    internal void PointOut(AssetInfo? photo)
+    {
+        (double, double)? place = photo is { Latitude: { } latitude, Longitude: { } longitude } ? (latitude, longitude) : null;
+        if (place == _pointedOut)
+        {
+            return;     // said again as the library changed: the person may have moved the map since
+        }
+
+        _pointedOut = place;
+        _ring = place is var (north, east) ? Nearest(MapPoint.From(north, east)) : null;
+        _held = _ring ?? _held;
+        Hold();
+        Redraw();
+    }
+
+    /// <summary>
+    /// Keeps a group in view when the map gets smaller, as it does when its photos are shown beside it; null for none. Once the
+    /// person moves the map it is where they want it, and stays there whatever its size.
+    /// </summary>
+    internal void KeepInView(MapGroup? group)
+    {
+        _held = null;
+        if (group is not null)
+        {
+            var at = MapPoint.From(group.Latitude, group.Longitude);
+            _held = at with { X = at.X + _chosenTurn };
+        }
+
+        Hold();
+        Redraw();
+    }
+
+    private void FitWeb()
+    {
+        if (WebOf is not null && !_motion.Bring(_webAt, MapWeb.Reach(_web.Count), Edges, wholly: true))
+        {
+            CloseWeb();     // some of its photos could not be reached any more
+        }
+    }
+
+    private void Hold()
+    {
+        if (_held is { } at)
+        {
+            _motion.Bring(at, 36, Edges, wholly: false);
+        }
+    }
+
+    // The copy of a place nearest to what is shown.
+    private MapPoint Nearest(MapPoint at) => at with { X = at.X + Math.Round(View.Center.X - at.X) };
 
     protected override AutomationPeer OnCreateAutomationPeer() => new PhotoMapPeer(this);
 
@@ -197,31 +406,61 @@ public sealed partial class PhotoMap : UserControl
             case VirtualKey.Right when onMap: _motion.Drag(-step, 0); break;
             case VirtualKey.Up when onMap: _motion.Drag(0, step); break;
             case VirtualKey.Down when onMap: _motion.Drag(0, -step); break;
+            case VirtualKey.Escape when WebOf is { } group:
+                CloseWeb();
+                FocusOn(group);
+                break;
             case VirtualKey.Escape when !onMap: Focus(FocusState.Keyboard); break;
             default: return;
         }
 
         e.Handled = true;
+        if (e.Key != VirtualKey.Escape)
+        {
+            ByHand();
+        }
+    }
+
+    private void ByHand()
+    {
+        _held = null;
         Redraw();
+    }
+
+    // Around the group and back to where it began, whichever arrow goes on.
+    private void OnWebKey(object sender, KeyRoutedEventArgs e)
+    {
+        var by = e.Key switch
+        {
+            VirtualKey.Right or VirtualKey.Down => 1,
+            VirtualKey.Left or VirtualKey.Up => -1,
+            _ => 0,
+        };
+        var at = _web.FindIndex(each => each.Photo.FocusState != FocusState.Unfocused);
+        if (by != 0 && at >= 0)
+        {
+            _web[(at + by + _web.Count) % _web.Count].Photo.Focus(FocusState.Keyboard);
+            e.Handled = true;
+        }
     }
 
     private void OnZoomIn(object sender, RoutedEventArgs e)
     {
         _motion.ZoomBy(1);
-        Redraw();
+        ByHand();
     }
 
     private void OnZoomOut(object sender, RoutedEventArgs e)
     {
         _motion.ZoomBy(-1);
-        Redraw();
+        ByHand();
     }
 
     private void OnManipulated(object sender, ManipulationDeltaRoutedEventArgs e)
     {
         _motion.Drag(e.Delta.Translation.X, e.Delta.Translation.Y);
         _motion.Pinch(e.Delta.Scale, e.Position.X, e.Position.Y);
-        Redraw();
+        ByHand();
     }
 
     private void OnWheel(object sender, PointerRoutedEventArgs e)
@@ -248,7 +487,7 @@ public sealed partial class PhotoMap : UserControl
         }
 
         e.Handled = true;
-        Redraw();
+        ByHand();
     }
 
     // ---- drawing ----
@@ -309,7 +548,15 @@ public sealed partial class PhotoMap : UserControl
             DrawPictures(view);
         }
 
+        PlaceWeb(view);
         PlaceMarkers(view);
+        Ring.Visibility = _ring is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_ring is { } ring)
+        {
+            var (x, y) = view.ToScreen(ring);
+            (RingMove.X, RingMove.Y) = (x - 17, y - 17);
+        }
+
         (ZoomIn.IsEnabled, ZoomOut.IsEnabled) = (view.Zoom < view.MaxZoom, view.Zoom > view.Farthest);
         if (view != _said)
         {
@@ -470,17 +717,45 @@ public sealed partial class PhotoMap : UserControl
         }
     }
 
+    private void PlaceWeb(MapViewport view)
+    {
+        if (WebOf is not null && !MapWeb.Stays(view, _webAt, _webZoom))
+        {
+            CloseWeb();
+        }
+
+        if (WebOf is null)
+        {
+            return;
+        }
+
+        var passed = _animates ? Math.Min(1, Stopwatch.GetElapsedTime(_webOpened).TotalSeconds / 0.22) : 1;
+        var far = 1 - Math.Pow(1 - passed, 3);
+        _stale |= passed < 1;
+        var (x, y) = view.ToScreen(_webAt);
+        foreach (var (photo, thread, dx, dy) in _web)
+        {
+            photo.PutAt(x + (dx * far), y + (dy * far));
+            (thread.X1, thread.Y1, thread.X2, thread.Y2) = (x, y, x + (dx * far), y + (dy * far));
+        }
+    }
+
     /// <summary>
     /// A button for each marker in view and for no other: what cannot be seen must not be tabbed
     /// to or read out. New ones come a few a frame, the largest first.
     /// </summary>
     private void PlaceMarkers(MapViewport view)
     {
+        if (_backend is not { } backend)
+        {
+            return;
+        }
+
         var made = 0;
         var inView = new HashSet<(string, int)>();
         foreach (var (group, at) in _groups)
         {
-            foreach (var turn in view.Turns(at, room: 16))
+            foreach (var turn in view.Turns(at, room: 36))
             {
                 var key = (group.Id, turn);
                 if (!_markers.TryGetValue(key, out var marker))
@@ -494,7 +769,7 @@ public sealed partial class PhotoMap : UserControl
                     made++;
                     if (!_spare.TryPop(out marker))
                     {
-                        marker = new MapMarker(MarkerSample.Style);
+                        marker = new MapMarker();
                         marker.Click += OnMarker;
                         Markers.Children.Add(marker);
                     }
@@ -504,7 +779,8 @@ public sealed partial class PhotoMap : UserControl
                 }
 
                 inView.Add(key);
-                marker.Show(group);
+                marker.Show(backend, group, turn);
+                marker.Opacity = _dims && WebOf is { } open && (open.Id != group.Id || turn != _chosenTurn) ? 0.35 : 1;
                 var (x, y) = view.ToScreen(at with { X = at.X + turn });
                 marker.PutAt(x, y);
             }
@@ -518,8 +794,9 @@ public sealed partial class PhotoMap : UserControl
 
     private void OnMarker(object sender, RoutedEventArgs e)
     {
-        if (sender is MapMarker { Group: { } group })
+        if (sender is MapMarker { Group: { } group } marker)
         {
+            _chosenTurn = marker.Turn;
             Chosen?.Invoke(group);
         }
     }
@@ -532,6 +809,7 @@ public sealed partial class PhotoMap : UserControl
             Focus(FocusState.Programmatic);     // or the keyboard would be left nowhere
         }
 
+        marker.Clear();
         marker.Visibility = Visibility.Collapsed;
         _spare.Push(marker);
     }

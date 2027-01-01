@@ -82,4 +82,11 @@ public sealed class MapTextTests
     [Fact]
     public void A_marker_has_a_name_that_can_be_read_out() =>
         Assert.Equal("3 photos near 33.86° south, 151.21° east", MapText.Marker(new MapGroup("1.0.0", 3, -33.861, 151.209, MapArea.World, 1, null)));
+
+    [Fact]
+    public void The_strip_says_how_many_photos_are_in_it()
+    {
+        Assert.Equal("1 photo here", MapText.Here(1));
+        Assert.Equal("40 photos here", MapText.Here(40));
+    }
 }

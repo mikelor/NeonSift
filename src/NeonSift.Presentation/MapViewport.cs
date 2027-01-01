@@ -24,6 +24,9 @@ public readonly record struct MapTile(int Zoom, int X, int Y)
     public MapTile Wrapped => this with { X = ((X % (1 << Zoom)) + (1 << Zoom)) % (1 << Zoom) };
 }
 
+/// <summary>How much of the map something lies over at each edge, in the window's units: a photo behind it could not be seen or chosen.</summary>
+public readonly record struct MapEdges(double Left, double Top, double Right, double Bottom);
+
 /// <summary>The part of the world whose groups are asked for at once: what is in view and some way around it.</summary>
 /// <param name="West">As <see cref="MapPoint.X"/>, and so are the others: it may run past either end of the world.</param>
 public sealed record MapStretch(double West, double North, double East, double South, int Zoom)
@@ -137,6 +140,26 @@ public sealed record MapViewport(MapPoint Center, double Zoom, double Width, dou
     /// <summary>Moves what is shown by so much on the screen.</summary>
     public MapViewport Dragged(double dx, double dy) =>
         (this with { Center = new(Center.X - (dx / WorldSize), Center.Y - (dy / WorldSize)) }).Held();
+
+    /// <summary>Whether a place, with so much around it to every side, is in view and clear of what lies over the edges.</summary>
+    public bool Has(MapPoint point, double reach, MapEdges edges)
+    {
+        const double near = 0.01;       // what a drag there loses in rounding
+        var (x, y) = ToScreen(point);
+        return x - reach >= edges.Left - near && x + reach <= Width - edges.Right + near && y - reach >= edges.Top - near && y + reach <= Height - edges.Bottom + near;
+    }
+
+    /// <summary>
+    /// The same view, moved no farther than it takes for a place to be in view with so much around it. As near
+    /// to that as it goes where there is not the room, or the world ends before: <see cref="Has"/> says.
+    /// </summary>
+    public MapViewport Brought(MapPoint point, double reach, MapEdges edges)
+    {
+        var (x, y) = ToScreen(point);
+        return Dragged(Inside(x, edges.Left, Width - edges.Right) - x, Inside(y, edges.Top, Height - edges.Bottom) - y);
+
+        double Inside(double at, double from, double to) => to - from < 2 * reach ? (from + to) / 2 : Math.Clamp(at, from + reach, to - reach);
+    }
 
     /// <summary>Zooms and keeps the place under a point of the screen where it is.</summary>
     public MapViewport ZoomedAt(double x, double y, double zoom)

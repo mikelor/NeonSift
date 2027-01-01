@@ -30,12 +30,13 @@ public sealed partial class PhotoCell : UserControl
 {
     private IPhotoGrid? _grid;
     private PhotoSlot? _slot;
-    private CancellationTokenSource? _loading;
+    private readonly Services.PicturePlace _picture;
     private bool _over;
 
     public PhotoCell()
     {
         InitializeComponent();
+        _picture = new Services.PicturePlace(picture => Picture.Source = picture);
 
         // The grid gives each cell its photo as its data context.
         DataContextChanged += (_, e) => Show(e.NewValue as PhotoSlot);
@@ -85,12 +86,10 @@ public sealed partial class PhotoCell : UserControl
             _slot.Changed -= Fill;
         }
 
-        _loading?.Cancel();
-        _loading = null;
         _slot = _grid is null ? null : slot;
         if (_slot is null)
         {
-            Picture.Source = null;
+            _picture.Clear();
             return;
         }
 
@@ -124,12 +123,14 @@ public sealed partial class PhotoCell : UserControl
             var label = PhotoText.Label(asset, _grid?.FoundByName(asset.AssetId) == true);
             AutomationProperties.SetName(container, selected ? $"{label}, selected" : label);
         }
+        else if (_slot is not null && Container is { } empty)
+        {
+            AutomationProperties.SetName(empty, PhotoText.Loading);
+        }
     }
 
     private void Fill()
     {
-        _loading?.Cancel();
-        _loading = null;
         if (_grid is not { } grid || _slot is not { } slot)
         {
             return;
@@ -162,19 +163,7 @@ public sealed partial class PhotoCell : UserControl
         Blank.Visibility = asset is { ThumbnailKey: null } ? Visibility.Visible : Visibility.Collapsed;
         ShowChoice();
 
-        if (asset?.ThumbnailKey is not { } key)
-        {
-            Picture.Source = null;
-        }
-        else if (grid.Backend.Pictures.Ready(key, Side()) is { } ready)
-        {
-            Picture.Source = ready;
-        }
-        else
-        {
-            Picture.Source = null;
-            _ = LoadAsync(grid.Backend, key);
-        }
+        _picture.Show(grid.Backend, asset?.ThumbnailKey, Side());
     }
 
     // The side of the cell in pixels of the screen, a little up, so that cells a pixel apart share a picture.
@@ -182,50 +171,6 @@ public sealed partial class PhotoCell : UserControl
     {
         var side = Math.Max(176, Math.Max(ActualWidth, ActualHeight)) * (XamlRoot?.RasterizationScale ?? 1);
         return (int)Math.Ceiling(side / 16) * 16;
-    }
-
-    private async Task LoadAsync(Services.Backend backend, string key)
-    {
-        var loading = _loading = CancellationTokenSource.CreateLinkedTokenSource(backend.Closing);
-        try
-        {
-            for (var failures = 1; ; failures++)
-            {
-                try
-                {
-                    var picture = await backend.Pictures.LoadAsync(key, Side(), keep: true, loading.Token);
-                    if (!loading.IsCancellationRequested)
-                    {
-                        Picture.Source = picture;
-                    }
-
-                    return;
-                }
-                catch (Exception ex) when (Retries.IsPassing(ex, loading.Token))
-                {
-                    backend.Note($"A thumbnail could not be fetched (try {failures})", ex);
-                }
-
-                // For as long as this cell shows this photo.
-                await Task.Delay(Retries.PauseAfter(failures), loading.Token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Scrolled past, or the window is closing.
-        }
-        catch (Exception ex)
-        {
-            backend.Note("A thumbnail could not be drawn", ex);       // not a picture; trying again would not help
-        }
-        finally
-        {
-            loading.Dispose();
-            if (_loading == loading)
-            {
-                _loading = null;
-            }
-        }
     }
 
     private void OnOver(object sender, PointerRoutedEventArgs e)
