@@ -61,7 +61,6 @@ public sealed partial class PhotoMap : UserControl
     private long _lastFrame;
     private bool _framing;
     private bool _stale;
-    private bool _watched = true;
     private bool _whole;        // every picture in view was there when it was last drawn
 
     public PhotoMap()
@@ -170,16 +169,17 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>Whether anybody can see the map. While not, no picture is asked for, and none that failed is tried again.</summary>
     internal bool IsWatched
     {
-        get => _watched;
+        get => _line.IsWatched;
         set
         {
-            _watched = value;
+            _line.IsWatched = value;
             if (value)
             {
                 Redraw();
             }
             else
             {
+                _again.Stop();
                 Leave(_ => true);
             }
         }
@@ -641,7 +641,7 @@ public sealed partial class PhotoMap : UserControl
 
     private void Fetch()
     {
-        if (_source is not { } source || !_watched)
+        if (_source is not { } source)
         {
             return;
         }

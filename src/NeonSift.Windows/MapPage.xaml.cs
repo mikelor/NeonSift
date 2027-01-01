@@ -49,6 +49,7 @@ public sealed partial class MapPage : UserControl
     private bool _follows;              // the strip holds what is in view, while no group is open
     private MapViewport? _filled;       // the view the strip holds the photos of; null when they are to be listed anew
     private int _unfilled;              // how often in a row they could not be
+    private bool _here = true;          // this screen is the one that is shown, whatever lies over its map
     private bool _tagged;               // tags were changed in the grid over the map
     private int _shown;                 // how many photos it had when it was opened: more, or fewer, may open the other way
     private readonly MapChoice _choice = new(TimeProvider.System);
@@ -203,12 +204,17 @@ public sealed partial class MapPage : UserControl
     }
 
     /// <summary>Another screen is shown in place of this one. It is hidden and not unloaded, so it is told.</summary>
-    internal void Hidden() => Map.IsWatched = false;
+    internal void Hidden()
+    {
+        _here = false;
+        WatchMap();
+    }
 
     /// <inheritdoc cref="Hidden"/>
     internal void Shown()
     {
-        Map.IsWatched = true;
+        _here = true;
+        WatchMap();
         AskAboutMap();
         if (_changedMeanwhile)
         {
@@ -301,7 +307,7 @@ public sealed partial class MapPage : UserControl
                 catch (Exception ex) when (Retries.IsPassing(ex, _leaving.Token))
                 {
                     _backend.Note("Whether the map is on could not be asked", ex);
-                    _askAgain = Map.IsWatched;      // else when it is next shown
+                    _askAgain = _here;      // else when it is next shown
                     failures++;
                 }
 
@@ -616,7 +622,7 @@ public sealed partial class MapPage : UserControl
     // Photos were added, got their position, or a drive came or went.
     private void OnContent()
     {
-        _changedMeanwhile = !Map.IsWatched;
+        _changedMeanwhile = !_here;
         if (_changedMeanwhile || _leaving.IsCancellationRequested)
         {
             return;
@@ -1149,8 +1155,22 @@ public sealed partial class MapPage : UserControl
         Viewer.Open(_backend, _files, list, index);
     }
 
-    // What the viewer covers is taken away while it is open, so neither Tab nor a screen reader wanders into it.
-    private void Behind(Visibility visibility) => (Bar.Visibility, Below.Visibility) = (visibility, visibility);
+    // What the viewer or the grid covers is taken away while it is open, so neither Tab nor a screen reader wanders into it.
+    private void Behind(Visibility visibility)
+    {
+        (Bar.Visibility, Below.Visibility) = (visibility, visibility);
+        WatchMap();
+    }
+
+    // No picture is asked for while nobody sees the map: not behind another screen, a photo or the grid.
+    private void WatchMap()
+    {
+        var seen = _here && Below.Visibility == Visibility.Visible;
+        if (Map.IsWatched != seen)
+        {
+            Map.IsWatched = seen;
+        }
+    }
 
     // ---- keys ----
 

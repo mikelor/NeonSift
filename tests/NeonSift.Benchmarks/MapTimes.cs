@@ -75,6 +75,7 @@ internal static class MapTimes
             Parts(database);
             Grid(database, europe);
             Within(database, europe);
+            InView(database, europe);
             await WhileWritingAsync(database, europe);
         }
         finally
@@ -126,6 +127,29 @@ internal static class MapTimes
         foreach (var (name, filter) in new[] { ("an area", new PhotoFilter(Area: area)), ("the whole world", new PhotoFilter(Area: MapArea.World)) })
         {
             Console.WriteLine($"which photos are in {name}: for a search, {table.Within(filter).Count:N0} photos {FilterPages.Time(() => table.Within(filter))}; of the library's list, in its order {FilterPages.Time(() => table.Within(filter, all))}");
+        }
+    }
+
+    // What the strip that follows the map asks for each time the map rests: the first page of an area never asked for before.
+    private static void InView(CatalogDatabase database, MapArea area)
+    {
+        foreach (var (name, filter) in new[] { ("no filter", PhotoFilter.None), ("a camera", new PhotoFilter(Cameras: ["Canon EOS R5"])) })
+        {
+            foreach (var (size, wide, high) in new[] { ("the world", 340.0, 150.0), ("Europe", area.East - area.West, area.North - area.South), ("a town", 0.1, 0.05) })
+            {
+                var (_, kept, _) = Fresh(database);
+                var step = 0;
+                PhotoFilter Next()
+                {
+                    var (west, south) = (size == "the world" ? -175 : size == "Europe" ? area.West : 8, size == "the world" ? -75 : size == "Europe" ? area.South : 48);
+                    var by = ++step * wide / 1000;
+                    return filter with { Area = new MapArea(west + by, south, west + by + wide, south + high) };
+                }
+
+                (List<AssetListing> Rows, long Total) Page(FilteredLists lists) => database.Read(c => lists.Page(c, Next(), 0, 100));
+                var photos = Page(kept).Total;
+                Console.WriteLine($"in view at rest, {name}, {size}, {photos:N0} photos: after a drag {FilterPages.Time(() => Page(kept))}, after a change {FilterPages.Time(() => Page(Fresh(database).Filtered))}");
+            }
         }
     }
 

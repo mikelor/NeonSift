@@ -25,8 +25,7 @@ public sealed partial class MainWindow : Window
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
     private object? _on;                                // what of the menu was on the screen until now
-    private SearchQuery _search = SearchQuery.None;     // the one last seen in Photos or on the map: each takes it up from the other
-    private SearchQuery? _before;                       // the one there was before the map was gone to for what is near a photo, which is no search of the person's
+    private readonly SharedSearch _search = new();      // Photos' and the map's
     private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
     private UpdateFinding? _found;                      // what the app's own look for a newer version found
     private bool _offersKnown;                          // the engine has said whether the model or the NPU is to be offered
@@ -375,14 +374,12 @@ public sealed partial class MainWindow : Window
         var (library, map) = (Screens.Content as LibraryPage, Map.Content as MapPage);
         if (ReferenceEquals(_on, MenuMap) && map is not null)
         {
-            // Nothing was searched for on the map since: Photos is as it was left, with the photo still open.
-            _search = _before is { } before && map.History.Current.IsSameAs(SearchQuery.None) ? before : map.History.Current;
-            _before = null;
+            _search.LeftMap(map.History);
             map.Hidden();
         }
         else if ((_on is null || ReferenceEquals(_on, MenuPhotos)) && library is not null)
         {
-            _search = library.History.Current;
+            _search.LeftPhotos(library.History);
         }
 
         _on = Menu.SelectedItem;
@@ -393,12 +390,13 @@ public sealed partial class MainWindow : Window
                 Map.Content = map = NewMap(null);
             }
 
-            map.Take(_search);
+            map.Take(_search.Current);
             map.Shown();
         }
         else if (InPhotos)
         {
-            library?.Take(_search);
+            // With nothing searched for on the map since it showed what is near a photo, Photos is as it was left, the photo still open.
+            library?.Take(_search.ToPhotos());
         }
     }
 
@@ -406,8 +404,11 @@ public sealed partial class MainWindow : Window
     private void ShowNear(AssetInfo photo)
     {
         Menu.SelectedItem = MenuMap;
-        _before = _search;
-        (Map.Content as MapPage)?.ShowNear(photo);
+        if (Map.Content is MapPage map)
+        {
+            map.ShowNear(photo);
+            _search.SetAside(map.History);
+        }
     }
 
     /// <summary>

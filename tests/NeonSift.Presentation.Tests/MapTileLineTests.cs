@@ -42,6 +42,26 @@ public sealed class MapTileLineTests
     }
 
     [Fact]
+    public void Nothing_is_asked_for_or_tried_again_while_nobody_sees_the_map()
+    {
+        var line = new MapTileLine(_clock);
+        line.Take(s_row, _ => false);
+        line.Failed(s_row[0]);          // its server does not answer
+        line.IsWatched = false;         // the grid is over the map
+        foreach (var tile in s_row[1..MapTileLine.AtOnce])
+        {
+            line.LeftOut(tile);         // on their way when it was covered
+        }
+
+        Assert.Null(line.NextTry(s_row));
+        _clock.Now += TimeSpan.FromMinutes(1);
+        Assert.Empty(line.Take(s_row, _ => false));
+
+        line.IsWatched = true;
+        Assert.Equal(s_row.Take(MapTileLine.AtOnce), line.Take(s_row, _ => false));
+    }
+
+    [Fact]
     public void What_failed_and_was_left_behind_is_forgotten_after_a_while()
     {
         var line = new MapTileLine(_clock);
