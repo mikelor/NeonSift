@@ -1,4 +1,4 @@
-<!-- Settings, About: what NeonSift is, its own license, the two things it uses and does not
+<!-- Settings, About: what NeonSift is, looking for a newer version of it, its own license, the two things it uses and does not
      contain, and every package it is built from with its license. -->
 <UserControl x:Class="NeonSift.WindowsApp.AboutPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -18,6 +18,25 @@
                 <HyperlinkButton x:Name="Guide" Content="User guide" Padding="0,4" />
                 <HyperlinkButton x:Name="Report" Content="Report a problem" Padding="0,4" />
             </StackPanel>
+
+            <!-- Looking for a newer version (design 6.5): the switch, what a look sends, and "Look now",
+                 which is there only with the switch on. -->
+            <TextBlock x:Name="UpdatesHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2" />
+            <ToggleSwitch x:Name="UpdateSwitch" Toggled="OnUpdateSwitch" />
+            <TextBlock x:Name="UpdateSent" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="LookNow" Click="OnLookNow" />
+                <TextBlock x:Name="LastLooked" VerticalAlignment="Center" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+            <TextBlock x:Name="UpdateSaid" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                       AutomationProperties.LiveSetting="Assertive" Visibility="Collapsed" />
+            <InfoBar x:Name="UpdateResult" IsClosable="True" IsOpen="False" Closed="OnUpdateResultClosed">
+                <StackPanel x:Name="UpdateActions" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                    <HyperlinkButton x:Name="UpdateSee" />
+                    <Button x:Name="UpdateNotThis" Click="OnUpdateNotThis" />
+                </StackPanel>
+            </InfoBar>
 
             <TextBlock Text="NeonSift's license" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2" />
             <TextBlock x:Name="Own" TextWrapping="Wrap" />

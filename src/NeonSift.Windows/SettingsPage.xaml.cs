@@ -80,6 +80,7 @@ public sealed partial class SettingsPage : UserControl
             case FoldersPage folders: folders.Shown(); break;
             case DevicesPage devices: devices.Shown(); break;
             case EnginePage engine: engine.Shown(); break;
+            case AboutPage about: about.Shown(); break;
         }
     }
 

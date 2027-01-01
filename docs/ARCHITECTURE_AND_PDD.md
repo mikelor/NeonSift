@@ -225,7 +225,7 @@ come first.
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **Built** (8.5; #175, #176): one photo in lists, counts, search, albums and tags; the tile says **RAW+JPEG**, and the details list each file with its kind and size. In the Windows app each file has its own **Show in Explorer** |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. **Built** (#153): disks fixed in the machine are watched, and every connected folder is scanned every 15 minutes. See 8.1, "Folders kept up to date". |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
-| F2.20 | **Update check** | NeonSift says when a newer version of itself exists, and leads the person to it. It installs nothing, and looks only if the person said it may (6.5). The shared part is **built** (#210); the screens are #211 and #212. |
+| F2.20 | **Update check** | NeonSift says when a newer version of itself exists, and leads the person to it. It installs nothing, and looks only if the person said it may (6.5). The shared part (#210) and the Windows screens (#211) are **built**; the phone's part is #212. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
 
 Order of work:
@@ -645,8 +645,40 @@ folder, written whole or not at all; an unreadable file means not asked yet; a c
 to the file as it is at that moment, so a switch turned off or a version skipped while a look
 is under way is kept), `UpdateChecker`
 (one look, with the clock, the store and the request passed in) and `UpdateText` (the
-words). No test opens a network connection. The user guide's "What stays on your machine"
-gains its fourth entry with the switch itself (#211).
+words). No test opens a network connection.
+
+**In the Windows app** (#211). `Backend` makes the one `UpdateChecker`, with an `HttpClient`
+of its own that keeps no cookies and follows at most five redirects: the request is the
+app's, and the engine neither makes it nor hears of it. A look runs off the window's thread.
+What is shown when is `UpdateScreen`, which is tested.
+
+* **The question** is an `InfoBar` over the photos, beside the offers of the search model
+  and the NPU, with what a look sends as its text: **Yes, look** and **Not now**. It is
+  there until it is answered and never after. No request is made before the answer. It
+  waits its turn: while the search model or the NPU is offered it is not put, so a first
+  start is not three questions deep.
+* **The look** is made once as the window opens, and once more on **Yes, look**. It does
+  not wait for the engine.
+* **A newer version** is a second `InfoBar` in the same place: the version, **See what is
+  new** (a link to the release's page, opened by the browser) and **Not this version**.
+  Its close button puts it away until the app is started again on a later day. It is shown
+  by the choices as they are at that moment, so a version turned down in Settings is gone
+  from over the photos too.
+* **Settings, About** has the switch, what a look sends, when it last looked, and **Look
+  now**, which is there only with the switch on and always answers: newer, newest, or
+  could not look. A choice that could not be saved is said beside the switch. The look
+  that was asked for is kept by `Backend`, not by the screen: the About screen is made anew
+  when the engine starts again, and whichever one is there when the answer comes says it,
+  once. A second press while a look is under way joins it.
+* **Aloud:** an `InfoBar` is announced by a screen reader as it opens. The line beside
+  **Look now** and a failure to save are said with `Live.Say` when the person's own action
+  changed them, and not on coming to the screen. When a bar goes, the keyboard goes to the
+  screen under it, or to **Look now**.
+* `scripts/check-app-opens.ps1` starts on a data folder of its own and never answers the
+  question, so the app asks nothing of the network while it is checked.
+
+The user guide's "What stays on your machine" has the fourth entry, and "Newer versions"
+under "About NeonSift" says how it works.
 
 ### 7. Solution layout
 
