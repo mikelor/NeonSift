@@ -142,6 +142,29 @@ public sealed class MapMotion(bool animates)
         return true;
     }
 
+    /// <summary>
+    /// Moves the map as little as it takes for a place to be in view, with so much around it to every side.
+    /// A zoom on its way is where it was going at once, as what is put around the place is for one zoom.
+    /// </summary>
+    /// <param name="wholly">Whether it is all or nothing: where there is not the room, the map then stays as it is.</param>
+    /// <returns>Whether all of it is in view.</returns>
+    public bool Bring(MapPoint at, double reach, MapEdges edges, bool wholly)
+    {
+        if (View.IsEmpty)
+        {
+            return false;
+        }
+
+        var to = (_way?.To ?? (_loose is var (x, y, _) ? View.AtRest(x, y) : View)).Brought(at, reach, edges);
+        var whole = to.Has(at, reach, edges);
+        if (whole || !wholly)
+        {
+            (_way, _loose, View) = (null, null, to);
+        }
+
+        return whole;
+    }
+
     /// <summary>Time passed. False when nothing moves any more.</summary>
     public bool Advance(TimeSpan passed)
     {

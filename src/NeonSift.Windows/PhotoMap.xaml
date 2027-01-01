@@ -1,71 +1,27 @@
-<!-- A map: its pictures at the bottom, a button for each group of photos above them, and over both the zoom buttons and whose the map is. -->
+<!-- A map: its pictures at the bottom, a button for each photo and group above them, a group that is spread out over those, and over all the zoom buttons and whose the map is. -->
 <UserControl x:Class="NeonSift.WindowsApp.PhotoMap"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              IsTabStop="True" UseSystemFocusVisuals="True" FocusVisualMargin="2" TabFocusNavigation="Local">
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Default">
-                    <SolidColorBrush x:Key="MarkerBrush" Color="#0B1220" />
-                    <SolidColorBrush x:Key="MarkerOverBrush" Color="#1E5A66" />
-                    <SolidColorBrush x:Key="MarkerTextBrush" Color="#F2FBFF" />
-                    <SolidColorBrush x:Key="MarkerRimBrush" Color="#5FD8E8" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="MarkerBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="MarkerOverBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="MarkerTextBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
-                    <SolidColorBrush x:Key="MarkerRimBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-
-            <!-- A hundred and more are on screen at once, so a marker is two elements and not a whole button's. -->
-            <Style x:Key="MarkerStyle" TargetType="Button">
-                <Setter Property="Height" Value="32" />
-                <Setter Property="MinWidth" Value="32" />
-                <Setter Property="Padding" Value="8,0" />
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="CornerRadius" Value="16" />
-                <Setter Property="UseSystemFocusVisuals" Value="True" />
-                <Setter Property="FocusVisualMargin" Value="-3" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Body" Background="{ThemeResource MarkerBrush}" BorderBrush="{ThemeResource MarkerRimBrush}" BorderThickness="2"
-                                    CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
-                                <VisualStateManager.VisualStateGroups>
-                                    <VisualStateGroup x:Name="CommonStates">
-                                        <VisualState x:Name="Normal" />
-                                        <VisualState x:Name="PointerOver">
-                                            <VisualState.Setters>
-                                                <Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" />
-                                                <Setter Target="Body.BorderThickness" Value="3" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Pressed">
-                                            <VisualState.Setters>
-                                                <Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                    </VisualStateGroup>
-                                </VisualStateManager.VisualStateGroups>
-                                <ContentPresenter Foreground="{ThemeResource MarkerTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-        </ResourceDictionary>
-    </UserControl.Resources>
-
     <Grid x:Name="Root" Background="{ThemeResource SurfaceBrush}">
-        <!-- Never shown. Its Style property is typed, and a style looked up by its key is not: that cast fails in the app as it is published. -->
-        <Button x:Name="MarkerSample" Style="{StaticResource MarkerStyle}" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+        <!-- Never shown. What the threads are drawn with: a brush looked up by its key from code may not cast in the app as it is published. -->
+        <Border x:Name="ThreadSample" BorderBrush="{ThemeResource MarkerRimBrush}" Visibility="Collapsed" />
 
         <Grid x:Name="Surface" Background="Transparent" ManipulationMode="TranslateX,TranslateY,TranslateInertia,Scale,ScaleInertia">
             <Canvas x:Name="Levels" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <Canvas x:Name="Threads" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
             <Canvas x:Name="Markers" TabFocusNavigation="Once" XYFocusKeyboardNavigation="Enabled" />
+
+            <!-- Where the photo chosen beside the map was taken. Dark outside: the map is light, and a marker under it may be of any color. -->
+            <Grid x:Name="Ring" Visibility="Collapsed" IsHitTestVisible="False" Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="RingMove" />
+                </Grid.RenderTransform>
+                <Ellipse Stroke="{ThemeResource MarkerBrush}" StrokeThickness="9" />
+                <Ellipse Margin="2" Stroke="{ThemeResource MarkerRimBrush}" StrokeThickness="5" />
+            </Grid>
+
+            <Canvas x:Name="Web" TabFocusNavigation="Once" KeyDown="OnWebKey" />
         </Grid>
 
         <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" RowDefinitions="Auto,Auto" RowSpacing="12">

@@ -1,0 +1,20 @@
+<!-- One photo in the strip under the map. -->
+<UserControl x:Class="NeonSift.WindowsApp.StripCell"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False" Width="96" Height="96">
+    <Grid x:Name="Frame" Background="{ThemeResource SurfaceBrush}">
+        <Image x:Name="Picture" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+        <TextBlock x:Name="Blank" Margin="6" HorizontalAlignment="Center" VerticalAlignment="Center" HorizontalTextAlignment="Center" TextWrapping="Wrap"
+                   Foreground="{ThemeResource MutedBrush}" Style="{ThemeResource CaptionTextBlockStyle}" AutomationProperties.AccessibilityView="Raw" />
+        <Border x:Name="MarkTag" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4" Background="{ThemeResource GroundBrush}"
+                CornerRadius="3" Padding="5,0,5,1">
+            <TextBlock x:Name="MarkText" Foreground="{ThemeResource TextBrush}" FontSize="12" AutomationProperties.AccessibilityView="Raw" />
+        </Border>
+
+        <!-- The one pointed out on the map. The dark line inside is for photographs of the ring's own color. -->
+        <Border x:Name="Ring" BorderBrush="{ThemeResource BusyBrush}" BorderThickness="3" Visibility="Collapsed" IsHitTestVisible="False">
+            <Border BorderBrush="{ThemeResource GroundBrush}" BorderThickness="2" />
+        </Border>
+    </Grid>
+</UserControl>

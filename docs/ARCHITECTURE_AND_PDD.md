@@ -360,8 +360,8 @@ again is settled in 8.5, before the first album is stored.
   catalog (F1.3). Photos with no position are counted, not hidden without a word.
 * *In the engine* (#240): areas and groups as parts of a filter, groups for a view, covers and the
   count of photos with no position; 8.5, "Photos by place", has the rules and what was measured.
-* *In the Windows app* (#250, #251): the map and its screen, with numbers as markers until the
-  photos themselves are on it (#252, #253); section 9, "The map in the Windows app".
+* *In the Windows app* (#250 to #253): the map, its screen, and the photos on it; section 9, "The map
+  in the Windows app".
 * Trips (photos close in time and place) follow the map, or come before it if the map's
   source takes longer to settle: they need no network.
 * **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
@@ -2840,12 +2840,12 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   down as Settings goes behind the photos, and each part asks again on the way back.
   Settings made anew for an engine that started again opens on the part that was open
   (`SettingsParts`).
-* **The map in the Windows app** (v0.3, #250, #251). *Map* is in the title bar, between *Albums*
+* **The map in the Windows app** (v0.3, #250 to #253). *Map* is in the title bar, between *Albums*
   and *Settings*.
   * *The control* is `PhotoMap`. What it does with a drag, a wheel, a pinch, a key and time is worked out
     in `NeonSift.Presentation` and tested there: `MapViewport` (what is in view), `MapMotion` (how it
     moves), `MapTileLine` (which picture to ask for next, six at a time). The control draws and passes on
-    what the hand did. Only groups in view have a button.
+    what the hand did. Only photos and groups in view have a button.
   * *It rests at whole zooms.* In between, the pictures are stretched and their text is soft. A notch of the
     wheel is one zoom, and a pinch goes on to the nearest once the fingers are off. Levels a zoom only passes
     through are not asked for.
@@ -2861,12 +2861,24 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
     When the engine does not say which photos are where, three tries in a row, the screen says so and keeps trying; the markers stay. The credit is in the corner whenever the map's pictures are on, with nothing over it.
   * *Ctrl+F* is heard by the window and sent to the screen that is shown. A screen that is hidden is still in
     the window, and with the keyboard in the title bar it could have taken the key.
-  * *Choosing a group* goes closer until all of it is in view. When that takes it no further apart, its
-    photos being at one spot, they open in the viewer one after the other, until #253 gives them a web or a strip.
+  * *A marker is a photo* (`MapMarker`), 60 units wide. A group shows its newest photo, or the best match of a
+    search, with a second sheet looking out from behind it and its count. A screen reader is told how many
+    photos and where. The thumbnails are the ones the grid keeps, fetched by the same code (`PicturePlace`).
+  * *Choosing one photo* opens it. *Choosing a group* depends on how many photos are in it (`MapWeb`): up to 22
+    are a web around it, which the map moves for so that all of it is in view; more are a strip under the map
+    (`MapStrip`), which makes only the cells near those in view. Where there is no room for the web, in a low window or where the world
+    ends, the strip is used for any number. Choosing the group again closes either, and so do Esc and a new search; a web also
+    closes with a zoom, a click on the map, and when the window gets too small for it. The other markers are dimmed while a web is open.
+  * *In the strip* the first choice of a photo rings its place on the map and the second opens it, which a
+    line over it says. *Zoom in on these* goes closer until all of the group is in view: choosing a group no longer does that.
+  * *Closing a photo* goes back to where it was opened from: the marker, or the web or strip with the photo
+    last looked at. Photos added or gone meanwhile are in both.
   * *Checked* in the published ARM64 app with 245 made-up photos and a tile server on the same computer: the
     question, both answers, a refused address, a server that stops giving pictures, drag and
-    pinch by made-up touches, the arrow keys, Tab to the groups, the viewer and back to the group it was opened
-    from, and a camera chosen on the map giving the same 77 photos in Photos. *Not tried:* a real touch
+    pinch by made-up touches, the arrow keys, Tab to the groups, and a camera chosen on the map giving the same 77 photos
+    in Photos. Of the photos on it: one photo, webs of 7 and 12, strips of 25 and 60, each opened, a photo in them opened
+    and closed again, the ring, a group across the date line, a search, a low window, and a photo added while its group was open. *Not tried:* keys and touch in
+    a web and the strip, a strip of more than 100 photos, a real touch
     screen or touchpad, a mouse's wheel in the published app, OpenStreetMap's own server, Narrator, high contrast, x64.
 * **Settings, Folders** lists the watched folders with their photos and whether their drive is
   connected, following the engine; takes one out of the catalog in two steps, the second

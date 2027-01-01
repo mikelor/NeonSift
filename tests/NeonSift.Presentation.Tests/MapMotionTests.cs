@@ -183,6 +183,60 @@ public sealed class MapMotionTests
     }
 
     [Fact]
+    public void A_place_is_brought_into_view_with_room_around_it_and_moved_no_farther()
+    {
+        var motion = Motion(animates: false);
+        motion.ZoomBy(6);
+        var edges = new MapEdges(8, 50, 64, 28);
+        var before = motion.View;
+
+        Assert.True(motion.Bring(before.FromScreen(500, 300), 146, edges, wholly: true));
+        Assert.Equal(before, motion.View);      // it was in view
+
+        var at = before.FromScreen(990, 5);
+        Assert.True(motion.Bring(at, 146, edges, wholly: true));
+        var (x, y) = motion.View.ToScreen(at);
+        Assert.Equal((1000 - 64 - 146, 50 + 146), (Math.Round(x, 3), Math.Round(y, 3)));
+        Assert.Equal(before.Zoom, motion.View.Zoom);
+    }
+
+    [Fact]
+    public void Where_there_is_not_the_room_the_map_stays_or_goes_as_near_as_it_can()
+    {
+        var motion = Motion(animates: false);
+        motion.ZoomBy(6);
+        var before = motion.View;
+        var at = before.FromScreen(900, 600);
+
+        Assert.False(motion.Bring(at, 400, default, wholly: true));
+        Assert.Equal(before, motion.View);
+
+        // The world ends before this place could be in the middle.
+        var pole = new MapPoint(0.5, 0.0001);
+        Assert.False(motion.Bring(pole, 100, default, wholly: true));
+        Assert.Equal(before, motion.View);
+        Assert.False(motion.Bring(pole, 100, default, wholly: false));
+        Assert.Equal(0, motion.View.North, 9);
+    }
+
+    [Fact]
+    public void A_zoom_on_its_way_is_over_when_a_place_is_brought_into_view()
+    {
+        var motion = Motion();
+        motion.ZoomBy(3);
+        motion.Advance(s_frame);
+
+        Assert.True(motion.Bring(motion.View.Center, 100, default, wholly: true));
+        Assert.Equal(5, motion.View.Zoom);
+        Assert.False(motion.IsMoving);
+
+        motion.Pinch(1.3, 500, 350);
+        Assert.True(motion.Bring(motion.View.Center, 100, default, wholly: true));
+        Assert.Equal(5, motion.View.Zoom);
+        Assert.False(motion.IsMoving);
+    }
+
+    [Fact]
     public void A_larger_window_keeps_the_place_and_a_whole_zoom()
     {
         var motion = Motion(animates: false);

@@ -40,7 +40,9 @@ public sealed partial class MapPage : UserControl
     private bool _asking;
     private bool _askAgain;
     private bool _changedMeanwhile;     // the library did, while another screen was shown
-    private MapGroup? _opened;
+    private PhotoList? _list;           // the photos of the group that is open, on the map or in the strip
+    private Action<int>? _back;         // to where the photo in the viewer was opened from
+    private (string Id, long At) _chosen;
     private GridLead? _lead;
 
     /// <param name="before">The map this one takes the place of, when the engine started again: the search, the place and the zoom are as they were.</param>
@@ -66,8 +68,10 @@ public sealed partial class MapPage : UserControl
             Map.OpenAt(view);
         }
 
+        Map.Start(backend);
         Map.Moved += view => Watch(_photos.LookAsync(view), "The photos on the map could not be shown");
         Map.Chosen += group => _ = ChooseAsync(group);
+        Map.PhotoChosen += index => View(_list, index, Map.FocusWeb);
         Map.PictureCame += OnPicture;
         Map.Covered += () =>
         {
@@ -85,10 +89,15 @@ public sealed partial class MapPage : UserControl
         Bar.FolderAsked += () => FolderAsked?.Invoke();
         Bar.ManageTagsAsked += () => _ = ManageTagsAsync();
 
-        Viewer.Closed += _ =>
+        Strip.Pointed += Map.PointOut;
+        Strip.OpenAsked += index => View(_list, index, last => _ = Strip.FocusAsync(last, choose: true));
+        Strip.CloserAsked += group => Map.Closer(group);
+        Strip.CloseAsked += CloseGroup;
+
+        Viewer.Closed += index =>
         {
             Behind(Visibility.Visible);
-            Map.FocusOn(_opened);
+            _back?.Invoke(index);
         };
         Viewer.SimilarAsked += photo =>
         {
@@ -386,6 +395,7 @@ public sealed partial class MapPage : UserControl
     {
         var turn = _showing.Begin(_leaving.Token);
         _opening.End();
+        CloseGroup();       // it is of the search before
         Said.Text = "";
         _searching = query.IsActive ? SearchText.Searching(query) : null;
         if (_searching is not null)
@@ -518,6 +528,7 @@ public sealed partial class MapPage : UserControl
         else
         {
             Watch(_photos.RenewAsync(), "The photos on the map could not be brought up to date");
+            Watch(RenewGroupAsync(), "The photos of a group could not be brought up to date");
         }
     }
 
@@ -583,13 +594,24 @@ public sealed partial class MapPage : UserControl
     // ---- a group, and one photo ----
 
     /// <summary>
-    /// One photo is opened. A group is gone closer to, which takes it apart; one that no zoom takes
-    /// apart is opened instead, to go through its photos one after the other.
+    /// One photo is opened. The photos of a small group are spread out around it, and those of a large one,
+    /// or where there is not the room for that, are in a strip under the map. Chosen again, it is closed.
     /// </summary>
     private async Task ChooseAsync(MapGroup group)
     {
-        if (group.Count > 1 && Map.Closer(group))
+        // The second click of two in quick succession is not another: it would close what the first opened.
+        var now = Environment.TickCount64;
+        var twice = _chosen.Id == group.Id && now - _chosen.At < 500;
+        _chosen = (group.Id, now);
+        if (twice)
         {
+            return;
+        }
+
+        if ((Map.WebOf ?? Strip.Group)?.Id == group.Id)
+        {
+            _opening.End();
+            CloseGroup();
             return;
         }
 
@@ -598,21 +620,10 @@ public sealed partial class MapPage : UserControl
         try
         {
             var pages = await _photos.OpenAsync(group, turn.Token);
-            if (!turn.IsLatest || Viewer.IsOpen)
+            if (turn.IsLatest && !Viewer.IsOpen)
             {
-                return;
+                await OpenAsync(group, new PhotoList(pages, Place.Text));
             }
-
-            if (pages.Count == 0)
-            {
-                Live.Say(Said, MapText.GroupGone);
-                await _photos.RenewAsync();
-                return;
-            }
-
-            _opened = group;
-            Behind(Visibility.Collapsed);
-            Viewer.Open(_backend, _files, new PhotoList(pages, Place.Text), 0);
         }
         catch (OperationCanceledException)
         {
@@ -632,6 +643,115 @@ public sealed partial class MapPage : UserControl
             _backend.Report("A group of the map could not be opened", ex);
             Live.Say(Said, $"{MapText.GroupNotOpened} {Backend.SeeLog}");
         }
+    }
+
+    private async Task OpenAsync(MapGroup group, PhotoList list)
+    {
+        switch (MapWeb.Opening(list.Count))
+        {
+            case MapOpening.Gone:
+                Live.Say(Said, MapText.GroupGone);
+                await _photos.RenewAsync();
+                break;
+
+            case MapOpening.Photo:
+                View(list, 0, _ => Map.FocusOn(group));     // whatever is open stays, to come back to
+                break;
+
+            case MapOpening.Web when Spread(group, list):
+                Map.FocusWeb(0);
+                break;
+
+            default:
+                Map.CloseWeb();
+                _list = list;
+                Strip.Open(_backend, group, list);
+                Map.PointOut(null);
+                Map.KeepInView(group);
+                await Strip.FocusAsync(0, choose: false);
+                break;
+        }
+    }
+
+    private bool Spread(MapGroup group, PhotoList list)
+    {
+        CloseStrip();       // first, as it takes room from the map
+        Below.UpdateLayout();
+        Map.CoveredAbove = Trouble.Visibility == Visibility.Visible ? Over.ActualHeight + 12 : 0;
+        if (!Map.Spread(group, list.Pages))
+        {
+            return false;
+        }
+
+        _list = list;
+        return true;
+    }
+
+    /// <summary>Closes what is open of a group, and leaves the keyboard on the group if it was there.</summary>
+    private void CloseGroup()
+    {
+        Map.CloseWeb();
+        if (Strip.Group is { } group)
+        {
+            var keyboard = Strip.HasKeyboard;       // else it stays where it is: in the search box, say
+            CloseStrip();
+            if (keyboard)
+            {
+                Map.FocusOn(group);
+            }
+        }
+    }
+
+    private void CloseStrip()
+    {
+        Strip.Close();
+        Map.PointOut(null);
+        Map.KeepInView(null);
+    }
+
+    // Photos were added to the group that is open, or taken from it, or have their thumbnail now.
+    private async Task RenewGroupAsync()
+    {
+        if (_list is not { } list || (Map.WebOf ?? Strip.Group) is not { } group)
+        {
+            return;
+        }
+
+        await list.Pages.RefreshAsync();
+        if (_list != list || (Map.WebOf ?? Strip.Group)?.Id != group.Id)
+        {
+            return;     // closed meanwhile, or another is open
+        }
+
+        if (list.Count == 0)
+        {
+            CloseGroup();
+        }
+        else if (Strip.Group is not null)
+        {
+            Strip.Point();
+        }
+        else if (MapWeb.Opening(list.Count) != MapOpening.Strip)
+        {
+            Map.Spread(group, list.Pages);
+        }
+        else
+        {
+            Map.CloseWeb();     // more than a web holds: chosen again, they are in the strip
+        }
+    }
+
+    /// <param name="back">Puts the keyboard back where the photo was opened from, given the place of the one last shown.</param>
+    private void View(PhotoList? list, int index, Action<int> back)
+    {
+        if (list is null || Viewer.IsOpen)
+        {
+            return;
+        }
+
+        _back = back;
+        Behind(Visibility.Collapsed);
+        Viewer.Open(_backend, _files, list, index);
     }
 
     // What the viewer covers is taken away while it is open, so neither Tab nor a screen reader wanders into it.
@@ -668,6 +788,16 @@ public sealed partial class MapPage : UserControl
         }
 
         e.Handled = true;
+    }
+
+    // Esc closes the strip. In the map it means something else first: out of a web, or off a marker.
+    private void OnBelowKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape && Strip.Group is not null)
+        {
+            CloseGroup();
+            e.Handled = true;
+        }
     }
 
     private void OnAnyCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
