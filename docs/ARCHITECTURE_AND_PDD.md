@@ -2651,7 +2651,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   model says that search is not ready, and *Show all photos* brings them back. The search
   model is offered over the photos, *Get it* goes to its card under Settings, Engine, and
   Folders, Devices and About each show what they are for; the check downloads nothing and
-  turns no access on. CI runs it on ARM64 and x64.
+  turns no access on. On the map it opens one photo, a web and a strip, without the map's pictures. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
@@ -2867,12 +2867,19 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *Choosing one photo* opens it. *Choosing a group* depends on how many photos are in it (`MapWeb`): up to 22
     are a web around it, which the map moves for so that all of it is in view; more are a strip under the map
     (`MapStrip`), which makes only the cells near those in view. Where there is no room for the web, in a low window or where the world
-    ends, the strip is used for any number. Choosing the group again closes either, and so do Esc and a new search; a web also
-    closes with a zoom, a click on the map, and when the window gets too small for it. The other markers are dimmed while a web is open.
+    ends, or while the question about the map is asked, the strip is used for any number. Choosing the group again closes either, and so do Esc and a new search; a web also
+    closes with a zoom, a click on the map, when its middle is moved out of view, and when the window gets too small for it. The
+    other markers are dimmed while a web is open, and not in high contrast. What a choice comes to is in `MapChoice`. A group that
+    gets more than 22 photos while it is open goes from the web to the strip, and one that gets fewer the other way.
   * *In the strip* the first choice of a photo rings its place on the map and the second opens it, which a
-    line over it says. *Zoom in on these* goes closer until all of the group is in view: choosing a group no longer does that.
+    line over it says. *Zoom in on these* goes closer until all of the group is in view: choosing a group no longer does that. It is not
+    offered when the map is as close as it goes.
   * *Closing a photo* goes back to where it was opened from: the marker, or the web or strip with the photo
     last looked at. Photos added or gone meanwhile are in both.
+  * *Measured* on a Snapdragon X2 Elite, on battery, native build, 150% scaling, 700 made-up photos, no pictures of the map, with
+    temporary code that set the map moving: a drag across up to 109 markers ran at 60 frames a second, 1 in 100 frames taking 19 to 28 ms and
+    the slowest 49. A zoom out that brings in a screenful of markers has frames of up to 67 ms, and one in of up to 59. The
+    map's own work was 8 ms in the slowest frame. With real photos it has not been measured.
   * *Checked* in the published ARM64 app with 245 made-up photos and a tile server on the same computer: the
     question, both answers, a refused address, a server that stops giving pictures, drag and
     pinch by made-up touches, the arrow keys, Tab to the groups, and a camera chosen on the map giving the same 77 photos

@@ -123,6 +123,10 @@ public sealed partial class PhotoCell : UserControl
             var label = PhotoText.Label(asset, _grid?.FoundByName(asset.AssetId) == true);
             AutomationProperties.SetName(container, selected ? $"{label}, selected" : label);
         }
+        else if (_slot is not null && Container is { } empty)
+        {
+            AutomationProperties.SetName(empty, PhotoText.Loading);
+        }
     }
 
     private void Fill()

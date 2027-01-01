@@ -30,6 +30,9 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>A screen of 3840 by 2160 shows about 170. Each is a quarter of a megabyte, and the engine has them all.</summary>
     private const int KeptPictures = 250;
 
+    /// <summary>Between a photo and what lies over the map.</summary>
+    private const double Gap = 8;
+
     private readonly bool _animates;
     private readonly MapMotion _motion;
     private readonly MapTileLine _line = new(TimeProvider.System);
@@ -50,8 +53,11 @@ public sealed partial class PhotoMap : UserControl
     private MapPoint _webAt;
     private double _webZoom;
     private long _webOpened;
+    private bool _dims;
+    private double _coveredAbove;
+    private (double Latitude, double Longitude)? _pointedOut;
     private MapPoint? _ring;
-    private MapPoint? _held;
+    private MapPoint? _held;    // what stays in view when the map's size changes, until the person moves the map
     private long _lastFrame;
     private bool _framing;
     private bool _stale;
@@ -79,7 +85,7 @@ public sealed partial class PhotoMap : UserControl
         {
             var at = e.GetPosition(Surface);
             _motion.ZoomBy(1, at.X, at.Y);
-            Redraw();
+            ByHand();
         };
         Surface.Tapped += (_, _) =>
         {
@@ -92,11 +98,7 @@ public sealed partial class PhotoMap : UserControl
             if (e.NewSize is { Width: > 0, Height: > 0 })
             {
                 _motion.Size(e.NewSize.Width, e.NewSize.Height);
-                if (WebOf is not null && !_motion.Bring(_webAt, MapWeb.Reach(_web.Count), Edges, wholly: true))
-                {
-                    CloseWeb();     // some of its photos could not be reached any more
-                }
-
+                FitWeb();
                 Hold();
                 Redraw();
             }
@@ -137,11 +139,27 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>The group that is spread out on the map, if one is.</summary>
     internal MapGroup? WebOf { get; private set; }
 
-    /// <summary>How much of the map something of the screen's own lies over, from the top down.</summary>
-    internal double CoveredAbove { get; set; }
+    /// <summary>The photo of the group spread out that has the keyboard, if one does.</summary>
+    internal AssetInfo? WebKeyboard => _web.Find(each => each.Photo.FocusState != FocusState.Unfocused).Photo?.Asset;
+
+    /// <summary>How much of the map something of the screen's own lies over, from the top down. A web moves out from under it, or closes when it cannot.</summary>
+    internal double CoveredAbove
+    {
+        get => _coveredAbove;
+        set
+        {
+            if (value != _coveredAbove)
+            {
+                _coveredAbove = value;
+                FitWeb();
+                Hold();
+                Redraw();
+            }
+        }
+    }
 
     // The zoom buttons are at the right, and whose the map is at the bottom.
-    private MapEdges Edges => new(8, 8 + CoveredAbove, 64, 28);
+    private MapEdges Edges => new(Gap, Gap + _coveredAbove, Gap + Zooms.ActualWidth + Zooms.Margin.Right, Gap + (Credit.Visibility == Visibility.Visible ? Credit.ActualHeight : 0));
 
     /// <summary>Whether anybody can see the map. While not, no picture is asked for, and none that failed is tried again.</summary>
     internal bool IsWatched
@@ -209,6 +227,9 @@ public sealed partial class PhotoMap : UserControl
         Redraw();
     }
 
+    /// <summary>Whether <see cref="Closer"/> would go anywhere from here.</summary>
+    internal bool CanGoCloser(MapGroup group) => _motion.CanGoCloser(group.Area);
+
     /// <summary>Zooms until the group comes apart. False when it would not, however close.</summary>
     internal bool Closer(MapGroup group)
     {
@@ -241,7 +262,7 @@ public sealed partial class PhotoMap : UserControl
         long? on = null;        // the photo that has the keyboard, in the web that is laid out anew
         if (!again || _web.Count != pages.Count)
         {
-            on = again ? _web.Find(each => each.Photo.FocusState != FocusState.Unfocused).Photo?.Asset?.AssetId : null;
+            on = again ? WebKeyboard?.AssetId : null;
             CloseWeb();
             var at = MapPoint.From(group.Latitude, group.Longitude);
             _webAt = at with { X = at.X + _chosenTurn };
@@ -250,6 +271,7 @@ public sealed partial class PhotoMap : UserControl
                 return false;
             }
 
+            _dims = !new AccessibilitySettings().HighContrast;      // there a color mixed with what is behind is none of the person's
             (WebOf, _webZoom, _webOpened) = (group, View.Zoom, again ? 0 : Stopwatch.GetTimestamp());
             foreach (var (x, y) in MapWeb.Places(pages.Count))
             {
@@ -320,12 +342,23 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>Rings the place a photo was taken at, and moves the map so that it is in view; null takes the ring away.</summary>
     internal void PointOut(AssetInfo? photo)
     {
-        _ring = photo is { Latitude: { } latitude, Longitude: { } longitude } ? Nearest(MapPoint.From(latitude, longitude)) : null;
+        (double, double)? place = photo is { Latitude: { } latitude, Longitude: { } longitude } ? (latitude, longitude) : null;
+        if (place == _pointedOut)
+        {
+            return;     // said again as the library changed: the person may have moved the map since
+        }
+
+        _pointedOut = place;
+        _ring = place is var (north, east) ? Nearest(MapPoint.From(north, east)) : null;
+        _held = _ring ?? _held;
         Hold();
         Redraw();
     }
 
-    /// <summary>Keeps a group in view when the map gets smaller, as it does when its photos are shown beside it; null for none.</summary>
+    /// <summary>
+    /// Keeps a group in view when the map gets smaller, as it does when its photos are shown beside it; null for none. Once the
+    /// person moves the map it is where they want it, and stays there whatever its size.
+    /// </summary>
     internal void KeepInView(MapGroup? group)
     {
         _held = null;
@@ -339,9 +372,17 @@ public sealed partial class PhotoMap : UserControl
         Redraw();
     }
 
+    private void FitWeb()
+    {
+        if (WebOf is not null && !_motion.Bring(_webAt, MapWeb.Reach(_web.Count), Edges, wholly: true))
+        {
+            CloseWeb();     // some of its photos could not be reached any more
+        }
+    }
+
     private void Hold()
     {
-        if ((_ring ?? _held) is { } at)
+        if (_held is { } at)
         {
             _motion.Bring(at, 36, Edges, wholly: false);
         }
@@ -374,6 +415,15 @@ public sealed partial class PhotoMap : UserControl
         }
 
         e.Handled = true;
+        if (e.Key != VirtualKey.Escape)
+        {
+            ByHand();
+        }
+    }
+
+    private void ByHand()
+    {
+        _held = null;
         Redraw();
     }
 
@@ -397,20 +447,20 @@ public sealed partial class PhotoMap : UserControl
     private void OnZoomIn(object sender, RoutedEventArgs e)
     {
         _motion.ZoomBy(1);
-        Redraw();
+        ByHand();
     }
 
     private void OnZoomOut(object sender, RoutedEventArgs e)
     {
         _motion.ZoomBy(-1);
-        Redraw();
+        ByHand();
     }
 
     private void OnManipulated(object sender, ManipulationDeltaRoutedEventArgs e)
     {
         _motion.Drag(e.Delta.Translation.X, e.Delta.Translation.Y);
         _motion.Pinch(e.Delta.Scale, e.Position.X, e.Position.Y);
-        Redraw();
+        ByHand();
     }
 
     private void OnWheel(object sender, PointerRoutedEventArgs e)
@@ -437,7 +487,7 @@ public sealed partial class PhotoMap : UserControl
         }
 
         e.Handled = true;
-        Redraw();
+        ByHand();
     }
 
     // ---- drawing ----
@@ -669,9 +719,9 @@ public sealed partial class PhotoMap : UserControl
 
     private void PlaceWeb(MapViewport view)
     {
-        if (WebOf is not null && Math.Abs(view.Zoom - _webZoom) > 0.3)
+        if (WebOf is not null && !MapWeb.Stays(view, _webAt, _webZoom))
         {
-            CloseWeb();     // the group may be another at the next zoom, or come apart
+            CloseWeb();
         }
 
         if (WebOf is null)
@@ -730,7 +780,7 @@ public sealed partial class PhotoMap : UserControl
 
                 inView.Add(key);
                 marker.Show(backend, group, turn);
-                marker.Opacity = WebOf is { } open && (open.Id != group.Id || turn != _chosenTurn) ? 0.35 : 1;
+                marker.Opacity = _dims && WebOf is { } open && (open.Id != group.Id || turn != _chosenTurn) ? 0.35 : 1;
                 var (x, y) = view.ToScreen(at with { X = at.X + turn });
                 marker.PutAt(x, y);
             }

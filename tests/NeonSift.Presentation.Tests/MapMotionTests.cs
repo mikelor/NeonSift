@@ -183,6 +183,23 @@ public sealed class MapMotionTests
     }
 
     [Fact]
+    public void Whether_it_can_go_closer_is_known_before_it_does()
+    {
+        var motion = Motion(animates: false);
+        Assert.False(motion.CanGoCloser(new MapArea(8, 47, 8, 47)));
+
+        // Photos around one house: one group still at the closest zoom there is.
+        var house = new MapArea(8, 47, 8.0001, 47.0001);
+        Assert.True(motion.CanGoCloser(house));
+        Assert.Equal(2, motion.View.Zoom);
+        motion.Closer(house);
+        Assert.Equal(19, motion.View.Zoom);
+        Assert.False(motion.CanGoCloser(house));
+        motion.ZoomBy(-1);
+        Assert.True(motion.CanGoCloser(house));
+    }
+
+    [Fact]
     public void A_place_is_brought_into_view_with_room_around_it_and_moved_no_farther()
     {
         var motion = Motion(animates: false);

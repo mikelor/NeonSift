@@ -200,6 +200,9 @@ public static class PhotoText
         return facts;
     }
 
+    /// <summary>What a screen reader says for a place whose photo is not here yet: not the name of the one it showed before.</summary>
+    public const string Loading = "Loading…";
+
     /// <summary>What a screen reader says for a photo in the grid.</summary>
     /// <param name="asset">The photo.</param>
     /// <param name="byName">Whether a search found it by a name and not by what is in the picture.</param>

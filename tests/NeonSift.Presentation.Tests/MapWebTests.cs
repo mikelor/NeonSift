@@ -11,6 +11,27 @@ public sealed class MapWebTests
     [InlineData(40_000, MapOpening.Strip)]
     public void A_group_opens_by_how_many_photos_are_in_it(int count, MapOpening opening) => Assert.Equal(opening, MapWeb.Opening(count));
 
+    [Theory]
+    [InlineData(22, 23, true)]
+    [InlineData(23, 22, true)]
+    [InlineData(23, 1, true)]
+    [InlineData(21, 22, false)]
+    [InlineData(40, 23, false)]
+    public void A_group_is_opened_the_other_way_when_it_gets_too_large_for_a_web_or_small_enough(int before, int now, bool crosses) =>
+        Assert.Equal(crosses, MapWeb.Crosses(before, now));
+
+    [Fact]
+    public void A_web_stays_while_its_middle_is_in_view_and_the_zoom_is_the_same()
+    {
+        var view = new MapViewport(new(0.5, 0.5), 8, 1000, 700);
+        var at = view.FromScreen(100, 100);
+
+        Assert.True(MapWeb.Stays(view, at, 8));
+        Assert.True(MapWeb.Stays(view.Dragged(-90, 0), at, 8));
+        Assert.False(MapWeb.Stays(view.Dragged(-110, 0), at, 8));
+        Assert.False(MapWeb.Stays(view.ZoomedAt(100, 100, 8.5), at, 8));
+    }
+
     [Fact]
     public void Every_photo_has_a_place_of_its_own_and_none_is_over_another_or_over_the_group()
     {

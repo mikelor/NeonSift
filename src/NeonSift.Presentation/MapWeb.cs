@@ -41,6 +41,20 @@ public static class MapWeb
         _ => MapOpening.Strip,
     };
 
+    /// <summary>Whether a group that is open has to be opened the other way now that it has more photos, or fewer.</summary>
+    public static bool Crosses(int before, int now) => before <= Most != now <= Most;
+
+    /// <summary>
+    /// Whether a web stays while the map moves. Not when its middle is out of view: its photos would be tabbed to and read out
+    /// with nobody seeing them. Nor at another zoom, where the group may be another one, or come apart.
+    /// </summary>
+    /// <param name="zoom">The zoom it was opened at.</param>
+    public static bool Stays(MapViewport view, MapPoint at, double zoom)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return Math.Abs(view.Zoom - zoom) <= 0.3 && view.Has(at, 0, default);
+    }
+
     /// <summary>How far from the middle each photo's own middle is: right and down are more than 0.</summary>
     public static IReadOnlyList<(double X, double Y)> Places(int count)
     {

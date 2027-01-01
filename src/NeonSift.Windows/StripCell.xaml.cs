@@ -94,9 +94,9 @@ public sealed partial class StripCell : UserControl
         MarkText.Text = mark?.Text ?? "";
         MarkTag.Visibility = mark is null ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(Frame, asset is null ? null : PhotoText.Tip(asset, mark?.Explanation ?? asset.FileName));
-        if (asset is not null && Container is { } container)
+        if (Container is { } container)
         {
-            AutomationProperties.SetName(container, PhotoText.Label(asset));
+            AutomationProperties.SetName(container, asset is null ? PhotoText.Loading : PhotoText.Label(asset));
         }
 
         ShowChoice();

@@ -116,20 +116,7 @@ public sealed class MapMotion(bool animates)
     /// </summary>
     public bool Closer(MapArea area)
     {
-        ArgumentNullException.ThrowIfNull(area);
-        if (View.IsEmpty || (area.West == area.East && area.South == area.North))
-        {
-            return false;
-        }
-
-        var to = View.Fitted(area);
-        if (to.Zoom < View.RestOf(View.Zoom) + 1)
-        {
-            // It fits at the zoom shown already, yet is one group: one zoom closer, around it.
-            to = (to with { Zoom = View.RestOf(View.Zoom) + 1 }).Held();
-        }
-
-        if (to.Zoom <= View.Zoom || to.Zoom > View.MaxZoom)
+        if (Nearer(area) is not { } to)
         {
             return false;
         }
@@ -165,6 +152,9 @@ public sealed class MapMotion(bool animates)
         return whole;
     }
 
+    /// <summary>Whether <see cref="Closer"/> would go anywhere, for a button that offers it.</summary>
+    public bool CanGoCloser(MapArea area) => Nearer(area) is not null;
+
     /// <summary>Time passed. False when nothing moves any more.</summary>
     public bool Advance(TimeSpan passed)
     {
@@ -192,6 +182,24 @@ public sealed class MapMotion(bool animates)
         }
 
         return IsMoving;
+    }
+
+    private MapViewport? Nearer(MapArea area)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        if (View.IsEmpty || (area.West == area.East && area.South == area.North))
+        {
+            return null;
+        }
+
+        var to = View.Fitted(area);
+        if (to.Zoom < View.RestOf(View.Zoom) + 1)
+        {
+            // It fits at the zoom shown already, yet is one group: one zoom closer, around it.
+            to = (to with { Zoom = View.RestOf(View.Zoom) + 1 }).Held();
+        }
+
+        return to.Zoom <= View.Zoom || to.Zoom > View.MaxZoom ? null : to;
     }
 
     private void Go(MapViewport to, double x, double y)

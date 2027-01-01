@@ -53,8 +53,6 @@ public sealed partial class MapStrip : UserControl
         list.Pages.CountChanged += Count;
         Visibility = Visibility.Visible;
         Photos.ItemsSource = list;
-        // Photos at one spot stay one group however close.
-        Closer.Visibility = group.Area.West == group.Area.East && group.Area.South == group.Area.North ? Visibility.Collapsed : Visibility.Visible;
         Count();
     }
 
@@ -63,6 +61,30 @@ public sealed partial class MapStrip : UserControl
         Forget();
         Visibility = Visibility.Collapsed;
         Photos.ItemsSource = null;
+    }
+
+    /// <summary>Offers to zoom in on the group, or not: photos at one spot, or in one house, are one group however close.</summary>
+    internal void OfferCloser(bool offered)
+    {
+        if (Closer.IsEnabled != offered)
+        {
+            if (!offered && Closer.FocusState != FocusState.Unfocused)
+            {
+                Shut.Focus(FocusState.Programmatic);        // or the keyboard would be left nowhere
+            }
+
+            Closer.IsEnabled = offered;
+        }
+    }
+
+    /// <summary>Points out a photo's place, without the keyboard.</summary>
+    internal void Choose(int index)
+    {
+        if (_list is { } list && index < list.Count)
+        {
+            Photos.SelectedItem = list.Pages.At(index);
+            Photos.ScrollIntoView(Photos.SelectedItem);
+        }
     }
 
     /// <summary>The library changed: the photo in the chosen place may be another.</summary>
@@ -161,7 +183,7 @@ public sealed partial class MapStrip : UserControl
             return;
         }
 
-        if (slot == Chosen)
+        if (MapChoice.Opens(slot.Index, Chosen?.Index))
         {
             OpenAsked?.Invoke(slot.Index);
         }
