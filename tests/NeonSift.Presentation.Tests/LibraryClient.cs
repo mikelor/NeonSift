@@ -12,6 +12,19 @@ internal sealed class LibraryClient : FakeNeonSiftClient
 
     public List<AssetInfo> Assets { get; } = [];
 
+    /// <summary>The version the engine gives; null means it does not answer.</summary>
+    public string? Version { get; set; }
+
+    public int SystemAsked { get; private set; }
+
+    public override Task<SystemInfo> GetSystemInfoAsync(CancellationToken cancellationToken = default)
+    {
+        SystemAsked++;
+        return Version is { } version
+            ? Task.FromResult(new SystemInfo(version, "Windows 11", "Arm64", ".NET 11", true, "none", ["jpeg"], DateTimeOffset.UnixEpoch))
+            : base.GetSystemInfoAsync(cancellationToken);
+    }
+
     public List<RootInfo> Roots { get; } = [];
 
     public List<VolumeInfo> Volumes { get; } = [];

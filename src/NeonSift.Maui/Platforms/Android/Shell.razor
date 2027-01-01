@@ -18,7 +18,13 @@
     private static readonly System.Reflection.Assembly[] s_uiAssemblies = [UiAssembly.Assembly];
 
     // The phone is never the engine's machine: nothing that needs a path there is offered.
-    private static readonly HostContext s_host = new(IsOnEngineMachine: false);
+    // It has a version of its own, which it compares with the computer's (VersionNotice); what
+    // the person chose about that is a small file in the app's own data, which is not backed up.
+    private static readonly HostContext s_host = new(
+        IsOnEngineMachine: false,
+        App: new PairedApp(
+            NeonSift.Presentation.LicenseInventory.Version,
+            new NeonSift.Presentation.UpdateSettingsFile(FileSystem.AppDataDirectory)));
 
     // The model, not the name the person gave the phone: that often holds their own name.
     private static readonly string s_deviceName = $"{DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model}".Trim();

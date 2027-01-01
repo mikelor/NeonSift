@@ -459,8 +459,18 @@ lets you type the address, port and code shown on the computer; it then shows th
 computer's certificate fingerprint for you to compare with the one on **Devices** before
 it pairs.
 
-If **Filters** on the phone says that NeonSift on the computer is an older version, update it
-on the computer.
+The phone app says, over your photos, when it and NeonSift on the computer are different
+versions. If the app is the older one it says **A newer version of this app goes with your
+computer**, and **How to get it** opens this guide in the phone's browser; the app is
+built from the source for now (the README says how), and it downloads and installs
+nothing itself. If the computer is the older one it says so, and the thing to do is to
+update NeonSift on the computer; **Filters** on the phone says the same when it cannot
+filter for that reason. **Not this version** puts the line away until the computer's
+version or the app's changes.
+
+The app asks nothing of the internet for this: it compares its own version with the one
+your computer gives it. To stop it saying anything, open **Settings**, then **About** on
+the phone, and turn off **Say when this app and the computer are different versions**.
 
 A paired device can browse and search. It cannot add or remove folders, and it never
 receives your original files, only the small copies.
@@ -542,6 +552,9 @@ changed at any time. With it on:
   unless you pressed **Look now**; the reason is in the app's log.
 
 With the switch off nothing is asked of GitHub, and **Look now** is not there.
+
+The phone app does not ask GitHub at all. It learns from your computer which version goes
+with it; see [The phone app and other devices](#the-phone-app-and-other-devices).
 
 It also lists every piece of software NeonSift is built from, with who published it and
 under what license. Choose one to read its license there; **Find a package** narrows the

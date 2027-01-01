@@ -30,7 +30,8 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 Everything. NeonSift reads your photos where they are and never changes, moves or uploads
 them. The catalog, the thumbnails and the search index are files on your own disk. It has
 no account and no telemetry. It looks for a newer version of itself only if you say it
-may, and installs nothing. It downloads two things, each only when you
+may, and installs nothing; the phone app asks only your own computer which version goes
+with it. It downloads two things, each only when you
 ask for it at the computer itself: the search model, and on a Snapdragon PC the NPU's
 software, which Windows fetches. Neither download carries anything about your photos.
 Other devices reach NeonSift only if you turn that on, only on your own network, and only

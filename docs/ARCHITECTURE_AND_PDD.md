@@ -225,7 +225,7 @@ come first.
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **Built** (8.5; #175, #176): one photo in lists, counts, search, albums and tags; the tile says **RAW+JPEG**, and the details list each file with its kind and size. In the Windows app each file has its own **Show in Explorer** |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. **Built** (#153): disks fixed in the machine are watched, and every connected folder is scanned every 15 minutes. See 8.1, "Folders kept up to date". |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
-| F2.20 | **Update check** | NeonSift says when a newer version of itself exists, and leads the person to it. It installs nothing, and looks only if the person said it may (6.5). The shared part (#210) and the Windows screens (#211) are **built**; the phone's part is #212. |
+| F2.20 | **Update check** | NeonSift says when a newer version of itself exists, and leads the person to it. It installs nothing, and looks only if the person said it may (6.5). **Built**: the shared part (#210), the Windows screens (#211), and the Android app, which compares its version with the paired computer's and asks nobody else (#212). |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
 
 Order of work:
@@ -632,8 +632,8 @@ person turns it on. This is a fourth, so each part of it was the owner's to deci
 * **The Android app** does not ask GitHub. It is not on the releases (no signing key), and
   the phone already talks to the paired computer, which tells it which version of the
   phone app goes with it; the phone needs no internet access for this. The phone already
-  says when the computer's NeonSift is older than it; the two notices are #212's to
-  reconcile.
+  says when the computer's NeonSift is older than it; the two notices are one notice now
+  ("In the Android app", below).
 * **Not part of this:** the engine, which ships inside the app, and the search model,
   which has its own offer.
 
@@ -677,8 +677,42 @@ What is shown when is `UpdateScreen`, which is tested.
 * `scripts/check-app-opens.ps1` starts on a data folder of its own and never answers the
   question, so the app asks nothing of the network while it is checked.
 
-The user guide's "What stays on your machine" has the fourth entry, and "Newer versions"
-under "About NeonSift" says how it works.
+**In the Android app** (#212). The app and the computer's NeonSift are built together and
+carry one version, so the computer's own version (`SystemInfo.Version`, which
+`GET /api/v1/system` has always given a paired device) is the version of the app that goes
+with it. No endpoint was added and no request leaves the local network: what is new is
+one more request to the paired computer for that version each time Photos is opened.
+
+* **What is compared** is `PairedVersions.Notice` in `NeonSift.Presentation`, which is
+  tested: the app's version against the computer's, by the same `ReleaseVersion`. An app
+  that is behind is told **A newer version of this app goes with your computer**; an app
+  that is ahead is told **NeonSift on the computer is an older version** and to update it
+  there first. It is one notice with two forms, so the phone never asks for both; the same
+  version, or one that cannot be read, says nothing. The line under **Filters** that says
+  the computer cannot filter stays: it is about one thing that did not work, and it says
+  the same thing to do.
+* **Where it is shown.** `VersionNotice` in `NeonSift.UI`, over the photos, and only when
+  the host says the screens are in an app on a paired device (`HostContext.App`, which the
+  Android app sets and nothing else does). A browser runs the computer's own screens and
+  is told nothing.
+* **Where it leads.** The app is not published (no signing key), so **How to get it**
+  opens the user guide's section on the phone app in the browser; the app downloads and
+  installs nothing. When the app is published that link is the one thing to change.
+* **The switch** is on the app's About screen, with its promise: the app asks nothing of
+  the internet for this. It is **on until turned off** and is not asked about first, which
+  is where it differs from Windows: the question there is asked because a look sends a
+  request to GitHub, and here the only request is to the computer the phone is already
+  paired with. With it off that request is not made either. The switch is one button with
+  the role of a switch, named by its heading, so pressing it leaves the keyboard on it.
+  **Not this version** is kept for the two versions it was said of (the app's and the
+  computer's), so the notice comes back when either changes, and an app replaced by one
+  newer than the computer is told that the computer is now behind. The keyboard then goes
+  to the search bar. Both are kept as `update-check.json` in the app's own data
+  (`UpdateSettingsFile`), which is not in Android's backups.
+
+The user guide's "What stays on your machine" has the fourth entry, "Newer versions"
+under "About NeonSift" says how it works on Windows, and "The phone app and other devices"
+says what the phone does.
 
 ### 7. Solution layout
 

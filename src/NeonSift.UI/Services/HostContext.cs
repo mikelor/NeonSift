@@ -16,8 +16,17 @@ namespace NeonSift.UI.Services;
 /// The port a browser on another device opens to reach the library, when this host serves
 /// such browsers and access from other devices is on; otherwise null.
 /// </param>
-public sealed record HostContext(bool IsOnEngineMachine, IHostShell? Shell = null, int? BrowserPort = null)
+/// <param name="App">
+/// The app these screens are in, when it is an app installed on a paired device and so has a
+/// version of its own that can differ from the computer's; otherwise null.
+/// </param>
+public sealed record HostContext(bool IsOnEngineMachine, IHostShell? Shell = null, int? BrowserPort = null, PairedApp? App = null)
 {
     /// <summary>Used when the host supplies nothing.</summary>
     public static HostContext Unknown { get; } = new(IsOnEngineMachine: false);
 }
+
+/// <summary>An app installed on a paired device.</summary>
+/// <param name="Version">The app's own version.</param>
+/// <param name="Choices">Where the app keeps what the person chose about being told of versions.</param>
+public sealed record PairedApp(string Version, NeonSift.Presentation.IUpdateStore Choices);
