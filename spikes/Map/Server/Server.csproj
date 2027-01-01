@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Stands in for the engine: the one process that talks to the map's provider, keeps its tiles, and groups photos. -->
+  <PropertyGroup>
+    <RootNamespace>MapSpike.Server</RootNamespace>
+    <AssemblyName>MapSpikeServer</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.csproj" />
+  </ItemGroup>
+</Project>

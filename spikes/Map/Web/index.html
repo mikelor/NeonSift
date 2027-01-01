@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map spike</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  html, body, #map { height: 100%; margin: 0; background: #242526; font-family: "Segoe UI", sans-serif; }
+  .marker { box-sizing: border-box; height: 32px; min-width: 32px; width: max-content; padding: 0 8px; border: 2px solid #5FD8E8; border-radius: 16px;
+            background: #0B1220; color: #F2FBFF; font-size: 12px; line-height: 28px; text-align: center; transform: translate(-50%, -50%); }
+  .leaflet-marker-icon:focus-visible { outline: none; }
+  .leaflet-marker-icon:focus-visible .marker { outline: 3px solid #fff; }
+  #side { position: absolute; z-index: 1000; left: 12px; bottom: 12px; padding: 12px 16px; background: #1A1A1B; color: #ECEAE6; border-radius: 6px; }
+</style>
+<div id="map"></div>
+<div id="side" role="status" hidden></div>
+<script src="leaflet/leaflet.js"></script>
+<script>
+  // The same two addresses the Windows control uses; the browser asks nobody else for anything.
+  const map = L.map('map', { worldCopyJump: false, minZoom: 1, maxZoom: 19 }).setView([25, 0], 2);
+  L.tileLayer('/map/tiles/{z}/{x}/{y}', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).addTo(map);
+  const shown = new Map();
+  let asked = 0;
+  async function markers() {
+    const mine = ++asked, room = map.getBounds().pad(0.5);
+    const north = Math.min(85.0511, room.getNorth()), south = Math.max(-85.0511, room.getSouth());
+    const answer = await fetch(`/map/clusters?west=${room.getWest()}&south=${south}&east=${room.getEast()}&north=${north}&zoom=${Math.floor(map.getZoom())}`);
+    if (!answer.ok || mine !== asked) return;
+    const { clusters } = await answer.json(), now = new Set(clusters.map(c => c.key));
+    for (const [key, marker] of shown) if (!now.has(key)) { marker.remove(); shown.delete(key); }
+    for (const c of clusters) {
+      if (shown.has(c.key)) continue;
+      const text = c.count < 1000 ? c.count : c.count < 10000 ? (c.count / 1000).toFixed(1) + 'K' : Math.floor(c.count / 1000) + 'K';
+      const name = `${c.count.toLocaleString()} ${c.count === 1 ? 'photo' : 'photos'} near ${c.latitude.toFixed(2)}, ${c.longitude.toFixed(2)}`;
+      const marker = L.marker([c.latitude, c.longitude], { title: name, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="marker">${text}</div>` }) });
+      marker.on('click keypress', e => {
+        if (e.type === 'keypress' && e.originalEvent.key !== 'Enter') return;
+        const side = document.getElementById('side');
+        side.hidden = false;
+        side.textContent = name;
+        map.fitBounds([[c.south, c.west], [c.north, c.east]], { maxZoom: 17, padding: [60, 60] });
+      });
+      marker.addTo(map).getElement().setAttribute('aria-label', name);
+      shown.set(c.key, marker);
+    }
+  }
+  map.on('moveend', markers);
+  markers();
+</script>
