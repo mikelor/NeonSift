@@ -3171,9 +3171,11 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * *Why not a map file downloaded once.* It reveals nothing, but one with streets is about
      120 GB for the world, one with less detail still has to be hosted by somebody, and drawing
      it on Windows was the unproven part. It stays possible, as above.
-   * *Open, before the release:* whether the server's operators accept an app's own engine
-     fetching for the devices on a person's network (nothing in the policy was seen to say); and
-     how the address is changed without a release if NeonSift is blocked.
+   * *Fetching for paired devices is fine*, as long as OpenStreetMap's credit shows on the map. The
+     policy was not seen to say, so the owner asked on OpenStreetMap's developer Discord and had
+     this answer on 2027-01-01 (#238). It is an informal answer and changes none of the rules
+     above. So the credit is in view on every map, the phone's and the browser's too.
+   * *Open, before the release:* how the address is changed without a release if NeonSift is blocked.
    * *Not tried:* the Android app, a real touch screen or touchpad, Narrator, high contrast,
      x64, a real library's positions.
 13. **Which face model. Open; to be settled by a spike before v0.4.** It needs a detector and

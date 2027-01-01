@@ -97,7 +97,8 @@ view and linked; a User-Agent of its own; tiles kept as long as the answer says 
 * What it learns: the computer's internet address, the app's name, and which tiles, so roughly where the person looks.
   Never a photo, a position or a count. A zoom to one photo does tell it a street. NeonSift should open on the world and not on the photos.
 * It may block an app without notice and promises nothing. The address must be changeable without a release; how is not settled.
-* **Open:** the policy was not seen to say anything about an app's own local server fetching for its clients. Ask before the release.
+* The policy was not seen to say anything about an app's own local server fetching for its clients. The owner asked on OpenStreetMap's developer
+  Discord, 2027-01-01: fine, as long as the credit shows on the map (#238).
 * The spike calls itself `MapTileSpike/0.1`. NeonSift has to name itself.
 
 ## Not tried
