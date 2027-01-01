@@ -15,6 +15,12 @@ internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? place
     /// <summary>One for each screen likely to be open at once. An id is 8 bytes, so 100,000 photos are 0.8 MB each.</summary>
     internal const int Kept = 4;
 
+    /// <summary>
+    /// Lists of an area or a group, beside those. Each comes with the list it was taken from, and a person opens one
+    /// group after another: counted with the others, they would push out what other screens page through.
+    /// </summary>
+    internal const int KeptByPlace = 2;
+
     private readonly Lock _gate = new();
     private readonly LinkedList<(PhotoFilter Filter, long Version, long[] Ids)> _lists = [];
 
@@ -67,9 +73,9 @@ internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? place
             }
 
             _lists.AddFirst((filter, version, ids));
-            if (_lists.Count > Kept)
+            if (_lists.Count(list => list.Filter.IsByPlace == filter.IsByPlace) > (filter.IsByPlace ? KeptByPlace : Kept))
             {
-                _lists.RemoveLast();
+                _lists.Remove(_lists.Last(list => list.Filter.IsByPlace == filter.IsByPlace));
             }
         }
 

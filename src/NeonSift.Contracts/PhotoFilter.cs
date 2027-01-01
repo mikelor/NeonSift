@@ -62,9 +62,9 @@ public sealed record PhotoFilter(
 
     public IReadOnlyList<long> Tags { get; init; } = Tags ?? [];
 
-    /// <summary>Whether where a photo was taken matters.</summary>
+    /// <summary>Whether where a photo was taken matters. A group of no more than spaces is none, as it is to the engine.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsByPlace => Area is not null || Group is not null;
+    public bool IsByPlace => Area is not null || !string.IsNullOrWhiteSpace(Group);
 
     /// <summary>Equal when the same things are chosen in the same order. Records compare lists by reference, which is not what a filter is.</summary>
     public bool Equals(PhotoFilter? other) =>

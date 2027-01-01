@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace NeonSift.Contracts;
 
 /// <summary>
@@ -6,8 +8,13 @@ namespace NeonSift.Contracts;
 /// The engine also takes edges beyond 180, as a map that was dragged around the world has them
 /// (170 to 190), and one that is 360 degrees wide or wider is the whole way around. The north
 /// and south edges of the map (<see cref="MaxLatitude"/>) reach to the poles.
+/// <para>All four have to be given: one left out would be read as 0, which is another area and not none.</para>
 /// </summary>
-public sealed record MapArea(double West, double South, double East, double North)
+public sealed record MapArea(
+    [property: JsonRequired] double West,
+    [property: JsonRequired] double South,
+    [property: JsonRequired] double East,
+    [property: JsonRequired] double North)
 {
     /// <summary>The farthest north, and the negative of it south, that a square map of the world reaches. What is beyond is shown at its edge.</summary>
     public const double MaxLatitude = 85.0511287798066;
@@ -28,7 +35,8 @@ public sealed record MapArea(double West, double South, double East, double Nort
 /// <see cref="MaxPhotos"/>. Each group then says which of them it holds.
 /// </param>
 /// <param name="PerTile">How many groups fit side by side on one tile, 1 to <see cref="MaxPerTile"/>: fewer for larger markers.</param>
-public sealed record MapView(MapArea Area, int Zoom, PhotoFilter? Filter = null, IReadOnlyList<long>? Photos = null, int PerTile = 3)
+public sealed record MapView(
+    [property: JsonRequired] MapArea Area, [property: JsonRequired] int Zoom, PhotoFilter? Filter = null, IReadOnlyList<long>? Photos = null, int PerTile = 3)
 {
     public const int MaxZoom = 22;
     public const int MaxPerTile = 8;

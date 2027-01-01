@@ -220,7 +220,8 @@ internal static class AssetEndpoints
                 VolumeStore.ListVolumes(connection, snapshot).ToDictionary(volume => volume.VolumeId, volume => volume.Label));
         });
 
-        // The folder is relative to the volume, as for one photo's details.
+        // The folder is relative to the volume, as for one photo's details. What is listed here is files and not
+        // photos, so nothing is said of a RAW beside one of them: neither that it is there nor its position.
         DuplicateCopy Copy((AssetListing File, string Modified) copy) => new(
             ToInfo(copy.File, mounts.ContainsKey(copy.File.VolumeId)),
             labels.GetValueOrDefault(copy.File.VolumeId) ?? string.Empty,

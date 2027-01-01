@@ -74,6 +74,7 @@ internal static class MapTimes
 
             Parts(database);
             Grid(database, europe);
+            Within(database, europe);
             await WhileWritingAsync(database, europe);
         }
         finally
@@ -114,6 +115,17 @@ internal static class MapTimes
             var total = (int)database.Read(c => kept.Page(c, filter, 0, 100)).Total;
             string Page(Func<FilteredLists> from, int skip) => FilterPages.Time(() => database.Read(c => from().Page(c, filter, skip, 100)));
             Console.WriteLine($"grid, {name}, {total:N0} photos: first {Page(() => new FilteredLists(database, new PhotoPlaces(database)), 0)}, start {Page(() => kept, 0)}, middle {Page(() => kept, total / 2)}, end {Page(() => kept, Math.Max(0, total - 100))}");
+        }
+    }
+
+    // What an area adds to a search: which photos are in it. Comparing them is the search's own cost, and less with fewer to compare.
+    private static void Within(CatalogDatabase database, MapArea area)
+    {
+        var (places, filtered, _) = Fresh(database);
+        var (table, all) = database.Read(c => (places.Get(c), filtered.All(c, PhotoFilter.None)));
+        foreach (var (name, filter) in new[] { ("an area", new PhotoFilter(Area: area)), ("the whole world", new PhotoFilter(Area: MapArea.World)) })
+        {
+            Console.WriteLine($"which photos are in {name}: for a search, {table.Within(filter).Count:N0} photos {FilterPages.Time(() => table.Within(filter))}; of the library's list, in its order {FilterPages.Time(() => table.Within(filter, all))}");
         }
     }
 

@@ -38,6 +38,11 @@ internal static class SqlExtensions
     /// Every row of a query, by SQLite's own statement: for a pass over a whole index, where
     /// what <see cref="SqliteDataReader"/> does for each row and each number takes several times
     /// as long as SQLite itself. Only for columns that are numbers and not NULL.
+    /// <para>
+    /// It does not wait and try again when the database is busy, as the reader does: in WAL mode
+    /// (<see cref="CatalogDatabase"/>) the writer never holds up a reading that has begun, and beginning
+    /// it is left to the reader, which does wait.
+    /// </para>
     /// </summary>
     public static void EachRow(this SqliteCommand command, Action<SQLitePCL.sqlite3_stmt> row)
     {

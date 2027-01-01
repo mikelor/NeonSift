@@ -279,6 +279,23 @@ public sealed class PhotoPlacesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Opening_group_after_group_keeps_the_lists_of_other_screens()
+    {
+        await AddAsync(Scattered(200));
+        var (_, lists) = Engine();
+        PhotoFilter[] screens = [new(Cameras: ["Canon EOS R5"]), new([s_volume]), new(FileTypes: ["jpeg"])];
+        var kept = screens.Select(filter => List(lists, filter)).ToArray();
+        for (var column = 0; column < 10; column++)
+        {
+            List(lists, new(Group: $"48.{column}.20"));
+        }
+
+        Assert.All(screens.Zip(kept), pair => Assert.Same(pair.Second, List(lists, pair.First)));
+        var group = new PhotoFilter(Group: "48.9.20");
+        Assert.Same(List(lists, group), List(lists, group));
+    }
+
+    [Fact]
     public async Task A_search_is_shown_by_its_hits_and_each_group_says_which_it_holds()
     {
         var ids = await AddAsync(new Photo(48, 11), new Photo(48, 11), new Photo(-30, 20), new Photo(null, null), new Photo(48, 11), new Photo(48, 11, Model: "Canon EOS R5"));
@@ -389,8 +406,30 @@ public sealed class PhotoPlacesTests : IAsyncDisposable
 
         var wrong = await Assert.ThrowsAsync<NeonSiftApiException>(() => client.GetMapGroupsAsync(new(MapArea.World, 20), Token));
         Assert.Equal("invalid_view", wrong.Error.Code);
-        using var nothing = await http.PostAsJsonAsync("api/v1/map/groups", new { zoom = 3 }, Token);
-        Assert.Equal(HttpStatusCode.BadRequest, nothing.StatusCode);
+        foreach (var (path, body) in new[]
+        {
+            ("map/groups", """{"zoom":3}"""), ("map/groups", """{"area":{"west":-10,"south":-10,"east":10,"north":10}}"""),
+            ("map/groups", """{"area":{"west":-10,"south":-10,"east":10},"zoom":3}"""),
+            ("map/groups", """{"area":{"west":-10,"south":-10,"east":10,"north":10},"zoom":3,"filter":{"area":{"west":1}}}"""),
+            ("search", """{"similarToAssetId":1,"filter":{"area":{"west":-10,"south":-10,"east":10}}}"""),
+        })
+        {
+            using var refused = await http.PostAsync($"api/v1/{path}", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), Token);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        using var whole = await http.PostAsync("api/v1/map/groups", new StringContent("""{"area":{"west":-10,"south":-10,"east":10,"north":10},"zoom":3}""", System.Text.Encoding.UTF8, "application/json"), Token);
+        Assert.Equal(HttpStatusCode.OK, whole.StatusCode);
+
+        // A group of spaces is none, to the client as to the engine.
+        Assert.Equal(5, (await client.GetAssetsAsync(filter: new(Group: " "), cancellationToken: Token)).Total);
+        Assert.Equal(4, (await client.SearchAsync(new(SimilarToAssetId: ids[2], Filter: new(Group: " ")), Token)).Hits.Count);
+
+        // An album's cover is a photo too, and has the pair's position.
+        var album = await client.CreateAlbumAsync("Trip", Token);
+        await client.AddToAlbumAsync(album.AlbumId, [ids[3]], Token);
+        var cover = Assert.Single(await client.GetAlbumsAsync(Token)).Cover!;
+        Assert.Equal((48, 11.0005), (cover.Latitude, cover.Longitude));
     }
 
     private sealed class Answering(HttpStatusCode status, string body) : HttpMessageHandler
