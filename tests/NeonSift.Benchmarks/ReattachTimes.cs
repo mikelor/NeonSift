@@ -17,13 +17,23 @@ internal static class ReattachTimes
     {
         var count = 100_000;
         var every = 5;
-        for (var i = 0; i + 1 < args.Length; i += 2)
+        for (var i = 0; i < args.Length; i += 2)
         {
-            switch (args[i])
+            // Every option takes a whole number above zero: --every 0 would mark no photo at all.
+            var known = args[i] is "--count" or "--every";
+            if (!known || i + 1 >= args.Length || !int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < 1)
             {
-                case "--count": count = int.Parse(args[i + 1], CultureInfo.InvariantCulture); break;
-                case "--every": every = int.Parse(args[i + 1], CultureInfo.InvariantCulture); break;
-                default: Console.Error.WriteLine("Usage: measure-reattach [--count 100000] [--every 5]"); return 2;
+                Console.Error.WriteLine("Usage: measure-reattach [--count 100000] [--every 5]");
+                return 2;
+            }
+
+            if (args[i] == "--count")
+            {
+                count = value;
+            }
+            else
+            {
+                every = value;
             }
         }
 

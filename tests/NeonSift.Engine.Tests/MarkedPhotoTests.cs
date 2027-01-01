@@ -230,6 +230,34 @@ public sealed class MarkedPhotoTests
     }
 
     [Fact]
+    public async Task Files_waiting_on_one_drive_do_not_hold_back_a_place_on_another()
+    {
+        using var data = new TempFolder("neonsift-data");
+        await using var database = new CatalogDatabase(new CatalogOptions(data.Path), NullLogger<CatalogDatabase>.Instance);
+
+        // A photo was edited in place on each drive, so only its place finds it. The first
+        // drive still has a file nobody has read, which may yet turn out to be that photo.
+        const string Setup =
+            """
+            INSERT INTO Volumes (VolumeId, Label, IsRemovable, LastSeenUtc) VALUES ('one', 'One', 0, 'now'), ('two', 'Two', 0, 'now');
+            INSERT INTO Assets (AssetId, VolumeId, RelativePath, FileSizeBytes, FileModifiedUtc, MediaType, PipelineState, FirstSeenUtc, ContentHash) VALUES
+                (1, 'one', 'a.jpg', 1, 'then', 'jpeg', 1, 'now', x'91'),
+                (2, 'two', 'b.jpg', 1, 'then', 'jpeg', 1, 'now', x'92'),
+                (3, 'one', 'not read yet.jpg', 1, 'then', 'jpeg', 0, 'now', NULL);
+            INSERT INTO MarkedPhotos (PhotoId, VolumeId, RelativePath, ContentHash) VALUES (10, 'one', 'a.jpg', x'01'), (11, 'two', 'b.jpg', x'02');
+            INSERT INTO Tags (TagId, Name) VALUES (1, 'boat');
+            INSERT INTO PhotoTags (TagId, PhotoId) VALUES (1, 10), (1, 11);
+            """;
+        await database.WriteAsync((c, t) => Execute(c, t, Setup), Token);
+
+        Assert.Equal(1, await database.WriteAsync(MarkedPhotoStore.Reattach, Token));
+        Assert.Equal("10=,11=2", database.Read(c => Scalar(c, "SELECT group_concat(PhotoId || '=' || COALESCE(AssetId, '')) FROM (SELECT * FROM MarkedPhotos ORDER BY PhotoId);")));
+
+        await database.WriteAsync((c, t) => Execute(c, t, "UPDATE Assets SET PipelineState = 1, ContentHash = x'93' WHERE AssetId = 3;"), Token);
+        Assert.Equal(1, await database.WriteAsync(MarkedPhotoStore.Reattach, Token));
+    }
+
+    [Fact]
     public async Task Deleting_an_album_leaves_its_photos_and_their_tags()
     {
         await using var harness = await IngestionHarness.CreateAsync(Token);

@@ -182,7 +182,7 @@ to devices on your network; it cannot reach the computer without a yes.
 *Pairing, the library, and a search. Generated pictures; the phone's own clock and status icons are painted out.*
 
 1. On the computer, turn on access from other devices (above) and open **Settings**, then **Devices**.
-2. Choose **Show a pairing code**, then **The NeonSift app**.
+2. Choose **Show a pairing code**.
 3. Point the phone's camera at the QR code and open the link it offers. The app asks
    whether to pair with the computer at that address; choose **Pair**.
 
@@ -328,6 +328,16 @@ keeps the photos whose license allows it; the design document, 5.2, has the numb
 ./scripts/fetch-recall-set.ps1
 $env:NEONSIFT_MODELS = "$PWD\models"
 dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall artifacts\recall-set --backend cpu
+```
+
+Add `--names` to put the photos in a catalog under their file names and search names too,
+which shows whether that costs any recall.
+
+Time how long albums and tags take to find their photos again after a scan, on a made-up
+catalog (no photos or model needed):
+
+```powershell
+dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-reattach --count 100000 --every 5
 ```
 
 Publish the engine alone as a single native executable:
