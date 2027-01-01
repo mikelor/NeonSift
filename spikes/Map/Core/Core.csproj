@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What the engine and both views would share: the map's arithmetic and the grouping. No UI, no network. -->
+  <PropertyGroup>
+    <RootNamespace>MapSpike</RootNamespace>
+    <AssemblyName>MapSpike.Core</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+</Project>

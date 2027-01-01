@@ -30,7 +30,9 @@ Intel, AMD) can be added later without touching the rest of the system.
 
 ### 2. Principles
 
-1. **Local-first and private.** No cloud dependency, no telemetry leaving the device.
+1. **Local-first and private.** No cloud dependency, no telemetry leaving the device. From
+   v0.3 there is one exception, off until the person turns it on: the map's pictures come from
+   OpenStreetMap's server, which then sees which parts of the world are looked at (11.12).
 2. **Non-destructive.** NeonSift never modifies originals. Writes go to its own database, its
    thumbnail cache, and (post-MVP, opt-in) XMP sidecars.
 3. **Useful without AI.** Cataloging, thumbnails, browse and metadata filters must work even
@@ -356,7 +358,12 @@ again is settled in 8.5, before the first album is stored.
   catalog (F1.3). Photos with no position are counted, not hidden without a word.
 * Trips (photos close in time and place) follow the map, or come before it if the map's
   source takes longer to settle: they need no network.
-* The map may need a change to principle 1; see 11.12.
+* **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
+  One photo is its own thumbnail, and choosing it opens the photo. Photos close together are a
+  group: one of them as the cover, with the count. A group of up to 22 opens as a web of its photos
+  around it; a larger one opens as a strip under the map. A marker's count is the count it opens.
+* The map's pictures come from OpenStreetMap's server, by way of the engine, once the person
+  turns the map on (11.12, decided 2027-01-01). Principle 1 says so.
 
 ##### v0.4 People and objects
 
@@ -2953,7 +2960,7 @@ rather than sitting on the critical path.
 | M5 | **Mobile companion** | LAN opt-in, pairing, Android app. |
 | v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. Done: released 2026-12-29. |
 | v0.2 | **Find and organize** | Every feature in the v0.2 table of 5.3 meets its acceptance; a recall figure is recorded; an existing v0.1 catalog opens and keeps its photos and embeddings. |
-| v0.3 | **Map** | 11.12 decided; photos on the map with the grid's filters. |
+| v0.3 | **Map** | Photos on the map with the grid's filters, in the Windows app, browsers and the Android app; no request to the map's server before the person turns the map on. |
 | v0.4 | **People and objects** | 11.13 decided; a named person can be searched for together with a description. |
 
 #### 10.1 Sprint plan
@@ -3140,21 +3147,35 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * A paired device can view albums and tags and not change them. The endpoints that change them stay
      off the list in `TokenGate.DeviceMay` (6.3).
    * Folders, Devices, Engine and About move under Settings.
-12. **Where the map comes from. Open; to be settled by a spike before v0.3.** The owner wants
-   OpenStreetMap and accepts changing principle 1 if it takes that. Two ways:
-   * *Tiles from a server.* Each request tells that server the machine's address and the area
-     being looked at, which for a photo map is close to saying where the photos were taken.
-     OpenStreetMap's own server
-     ([policy](https://operations.osmfoundation.org/policies/tiles/), read 2026-12-29) asks for
-     visible attribution, a User-Agent that names the app and a local cache, forbids
-     prefetching and offline use, promises no availability, and may block an app without notice.
-   * *A map file downloaded once*, made from OpenStreetMap data, fetched on request like the
-     search model. Nothing is revealed while looking at the map. To find out: the size at a
-     useful level of detail, who may be asked to host it, and the terms.
-
-   The file is preferred if its size is bearable, because principle 1 then stands. If tiles
-   are used, the map is off until the person turns it on, the screen says first what is sent
-   and to whom, and principle 1, the user guide, the README, the About screen and `REVIEW.md` change with it.
+12. **Where the map comes from. Decided 2027-01-01** (the owner), after a trial (`spikes/Map`,
+   #177, with the measurements): pictures from OpenStreetMap's server, fetched while the map is used.
+   * *Off until turned on.* Until the person at the computer says yes, no request is made. The
+     question says first what is sent and to whom: the computer's internet address, NeonSift's
+     name, and which tiles, which tells roughly where the person looks, and at a close zoom which
+     street. Never a photo, a position or a count. The map opens on the world and not on the
+     photos, so that turning it on does not by itself tell where they were taken.
+   * *The engine fetches and keeps the tiles*, and the Windows app, browsers and phones ask only
+     the engine. So there is one switch and one store, a phone needs no internet access, and a map
+     file on the disk could take the server's place later with no change to a screen.
+   * *By the server's rules*
+     ([policy](https://operations.osmfoundation.org/policies/tiles/), read 2027-01-01): visible
+     credit, a User-Agent that names the app, tiles kept as long as the answer says, nothing
+     fetched ahead, no offline download. It promises no availability and may block an app
+     without notice.
+   * *What draws it.* On Windows a WinUI 3 control of NeonSift's own, compiled ahead of time; in
+     `NeonSift.UI`, for browsers and Android, Leaflet (BSD-2-Clause), shipped with the app and not
+     loaded from the network. Not MAUI: the Windows app left it (11.14), and a MAUI map would
+     serve Android alone. Not XAML Map Control: its author does not intend to support Native AOT.
+   * *With no pictures* (off, offline, blocked) the markers stay where they are on plain ground,
+     and the screen says why.
+   * *Why not a map file downloaded once.* It reveals nothing, but one with streets is about
+     120 GB for the world, one with less detail still has to be hosted by somebody, and drawing
+     it on Windows was the unproven part. It stays possible, as above.
+   * *Open, before the release:* whether the server's operators accept an app's own engine
+     fetching for the devices on a person's network (nothing in the policy was seen to say); and
+     how the address is changed without a release if NeonSift is blocked.
+   * *Not tried:* the Android app, a real touch screen or touchpad, Narrator, high contrast,
+     x64, a real library's positions.
 13. **Which face model. Open; to be settled by a spike before v0.4.** It needs a detector and
    a recognizer whose weights, not only whose code, are under terms that allow
    redistribution and any use; many published face models are for research only. It must run
@@ -3263,8 +3284,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        upgrade with access from other devices turned on; the installer CI builds; x64. Narrator,
        high contrast, text size and keyboard only by a person. The questions above under
        "to be settled before the switch" are still the owner's.
-   * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map
-     control as well.
+   * It leaves the map (11.12) without a web view on Windows, so the map there is a control of
+     NeonSift's own.
 
 ### 12. What changed from v1.0 and why
 

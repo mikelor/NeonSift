@@ -1,0 +1,104 @@
+<UserControl x:Class="MapSpike.App.MapView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="True" UseSystemFocusVisuals="True" TabFocusNavigation="Local">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="MapGroundBrush" Color="#D5DBE0" />
+                    <SolidColorBrush x:Key="MarkerBrush" Color="#0B1220" />
+                    <SolidColorBrush x:Key="MarkerOverBrush" Color="#1E5A66" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="#F2FBFF" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="#5FD8E8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="MapGroundBrush" Color="#242526" />
+                    <SolidColorBrush x:Key="MarkerBrush" Color="#0B1220" />
+                    <SolidColorBrush x:Key="MarkerOverBrush" Color="#1E5A66" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="#F2FBFF" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="#5FD8E8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="MapGroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="MarkerBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MarkerOverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <!-- A few hundred are on screen at once, so a marker is two elements and not a whole button. -->
+            <Style x:Key="MarkerStyle" TargetType="Button">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Body" Background="{ThemeResource MarkerBrush}" BorderBrush="{ThemeResource MarkerRimBrush}" BorderThickness="2"
+                                    CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" /></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" /></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Foreground="{ThemeResource MarkerTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="PhotoMarkerStyle" TargetType="Button">
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <ContentPresenter />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root" Background="{ThemeResource MapGroundBrush}">
+        <!-- Never shown. Its Style property is typed, which looking the style up by its key is not. -->
+        <Button x:Name="MarkerSample" Style="{StaticResource MarkerStyle}" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+        <Button x:Name="PhotoSample" Style="{StaticResource PhotoMarkerStyle}" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+        <Border x:Name="RimSample" BorderBrush="{ThemeResource MarkerRimBrush}" Background="{ThemeResource MarkerBrush}" Visibility="Collapsed" />
+        <Grid x:Name="Surface" Background="Transparent" ManipulationMode="TranslateX,TranslateY,TranslateInertia,Scale,ScaleInertia">
+            <Canvas x:Name="TileLayers" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <Canvas x:Name="Markers" TabFocusNavigation="Once" XYFocusKeyboardNavigation="Enabled" />
+            <Ellipse x:Name="Ring" Visibility="Collapsed" IsHitTestVisible="False" Width="28" Height="28" Stroke="{ThemeResource MarkerRimBrush}" StrokeThickness="5" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Ellipse.RenderTransform><TranslateTransform x:Name="RingMove" /></Ellipse.RenderTransform>
+            </Ellipse>
+            <Canvas x:Name="Threads" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <Canvas x:Name="Web" TabFocusNavigation="Once" XYFocusKeyboardNavigation="Enabled" />
+        </Grid>
+        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,40" Spacing="4">
+            <Button x:Name="ZoomInButton" AutomationProperties.Name="Zoom in" ToolTipService.ToolTip="Zoom in (+)" Click="OnZoomIn" Width="40" Height="40" Padding="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                <FontIcon Glyph="&#xE710;" FontSize="14" />
+            </Button>
+            <Button x:Name="ZoomOutButton" AutomationProperties.Name="Zoom out" ToolTipService.ToolTip="Zoom out (-)" Click="OnZoomOut" Width="40" Height="40" Padding="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                <FontIcon Glyph="&#xE738;" FontSize="14" />
+            </Button>
+        </StackPanel>
+        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Padding="8,2">
+            <HyperlinkButton x:Name="Credit" Content="© OpenStreetMap contributors" NavigateUri="https://www.openstreetmap.org/copyright" Padding="0" FontSize="12" />
+        </Border>
+        <Border x:Name="Trouble" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12" Padding="12,6" CornerRadius="4" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <TextBlock x:Name="TroubleText" AutomationProperties.LiveSetting="Polite" />
+        </Border>
+    </Grid>
+</UserControl>
