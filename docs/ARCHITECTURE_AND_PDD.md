@@ -3070,8 +3070,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * **Checked in sprint 12, X2 Elite:** the arm64 MSI is 150 MB for a 558 MB folder of 634
      files; unpacked with `msiexec /a` it holds every file, and the unpacked app starts,
      starts its engine and stops it. The owner then installed it on a clean
-     machine as a fresh user (28 December 2026). **No record of a check:** an upgrade over an
-     older version, a removal, and the x64 MSI (CI builds it).
+     machine as a fresh user (28 December 2026). An upgrade over v0.1 and a removal were tried
+     for v0.2 (11.14). **No record of a check:** the x64 MSI on an Intel or AMD PC (CI
+     builds it).
    * **The firewall:** turning on access from other devices makes Windows ask, once, whether
      NeonSift may be reached on private networks; saying no leaves the phone unable to
      connect, and the guide says where to change the answer. From v0.2 the Devices screen
@@ -3238,9 +3239,18 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        leaves the data folder. The data folder was a test folder named by
        `Engine__DataDirectory`, not the default one: v0.1 refuses a catalog a newer engine
        has opened, as the owner's had been.
-     * *Not tried yet:* the installer opened by hand over a running v0.1, and what it asks
-       then; a phone connecting again after the upgrade with the token it had; an upgrade
-       with access from other devices turned on; the installer CI builds; x64. Narrator,
+     * *The owner's trial, reported 2026-12-31 (#179):* the owner installed 0.2.0 over v0.1
+       and removed it, and reported that each line of the issue held: the catalog,
+       thumbnails, search model, paired devices and settings were kept; the start after the
+       upgrade said what it was doing; removal left the data folder and nothing else; and
+       the release notes say the x64 installer is untested on an Intel or AMD PC. What is
+       written here is that report and no more: which installer was used (the one built on
+       the machine or the one CI built), the machine and the Windows account, and how long
+       the first start took were not given. On the 100,000-photo catalog the first start of
+       0.2.0 answers after 7.3 s (5.2).
+     * *Not tried yet, or not reported:* what the installer asks when opened by hand over a
+       running v0.1; a phone connecting again after the upgrade with the token it had; an
+       upgrade with access from other devices turned on; the installer CI builds; x64. Narrator,
        high contrast, text size and keyboard only by a person. The questions above under
        "to be settled before the switch" are still the owner's.
    * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map
