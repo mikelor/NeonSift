@@ -873,6 +873,22 @@ public sealed class SearchServiceTests
     }
 
     [Fact]
+    public void The_folder_a_test_keeps_its_photos_in_has_no_name_a_search_could_find()
+    {
+        // Its name is part of every photo's path. In hexadecimal it held "bea" or "cafe"
+        // about once in a hundred runs, and the searches below then found every photo.
+        for (var i = 0; i < 200; i++)
+        {
+            var name = TempFolder.RandomName();
+            Assert.Equal(32, name.Length);
+            Assert.All(name, letter => Assert.Contains(letter, TempFolder.NameLetters));
+        }
+
+        Assert.DoesNotContain(TempFolder.NameLetters, letter => "0123456789abcdefaeioup".Contains(letter, StringComparison.Ordinal));
+        Assert.NotEqual(TempFolder.RandomName(), TempFolder.RandomName());
+    }
+
+    [Fact]
     public async Task A_file_called_exactly_what_was_typed_comes_before_those_that_only_hold_it()
     {
         await using var harness = await NamedLibraryAsync();

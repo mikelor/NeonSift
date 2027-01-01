@@ -10,7 +10,7 @@ if (args is ["make-library", .. var rest])
 }
 
 // Measure how well search finds photos (design 11.1) with:
-//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall <folder> [--labels labels.tsv] [--backend cpu|npu] [--limit photos] [--shared]
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall <folder> [--labels labels.tsv] [--backend cpu|npu] [--limit photos] [--shared] [--names]
 if (args is ["measure-recall", .. var set])
 {
     return OperatingSystem.IsWindowsVersionAtLeast(10)
@@ -65,6 +65,13 @@ if (args is ["measure-tags", .. var tagged])
 if (args is ["measure-keep", .. var kept])
 {
     return await NeonSift.Benchmarks.KeepTimes.RunAsync(kept);
+}
+
+// Time finding album photos again after their rows are lost (design 8.5), many at once, with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-reattach [--count 100000] [--every 5]
+if (args is ["measure-reattach", .. var lost])
+{
+    return await NeonSift.Benchmarks.ReattachTimes.RunAsync(lost);
 }
 
 // Time RAW+JPEG pairs (F2.2): finding them, and the grid, filters, albums and tags with them, with:

@@ -92,12 +92,20 @@ internal static class MarkedPhotoStore
             ORDER BY a.VolumeId <> m.VolumeId, a.AssetId LIMIT 1;
             """);
 
-        found += Pass(connection, transaction, Detached,
+        // Which volumes still have a file to hash is asked once, here, and not for each lost
+        // photo: asked per photo it walks every row of the volume, 90 ms at 100,000 photos, and
+        // this runs after every scan with the catalog's only writer held (measure-reattach).
+        found += Pass(connection, transaction,
+            """
+            SELECT PhotoId FROM MarkedPhotos
+            WHERE AssetId IS NULL
+              AND VolumeId NOT IN (SELECT VolumeId FROM Assets WHERE PipelineState = 0 AND IsMissing = 0)
+            ORDER BY PhotoId;
+            """,
             $"""
             SELECT a.AssetId FROM MarkedPhotos m
             JOIN Assets a ON a.VolumeId = m.VolumeId AND a.RelativePath = m.RelativePath
-            WHERE m.PhotoId = @photo AND a.ContentHash IS NOT NULL AND {Unmarked}
-              AND NOT EXISTS (SELECT 1 FROM Assets w WHERE w.PipelineState = 0 AND w.IsMissing = 0 AND w.VolumeId = m.VolumeId);
+            WHERE m.PhotoId = @photo AND a.ContentHash IS NOT NULL AND {Unmarked};
             """);
 
         return found;

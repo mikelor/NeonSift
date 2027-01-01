@@ -101,7 +101,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Embedding throughput on CPU | 10 photos/s or more on the X2 Elite (was "measure first") | **Met on 360 photos, not run over the whole library:** at 14 photos/s the 100,000 would take two hours, which a v0.1 check did not need. Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
-| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured |
+| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below |
 | Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs can pass 10 ms. The target stands, and it is to be measured again over HTTP on the 100,000-photo library when the screens of #176 are built. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
 
 Sprint 12, the whole pipeline on 100,000 photos. X2 Elite (12 cores, 64 GB), native
@@ -138,6 +138,87 @@ far below a camera's files; the counts, the catalog, the index and search are re
 * **What needs the reference machine:** every number above. `NeonSift.Benchmarks` repeats
   the parts that need no library (vector scan, hashing, thumbnails, preprocessing) on any
   machine; the NPU numbers need a Snapdragon PC and the model.
+
+v0.2 on the same library, measured 2026-12-31 (#180). The same X2 Elite, the native engine
+of 0.2.0, **on battery** (Windows' Balanced plan), with a browser open on the same machine:
+runs taken while something else was busy came out up to three times slower and are left
+out. The engine's data is a copy of the sprint 12 folder, so the catalog is the one v0.1
+wrote, and so are the models compiled for the NPU. Everything was measured twice: with the
+model on the CPU, which is what a computer has until the person at it accepts Qualcomm's
+license, and on the NPU, with that acceptance copied into the folder. Times are as a
+client sees them over HTTP on the same machine, one connection kept open.
+
+* **The upgrade.** The first start of 0.2.0 on the v0.1 catalog of 100,000 photos answered
+  after 7.3 s: nine migrations (schema 5 to 14), among them the index of names and the
+  search for RAW+JPEG pairs. Afterwards 100,000 photos, 99,900 browsable and 99,900
+  searchable, as before: nothing was made searchable again.
+* **Cold start after that, CPU:** 0.88 to 1.08 s to the first answer and 0.90 to 1.09 s to
+  the first page of photos. A search sent at once is answered 2.9 to 3.5 s after the
+  start, **which at its upper end is over the 3 s target too**: the CPU takes longer than
+  the NPU to load the text encoder, and it is what an Intel or AMD PC always uses, and a
+  Snapdragon PC until the NPU is set up.
+* **Cold start after that, NPU:** 1.74 to 1.96 s to the first answer and the first page
+  (v0.1: 1.04 to 1.13 s), and a search sent at once is answered 4.3 to 4.8 s after the
+  start (v0.1: 2.25 to 2.45 s). **Both miss the targets of the table above (1.5 s and
+  3 s), which v0.1 met on the NPU.** Two things are behind it. The engine asks Windows ML for
+  Qualcomm's software and registers it before it answers anything, which is the 0.85 s
+  between the two backends; and the search index takes 1.7 s to load at a start (0.95 s
+  in v0.1) while the start-up scan of the 100,000 files reads the same catalog. A search
+  sent six seconds after the start, when both are done, takes 1.1 to 1.5 s, which is the
+  two encoders loading. Neither is changed for v0.2: the app shows photos within two
+  seconds and the first search is the only slow one (the second takes 9 to 15 ms).
+  Registering the NPU's software after the engine has begun to answer is the way to get
+  the first second back.
+* **The index load was worse, and that part is fixed.** These runs first showed it taking
+  2.0 to 2.4 s, and the first search 4 s on either backend. The statement that reads the
+  rows gained `PairedWith IS NULL` with RAW+JPEG pairs, and with it SQLite chose to walk
+  the index on `ContentHash` and fetch every row out of order: 0.46 to 0.52 s for the
+  100,000 rows against 0.10 s read in the table's own order. It now says `NOT INDEXED`.
+* **A page of 100 photos, no filter:** median 4.8, 5.4 and 8.4 ms at the start, the middle
+  and the end; 95 in 100 within 6.8, 7.5 and 10.6 ms (v0.1: median 2.6 to 2.9 ms, 95 in 100
+  within 3.5 to 4.4 ms). **Worse than v0.1 by 2 to 6 ms, and the last page is at the 10 ms
+  target, not under it.** The page now carries the count of photos and leaves out the RAW
+  behind a pair, and the catalog is larger (8.5 has the same figures read straight from
+  the catalog). It is not changed for v0.2: a page still arrives well inside a frame or
+  two, and the one way to make it a lookup, the kept list that filters use, costs a walk
+  of the library after every write, which is when a first scan is showing its photos.
+  (These are the CPU runs; the two NPU runs gave medians of 4.5, 5.5 and 8.2 ms and 95 in
+  100 within 5.8, 10.5 and 13.1 ms at worst, on a machine that was also doing other work.)
+* **A page of 100 with a filter** (one camera of 19,589 photos, at its start, middle and
+  end; one year of days; PNG only): median 0.6 to 0.8 ms, 95 in 100 within 1.1 ms, once
+  the filter's list is kept (8.5 has the first page after a change: 12 to 28 ms).
+* **Search by description, NPU:** 60 different descriptions, median 8.0 ms and 95 in 100
+  within 10.9 ms, of which the engine counts 7.1 and 8.5 (v0.1: 6.3 and 7.7 ms as the
+  client saw them); the same 60 again, from the cache, median 4.9 ms and 95 in 100 within
+  7.6 ms (v0.1: 4.1 and 4.7 ms). With a date range, from the cache: median 2.2 ms, 95 in
+  100 within 2.6 ms. By a photo: median 4.8 ms, 95 in 100 within 6.3 ms. That was with the
+  compiled models v0.1 left, as an upgraded computer has them. With them deleted, the NPU
+  compiled both again in about 10 s at the first search, and the same run gave 7.4 and
+  8.9 ms, 4.9 and 5.7 ms from the cache: the same within what this machine varies by.
+  ONNX Runtime calls the compiled models "supported but suboptimal" either way, fresh or
+  old, so that warning is not about the upgrade.
+* **Search by description, CPU:** 60 different descriptions, median 31.6 ms and 95 in 100
+  within 36.6 ms, of which the engine counts 30.5 and 35.2; the same 60 again, from the
+  cache, median 5.5 ms and 95 in 100 within 6.5 ms (v0.1 on the NPU: 4.1 and 4.7 ms). With
+  a date range, from the cache: median 1.7 ms, 95 in 100 within 2.6 ms. By a photo: median
+  5.1 ms, 95 in 100 within 5.5 ms (v0.1: 95 in 100 within 4.4 ms). A search now also asks
+  the index of names, which is the millisecond or so more.
+* **Search by name** (the whole search, words already in the cache): a file's name
+  ("IMG_004242", one photo by name) median 14.6 ms, 95 in 100 within 17.1 ms; a word in
+  thousands of names ("2018", "screenshot", "2019-06"; 60 of the 120 answered are by name)
+  median 8.2 to 9.4 ms, 95 in 100 within 11.7 ms; words in no name, 4.0 to 4.7 ms.
+* **Finding album photos again** (`MarkedPhotoStore.Reattach`, `measure-reattach`, a
+  made-up catalog of 100,000 photos with 20,000 in one album): 97 ms after a scan that
+  lost nothing; 1.0 s when their folder was removed and added again; 1.3 s when the same
+  files turned up in another folder; 1.2 s when they are gone and stay gone, which is paid
+  after every scan until they return. **This last case was found to be far slower and was
+  fixed** before these figures: it took 210 s for 4,000 lost photos in a catalog of
+  20,000, with the catalog's only writer held, because one of its three questions asked
+  for every lost photo whether anything on its drive still waited to be hashed, and
+  walked the drive's rows each time (89 ms a photo at 100,000). It is now asked once.
+* **Not measured for v0.2:** ingestion from an empty catalog (on battery the engine rests
+  between photos, so the time would not stand beside sprint 12's 13 min 9 s on mains
+  power), memory, and anything on mains power; and what sprint 12 left out (above).
 
 Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
 
@@ -193,6 +274,23 @@ license allows any use, made by `scripts/fetch-recall-set.ps1`; it stays out of 
   right ones, and a wrong photo at the end of a sorted list costs less than a right one that
   cannot be found. COCO marks an object however small it is, so some of what is hidden is a
   thing hardly to be seen.
+* **With names searched too** (F2.1, #149), measured 2026-12-31 on the X2 Elite, CPU
+  (`measure-recall --names`). The same 6,398 sentences, answered as the engine answers
+  them in v0.2: the photos are in a catalog under their own file names, what the pictures
+  give (at most 120, none under 0.05) is merged with what the names give by the engine's
+  own merge (`SearchService.ByName`), and the pictures alone are cut the same way beside it.
+
+  | | first | first 10 | first 120 |
+  |---|---|---|---|
+  | Pictures alone | 67.8% | 95.3% | 99.7% |
+  | With names | 67.8% | 95.3% | 99.7% |
+
+  **No worse: the same.** Names found something in none of the 6,398 searches, because
+  every word of what is typed has to be in a photo's names for a name to find it, and a
+  sentence that describes a picture is not in a file's name. These photos are named by
+  number, in one folder. A library whose folders are named in words ("beach 2019") can
+  have names join a short search ("beach"), which is what they are for; that case is not
+  in this figure.
 * **What this does not say.** The set is small: the more photos, the more of them compete for
   the first places, so these figures are for comparing models and changes over this set and
   not a promise for a library of 100,000. A common word there has far more right photos than
@@ -629,8 +727,7 @@ person turns it on. This is a fourth, so each part of it was the owner's to deci
 * **Failure.** No network, a refused request, a rate limit, an answer that is not what
   was expected: logged, and nothing on screen unless the person pressed **Look now**,
   which then says that it could not look.
-* **The Android app** does not ask GitHub. It is not on the releases (no signing key), and
-  the phone already talks to the paired computer, which tells it which version of the
+* **The Android app** does not ask GitHub. The phone already talks to the paired computer, which tells it which version of the
   phone app goes with it; the phone needs no internet access for this. The phone already
   says when the computer's NeonSift is older than it; the two notices are one notice now
   ("In the Android app", below).
@@ -695,9 +792,10 @@ one more request to the paired computer for that version each time Photos is ope
   the host says the screens are in an app on a paired device (`HostContext.App`, which the
   Android app sets and nothing else does). A browser runs the computer's own screens and
   is told nothing.
-* **Where it leads.** The app is not published (no signing key), so **How to get it**
-  opens the user guide's section on the phone app in the browser; the app downloads and
-  installs nothing. When the app is published that link is the one thing to change.
+* **Where it leads.** **How to get it** opens the user guide's section on the phone app in
+  the browser, which says where the signed APK is (the release page, 11.8); the app
+  downloads and installs nothing. It was written when the app was not published, and is
+  left as it is: the guide is one step from the download and says how to install it.
 * **The switch** is on the app's About screen, with its promise: the app asks nothing of
   the internet for this. It is **on until turned off** and is not asked about first, which
   is where it differs from Windows: the question there is asked because a look sends a
@@ -1665,7 +1763,9 @@ name is not mistaken for it. "Content" is `ContentHash`, an `XxHash128` over the
 not cryptographic, but two different photos sharing one by accident is not a practical risk. A row belongs to at most one marked photo. A marked photo in no
 album and under no tag is dropped. Known limits: a photo both moved *and* edited while its
 folder was not watched is not found, and another photo put at the same path, with the first
-nowhere to be found, is taken to be the first one edited.
+nowhere to be found, is taken to be the first one edited. Whether a drive still has files
+to hash is asked once for the run, not once for each lost photo; 5.2 has what it costs with
+20,000 photos lost at once (about a second).
 
 **Filters over the whole library** (v0.2, `008_photo_filters.sql`, `PhotoFilterRules`,
 `FilteredLists`). A filter is volumes, a folder with everything in it, cameras, file types
@@ -2970,8 +3070,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * **Checked in sprint 12, X2 Elite:** the arm64 MSI is 150 MB for a 558 MB folder of 634
      files; unpacked with `msiexec /a` it holds every file, and the unpacked app starts,
      starts its engine and stops it. The owner then installed it on a clean
-     machine as a fresh user (28 December 2026). **No record of a check:** an upgrade over an
-     older version, a removal, and the x64 MSI (CI builds it).
+     machine as a fresh user (28 December 2026). An upgrade over v0.1 and a removal were tried
+     for v0.2 (11.14). **No record of a check:** the x64 MSI on an Intel or AMD PC (CI
+     builds it).
    * **The firewall:** turning on access from other devices makes Windows ask, once, whether
      NeonSift may be reached on private networks; saying no leaves the phone unable to
      connect, and the guide says where to change the answer. From v0.2 the Devices screen
@@ -2980,7 +3081,17 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * **The Android app** is not on the v0.1 release: an APK people install has to be signed
      with a key that is kept safe and used for every later version, and that key does not
      exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release`); a Release build is what was tried on the phone in sprint 11, on
-     Android 17 only.
+     Android 17 only. **From v0.2 it is on the release**, as `NeonSift-<version>.apk`.
+     The owner made the key on 31 December 2026 and keeps it; the repository's secrets hold
+     a copy (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`)
+     and the repository itself holds none of it. `release.yml` builds the app in Release,
+     signs it, and adds it and its SHA-256 sum to the draft; run by hand with a tag, it
+     adds the app to a release that tag already has. Android's own version number comes
+     from `NeonSiftVersion` (0.2.0 is 200), so a later version installs over an earlier
+     one. Losing the key means no installed copy can be updated: every phone would
+     uninstall and pair again. The app is in no store. Checked on the X2 Elite with a
+     throwaway key made for the check: the signed APK verifies (`apksigner verify`) and
+     says version 0.2.0, number 200; the workflow itself first runs after it is merged.
    * **The version** is set once, `NeonSiftVersion` in `Directory.Build.props`; the engine,
      both apps and the installer read it. `release.yml` runs on a `v*` tag, checks the tag
      against it, builds both installers and leaves a draft release for a person to publish.
@@ -3138,9 +3249,18 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        leaves the data folder. The data folder was a test folder named by
        `Engine__DataDirectory`, not the default one: v0.1 refuses a catalog a newer engine
        has opened, as the owner's had been.
-     * *Not tried yet:* the installer opened by hand over a running v0.1, and what it asks
-       then; a phone connecting again after the upgrade with the token it had; an upgrade
-       with access from other devices turned on; the installer CI builds; x64. Narrator,
+     * *The owner's trial, reported 2026-12-31 (#179):* the owner installed 0.2.0 over v0.1
+       and removed it, and reported that each line of the issue held: the catalog,
+       thumbnails, search model, paired devices and settings were kept; the start after the
+       upgrade said what it was doing; removal left the data folder and nothing else; and
+       the release notes say the x64 installer is untested on an Intel or AMD PC. What is
+       written here is that report and no more: which installer was used (the one built on
+       the machine or the one CI built), the machine and the Windows account, and how long
+       the first start took were not given. On the 100,000-photo catalog the first start of
+       0.2.0 answers after 7.3 s (5.2).
+     * *Not tried yet, or not reported:* what the installer asks when opened by hand over a
+       running v0.1; a phone connecting again after the upgrade with the token it had; an
+       upgrade with access from other devices turned on; the installer CI builds; x64. Narrator,
        high contrast, text size and keyboard only by a person. The questions above under
        "to be settled before the switch" are still the owner's.
    * It leaves the map (11.12) without a web view on Windows; the spike looks for a native map

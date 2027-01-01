@@ -48,7 +48,7 @@ software is used. NeonSift does not ask them to send anything and gives them no 
 
 ## Install
 
-Download the installer for your computer from the release page: `NeonSift-<version>-arm64.msi`
+Download the installer for your computer from the [release page](https://github.com/mikelor/NeonSift/releases/latest): `NeonSift-<version>-arm64.msi`
 for a Snapdragon computer, `NeonSift-<version>-x64.msi` for an Intel or AMD one. Open it.
 It installs for you alone and does not ask for an administrator.
 
@@ -140,7 +140,8 @@ In the Windows app:
   a double-click.
 * **Show in Explorer** opens the photo's folder with the file selected, **Open** opens the
   original in its own program, and **Copy** copies the file, to paste in Explorer or
-  another program. NeonSift itself never changes the file.
+  another program. A photo, or several selected ones, can also be dragged to Explorer or
+  another program, which copies the files. NeonSift itself never changes the file.
 * To select photos, point at one and press the round tick in its corner. Ctrl with a click
   does the same; Shift with a click selects from the photo you ticked last to this one; and
   Ctrl+A selects all of them. With the keyboard, Space selects the photo you are on and Shift
@@ -158,7 +159,7 @@ In the Windows app:
 ### Show only some of them
 
 You can narrow what you see by the days photos were taken, the drive and the folder they are
-in, the camera and the kind of file. This works with or without a search, and before you have
+in, the camera, the kind of file and your tags. This works with or without a search, and before you have
 the search model.
 
 In the Windows app the filters are a toolbar under the search box, always there: **Taken**,
@@ -172,7 +173,7 @@ filters. Escape in the search box clears the words you typed and keeps your filt
 On a phone or in a browser, **Filters**, beside the search box, opens the same choices, with
 the drives offered when you have more than one.
 
-You can tick several drives, cameras or file types. Two cameras show the photos from either
+You can tick several drives, cameras, file types or tags. Two cameras show the photos from either
 one; a camera and a file type show only the photos that match both. Choosing a second drive
 takes the folder away, because a folder is on one drive.
 
@@ -226,7 +227,7 @@ In the Windows app:
 * **Albums**, at the top of the window, shows your albums by name, each with its newest
   photo and how many it holds. **New album** makes an empty one. Select an album to open it.
 * **An open album** is the same grid as Photos: you can search in it, filter it by date,
-  drive, camera and file type, open a photo and select photos. The arrow at its top left goes back to the albums. To take photos
+  drive, folder, camera, file type and tag, open a photo and select photos. The arrow at its top left goes back to the albums. To take photos
   out, select them and choose **Take out**; they stay in your library.
 * **To rename or delete an album**, use **Album** above its photos, or the right mouse
   button on it in the list (F2 and Delete with the keyboard). Deleting asks first and says
@@ -333,7 +334,8 @@ what is in the pictures was not searched.
 
 From an open photo, **Find similar photos** searches by the picture itself.
 
-**Back** returns to your last search or filters, and closes a photo if one is open. In a
+**Back** returns to your last search or filters, and closes a photo if one is open;
+**Forward** goes the other way (Alt with the left and right arrow keys). In a
 browser you can bookmark a search. That also means a browser keeps your searches in its
 history, like any page you visit; NeonSift itself keeps no record of them, and a private window
 leaves none.
@@ -438,17 +440,23 @@ from the catalog by itself.
 
 You can look through the library from an Android phone on the same Wi-Fi network.
 
-There are two ways. Any phone, tablet or other computer can use its **browser**: choose
-**A browser** when you show a pairing code and open the address it gives. The **NeonSift
-app for Android** is not among the v0.1 downloads yet; it is built from the source (the
-README says how), and the steps below are for it.
+The installed Windows app answers the **NeonSift app for Android**. Get it from the
+[release page](https://github.com/mikelor/NeonSift/releases/latest): on the phone, download
+the file whose name ends in `.apk` and open it. It is in no store, so Android asks once
+whether files from your browser may be installed; say yes for this one. A later version is
+installed the same way, over the one you have. (A copy built from the source is signed
+with another key: uninstall it first, and pair again.) The steps below are for the app. A
+**browser** on a phone, a tablet or another computer can look through the
+library too, but only when NeonSift is run from the source with its web host (the README
+says how); the installed app does not serve browsers. Where this guide says "in a
+browser", it means that.
 
 1. On the computer, open **Settings**, then **Devices**, and turn on **access from other devices**. NeonSift
    restarts its engine, which takes a few seconds. If Windows asks whether to allow
    NeonSift on your network, allow it for private networks. **Devices** then says whether
    Windows Firewall lets a phone through on the network the computer is on; see below if it
    does not.
-2. Choose **Show a pairing code**, then **The NeonSift app**. A square code appears.
+2. Choose **Show a pairing code**. A square code appears.
 3. On the phone, open the camera, point it at the square and open the link it offers. The
    NeonSift app opens and asks whether to pair with that computer. Choose **Pair**.
    On Android 17 the phone first asks whether NeonSift may reach devices on your network;
@@ -556,7 +564,9 @@ With the switch off nothing is asked of GitHub, and **Look now** is not there.
 The phone app does not ask GitHub at all. It learns from your computer which version goes
 with it; see [The phone app and other devices](#the-phone-app-and-other-devices).
 
-It also lists every piece of software NeonSift is built from, with who published it and
+### What NeonSift is built from
+
+**About** also lists every piece of software NeonSift is built from, with who published it and
 under what license. Choose one to read its license there; **Find a package** narrows the
 list. The texts are inside NeonSift, so they can be read with no connection. The search
 model and the Snapdragon NPU's software are listed apart, because they are not part of
@@ -580,14 +590,15 @@ Explorer's address bar):
 | `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's license for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine and the app reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
+| `update-check.json` | Whether NeonSift may look for a newer version, when it last looked, and a version you said "not this version" to |
 | `lan-certificate.pfx` | The certificate other devices recognize your computer by |
 
 As a guide to size: 100,000 photos need about 7 GB here, most of it the small copies,
 plus the model.
 
 **What to back up.** Your photos, which are not in this folder and which NeonSift never
-changes; and the file from **Export albums and tags…** (see *Keeping your albums and tags
-safe*). The rest of this folder can be made again: the catalog and the small copies by
+changes; and the file from **Export albums and tags…** (see [Keeping your albums and tags
+safe](#keeping-your-albums-and-tags-safe)). The rest of this folder can be made again: the catalog and the small copies by
 adding your folders, which takes as long as it did the first time, and the model by
 downloading it. Paired devices have to be paired again. Backing up the whole folder while
 NeonSift is closed keeps all of it, and is the quicker way back when you have room for it.
