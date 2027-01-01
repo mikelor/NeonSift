@@ -727,8 +727,7 @@ person turns it on. This is a fourth, so each part of it was the owner's to deci
 * **Failure.** No network, a refused request, a rate limit, an answer that is not what
   was expected: logged, and nothing on screen unless the person pressed **Look now**,
   which then says that it could not look.
-* **The Android app** does not ask GitHub. It is not on the releases (no signing key), and
-  the phone already talks to the paired computer, which tells it which version of the
+* **The Android app** does not ask GitHub. The phone already talks to the paired computer, which tells it which version of the
   phone app goes with it; the phone needs no internet access for this. The phone already
   says when the computer's NeonSift is older than it; the two notices are one notice now
   ("In the Android app", below).
@@ -793,9 +792,10 @@ one more request to the paired computer for that version each time Photos is ope
   the host says the screens are in an app on a paired device (`HostContext.App`, which the
   Android app sets and nothing else does). A browser runs the computer's own screens and
   is told nothing.
-* **Where it leads.** The app is not published (no signing key), so **How to get it**
-  opens the user guide's section on the phone app in the browser; the app downloads and
-  installs nothing. When the app is published that link is the one thing to change.
+* **Where it leads.** **How to get it** opens the user guide's section on the phone app in
+  the browser, which says where the signed APK is (the release page, 11.8); the app
+  downloads and installs nothing. It was written when the app was not published, and is
+  left as it is: the guide is one step from the download and says how to install it.
 * **The switch** is on the app's About screen, with its promise: the app asks nothing of
   the internet for this. It is **on until turned off** and is not asked about first, which
   is where it differs from Windows: the question there is asked because a look sends a
@@ -3080,7 +3080,17 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * **The Android app** is not on the v0.1 release: an APK people install has to be signed
      with a key that is kept safe and used for every later version, and that key does not
      exist yet. It is built from source (`dotnet build src/NeonSift.Maui -c Release`); a Release build is what was tried on the phone in sprint 11, on
-     Android 17 only.
+     Android 17 only. **From v0.2 it is on the release**, as `NeonSift-<version>.apk`.
+     The owner made the key on 31 December 2026 and keeps it; the repository's secrets hold
+     a copy (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`)
+     and the repository itself holds none of it. `release.yml` builds the app in Release,
+     signs it, and adds it and its SHA-256 sum to the draft; run by hand with a tag, it
+     adds the app to a release that tag already has. Android's own version number comes
+     from `NeonSiftVersion` (0.2.0 is 200), so a later version installs over an earlier
+     one. Losing the key means no installed copy can be updated: every phone would
+     uninstall and pair again. The app is in no store. Checked on the X2 Elite with a
+     throwaway key made for the check: the signed APK verifies (`apksigner verify`) and
+     says version 0.2.0, number 200; the workflow itself first runs after it is merged.
    * **The version** is set once, `NeonSiftVersion` in `Directory.Build.props`; the engine,
      both apps and the installer read it. `release.yml` runs on a `v*` tag, checks the tag
      against it, builds both installers and leaves a draft release for a person to publish.

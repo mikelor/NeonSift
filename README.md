@@ -192,7 +192,11 @@ app. It then shows the computer's certificate fingerprint; pair only if it is th
 **Remove** on the computer's **Devices** takes the phone's access away at once, and
 **Settings**, **Engine** in the app has **Forget this computer**.
 
-To build it and put it on a phone attached with USB or wireless debugging:
+A signed copy is on the [release page](https://github.com/mikelor/NeonSift/releases/latest)
+as an `.apk`: download it on the phone and open it. It is in no store.
+
+To build it and put it on a phone attached with USB or wireless debugging (a copy built
+this way is signed with a development key, and a released one will not install over it):
 
 ```powershell
 dotnet build src/NeonSift.Maui -t:Run

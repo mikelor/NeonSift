@@ -1,16 +1,27 @@
 name: Release
 
-# Runs when a version tag is pushed. Builds the Windows installers and puts them on a
-# DRAFT release with their SHA-256 sums: a person reads the draft and publishes it by hand.
-# Nothing here signs anything (there is no certificate), and the Android app is not built
-# (it needs a signing key that is kept nowhere yet); see docs/ARCHITECTURE_AND_PDD.md 11.
+# Runs when a version tag is pushed. Builds the Windows installers and the Android app and
+# puts them on a DRAFT release with their SHA-256 sums: a person reads the draft and
+# publishes it by hand. The installers are not signed (there is no certificate). The
+# Android app is signed with the owner's key, which is kept in the repository's secrets
+# and nowhere in the repository; see docs/ARCHITECTURE_AND_PDD.md 11.
+#
+# Run by hand with a tag, it builds the Android app of that tag alone and adds it to the
+# release the tag already has, for a release made before the app was built here.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of an existing release to add the Android app to (v0.2.0)
+        required: true
+        type: string
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -18,6 +29,7 @@ permissions:
 jobs:
   installer:
     name: Installer (${{ matrix.rid }})
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -46,9 +58,67 @@ jobs:
           path: artifacts/installer/*.msi
           if-no-files-found: error
 
+  android:
+    name: Android app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: '21'
+      - name: The tag and the version in Directory.Build.props agree
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.NeonSiftVersion
+          $tag = $env:TAG.TrimStart('v')
+          if (-not ($version -eq $tag -or $version.StartsWith("$tag."))) {
+            throw "Tag $env:TAG does not match NeonSiftVersion $version."
+          }
+          "NEONSIFT_VERSION=$version" >> $env:GITHUB_ENV
+      - name: The Android workload and the parts of the Android SDK the app needs
+        shell: pwsh
+        run: |
+          dotnet workload install maui-android
+          dotnet build src/NeonSift.Maui -f net11.0-android -t:InstallAndroidDependencies `
+            "-p:AndroidSdkDirectory=$env:ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+      - name: Build and sign
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if (-not $env:KEYSTORE_BASE64 -or -not $env:KEYSTORE_PASSWORD -or -not $env:KEY_ALIAS) {
+            throw "The signing key is not in the repository's secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)."
+          }
+          # The key is written outside the checkout and is gone with the runner. The build
+          # reads the password from the environment, so it is in no command line or log.
+          $keystore = Join-Path $env:RUNNER_TEMP 'release.keystore'
+          [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:KEYSTORE_BASE64))
+          dotnet publish src/NeonSift.Maui -c Release -f net11.0-android -o artifacts/apk `
+            -p:AndroidPackageFormats=apk -p:AndroidKeyStore=true `
+            "-p:AndroidSigningKeyStore=$keystore" "-p:AndroidSigningKeyAlias=$env:KEY_ALIAS" `
+            -p:AndroidSigningKeyPass=env:KEYSTORE_PASSWORD -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD
+          if ($LASTEXITCODE -ne 0) { throw "The Android app did not build." }
+          Remove-Item $keystore
+          New-Item -ItemType Directory -Force artifacts/android | Out-Null
+          Copy-Item artifacts/apk/app.neonsift-Signed.apk "artifacts/android/NeonSift-$env:NEONSIFT_VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: artifacts/android/*.apk
+          if-no-files-found: error
+
   draft-release:
     name: Draft release
-    needs: installer
+    if: github.event_name == 'push'
+    needs: [installer, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,10 +131,9 @@ jobs:
       - name: Create the draft with the installers and their sums
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           cd out
-          sha256sum *.msi > SHA256SUMS.txt
+          sha256sum *.msi *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # The notes file is named for the tag; a tag written out in full (v0.1.0) also
           # finds the notes of its short form (v0.1.md).
@@ -73,7 +142,33 @@ jobs:
             notes="../docs/release-notes/${TAG%.0}.md"
           fi
           if [ -f "$notes" ]; then
-            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --notes-file "$notes" *.msi SHA256SUMS.txt
+            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --notes-file "$notes" *.msi *.apk SHA256SUMS.txt
           else
-            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --generate-notes *.msi SHA256SUMS.txt
+            gh release create "$TAG" --draft --verify-tag --title "NeonSift $TAG" --generate-notes *.msi *.apk SHA256SUMS.txt
           fi
+
+  add-android-app:
+    name: Add the Android app to the release
+    if: github.event_name == 'workflow_dispatch'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Add it, and its sum to the sums the release has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out
+          gh release download "$TAG" --pattern SHA256SUMS.txt
+          # An earlier run's line for the app goes, so the file never names it twice.
+          grep -v '\.apk$' SHA256SUMS.txt > sums.txt || true
+          sha256sum *.apk >> sums.txt
+          mv sums.txt SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" *.apk SHA256SUMS.txt --clobber

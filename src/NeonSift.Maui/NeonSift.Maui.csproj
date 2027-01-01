@@ -22,7 +22,10 @@
     <ApplicationTitle>NeonSift</ApplicationTitle>
     <ApplicationId>app.neonsift</ApplicationId>
     <ApplicationDisplayVersion>$(NeonSiftVersion)</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <!-- Android's own count of versions, which only has to rise from one release to the
+         next: 0.2.0 is 200, 1.4.12 is 10412. Anything after a hyphen is not counted. -->
+    <_NeonSiftNumbers>$(NeonSiftVersion.Split('-')[0])</_NeonSiftNumbers>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(_NeonSiftNumbers.Split('.')[0]), 10000)), $([MSBuild]::Multiply($(_NeonSiftNumbers.Split('.')[1]), 100)))), $(_NeonSiftNumbers.Split('.')[2])))</ApplicationVersion>
 
     <!-- Android 8.0. Nothing older is tested, and the phone app is new: no one is left behind. -->
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
