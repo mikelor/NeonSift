@@ -198,11 +198,14 @@ internal sealed partial class SearchIndex(
         var hashBuffer = new byte[16];
 
         // julianday counts from noon, so half a day is added before the fraction is dropped.
+        // NOT INDEXED: nearly every row is wanted, and SQLite otherwise walks the index on
+        // ContentHash and fetches each row out of order, which took four times as long over
+        // 100,000 photos (design 5.2).
         using (var command = connection.Command(
             $"""
             SELECT AssetId, ContentHash, VolumeId, CAST(julianday(substr(CapturedAt, 1, 10)) + 0.5 AS INTEGER),
                    {AssetStore.CameraName}, MediaType, RelativePath
-            FROM Assets
+            FROM Assets NOT INDEXED
             WHERE PipelineState = @searchable AND ContentHash IS NOT NULL AND {PairStore.Shown};
             """, transaction))
         {
