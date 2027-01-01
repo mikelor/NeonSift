@@ -9,6 +9,29 @@
 <main class="ns-main ns-about">
     <h1 class="ns-about-title"><PulsingMark /> NeonSift: Local Photo Library</h1>
     <p>Version @LicenseInventory.Version</p>
+    @if (HostContext?.App is not null)
+    {
+        @* Only in the app on a paired device: whether it says when it and the computer differ. *@
+        <section class="ns-section ns-about-versions" aria-labelledby="ns-about-versions">
+            <h2 id="ns-about-versions">@PairedVersions.Switch</h2>
+            <p>@PairedVersions.Promise</p>
+            <p>
+                @if (_saysVersions)
+                {
+                    <button type="button" class="ns-button" aria-pressed="true" @onclick="() => SayVersions(false)">@PairedVersions.TurnOff</button>
+                }
+                else
+                {
+                    <button type="button" class="ns-button ns-button-primary" aria-pressed="false" @onclick="() => SayVersions(true)">@PairedVersions.TurnOn</button>
+                    <span class="ns-muted">@PairedVersions.WhileOff</span>
+                }
+            </p>
+            @if (_versionsNotKept)
+            {
+                <p class="ns-error" role="alert">@PairedVersions.NotKept</p>
+            }
+        </section>
+    }
     <p>
         Your photos, the catalog and your searches stay on your own computer. NeonSift has no account and no telemetry,
         and it downloads only what you ask it to.
@@ -121,13 +144,45 @@
     private bool _showBuild;
     private string? ModelState;
     private string? NpuState;
+    private bool _saysVersions = true;
+    private bool _versionsNotKept;
 
     /// <summary>Supplied by the host. Only the engine's own machine is told where the two downloads stand.</summary>
     [CascadingParameter]
     public HostContext? HostContext { get; set; }
 
+    private void SayVersions(bool on)
+    {
+        if (HostContext?.App is not { } app)
+        {
+            return;
+        }
+
+        try
+        {
+            _saysVersions = PairedVersions.IsOn(app.Choices.Change(choices => choices with { Enabled = on }));
+            _versionsNotKept = false;
+        }
+        catch (IOException)
+        {
+            _versionsNotKept = true;
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        if (HostContext?.App is { } app)
+        {
+            try
+            {
+                _saysVersions = PairedVersions.IsOn(app.Choices.Read());
+            }
+            catch (IOException)
+            {
+                // Shown as on, which is what it is until a choice is kept.
+            }
+        }
+
         if (HostContext is not { IsOnEngineMachine: true })
         {
             return;

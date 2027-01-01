@@ -1,0 +1,73 @@
+@inject INeonSiftClient Client
+
+@* In the app on a paired device, and nowhere else: a line when this app and the computer's
+   NeonSift are different versions, saying which of the two is behind (F2.20, #212). The
+   computer gives its version as it always has; nothing is asked of the internet, and
+   nothing is downloaded or installed. "How to get it" opens the guide in the browser. *@
+@if (_notice is { } notice)
+{
+    <aside class="ns-offer ns-version-notice" aria-labelledby="ns-version-notice-heading">
+        <p>
+            <strong id="ns-version-notice-heading">@notice.Headline</strong>
+            @notice.Detail
+        </p>
+        <p class="ns-offer-actions">
+            @if (notice.AppIsOlder)
+            {
+                <a class="ns-button ns-button-primary" href="@PairedVersions.Guide" target="_blank" rel="noopener">@PairedVersions.HowToGetIt</a>
+            }
+            <button type="button" class="ns-button ns-button-quiet" @onclick="NotThisVersion">@PairedVersions.NotThisVersion</button>
+        </p>
+    </aside>
+}
+
+@code {
+    private PairedNotice? _notice;
+
+    /// <summary>Supplied by the host. Only an app on a paired device has a version of its own to compare.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HostContext?.App is not { } app)
+        {
+            return;
+        }
+
+        try
+        {
+            // Read before asking: with the switch off the computer is not asked for this either.
+            var choices = app.Choices.Read();
+            if (!PairedVersions.IsOn(choices))
+            {
+                return;
+            }
+
+            var system = await Client.GetSystemInfoAsync();
+            _notice = PairedVersions.Notice(app.Version, system.Version, app.Choices.Read());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException or System.Text.Json.JsonException or IOException)
+        {
+            // A notice, not a report: a computer that does not answer is said elsewhere.
+            _notice = null;
+        }
+    }
+
+    private void NotThisVersion()
+    {
+        if (_notice is { } notice && HostContext?.App is { } app)
+        {
+            try
+            {
+                app.Choices.Change(choices => choices with { Skipped = notice.Computer.ToString() });
+            }
+            catch (IOException)
+            {
+                // Not remembered, then: it is said again next time, which is the harmless way to be wrong.
+            }
+        }
+
+        _notice = null;
+    }
+}
