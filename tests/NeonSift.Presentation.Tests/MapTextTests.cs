@@ -11,6 +11,7 @@ public sealed class MapTextTests
     [InlineData("internet address")]
     [InlineData("the name NeonSift with a link to its project page")]
     [InlineData("which parts of the map")]
+    [InlineData("where a photo was taken asks for the map around that place")]
     public void What_is_sent_and_to_whom_is_said_before_the_yes(string said) =>
         Assert.Contains(said, MapText.WhatIsSent(Map(isOn: false)), StringComparison.Ordinal);
 

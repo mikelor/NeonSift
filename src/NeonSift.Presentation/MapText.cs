@@ -16,7 +16,8 @@ public static class MapText
     public static string WhatIsSent(MapSetup map) =>
         $"The map's pictures come from {Whose(map)}, fetched as you look around. It sees your computer's internet address, " +
         "the name NeonSift with a link to its project page, and which parts of the map are asked for, so roughly where you " +
-        "look, and close up which street. Your photos, their places and their number are never sent.";
+        "look, and close up which street. Going to where a photo was taken asks for the map around that place. Your photos, their " +
+        "exact positions and their number are never sent.";
 
     /// <summary>Said where another server is chosen.</summary>
     public const string AnotherServer =

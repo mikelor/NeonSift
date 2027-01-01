@@ -2901,7 +2901,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *Photos near here*, on an open photo with a position, goes to the map around it at zoom 14, a few miles across, with the place
     ringed. The map then has every photo on it: the search is set aside, *Back* on the map brings it again, and Photos still has it, with the
     photo still open, whatever other screens were looked at on the way, unless something was searched for on the map meanwhile (`SharedSearch`). With the map's pictures off, the question or the line over the map
-    leads to turning them on. With them on, the tiles around the photo are asked for, as when the person zooms in there.
+    leads to turning them on. With them on, the tiles around the photo are asked for, as when the person zooms in there; the question says that (11.12).
   * *Photos in view* is a switch, kept in `map-strip-follows.txt` in the data folder. While it is on, the strip holds the
     photos in view and says how many, a quarter of a second after the map comes to rest. Choosing one rings its place and does not move the map. A
     group that is opened takes the strip's place until it is closed; moving the map by hand closes one that is in the strip. The photo chosen stays chosen
@@ -3375,8 +3375,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    * *Off until turned on.* Until the person at the computer says yes, no request is made. The
      question says first what is sent and to whom: the computer's internet address, NeonSift's
      name with a link to its project page, and which tiles, which tells roughly where the person looks, and at a close zoom which
-     street. Never a photo, a position or a count. The map opens on the world and not on the
-     photos, so that turning it on does not by itself tell where they were taken.
+     street; and that going to where a photo was taken asks for the map around that place. Never a photo, an exact position or a count. The map opens on the world and not on the
+     photos, so that turning it on does not by itself tell where they were taken. *Photos near here* (section 9)
+     does go to such a place, so the question says so (the owner, 2027-01-01), and whoever said yes before it did is asked again.
    * *The engine fetches and keeps the tiles*, and the Windows app, browsers and phones ask only
      the engine. So there is one switch and one store, a phone needs no internet access, and a map
      file on the disk could take the server's place later with no change to a screen.

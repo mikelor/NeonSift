@@ -89,7 +89,10 @@ public sealed class MapTilesTests : IDisposable
     public async Task A_yes_to_other_terms_is_not_a_yes_to_these()
     {
         await On().GetAsync(Key(), Token);
-        File.WriteAllLines(_data.Combine(MapConsent.FileName), ["2027-01-01T00:00:00Z", "something-else", MapServer.OpenStreetMap.Address]);
+        var note = _data.Combine(MapConsent.FileName);
+        var given = File.ReadAllLines(note);
+        given[1] = "internet-address-name-with-link-and-tiles-2027-01";     // those before the question named the map around a photo
+        File.WriteAllLines(note, given);
 
         var next = Tiles();
         next.CleanUp();

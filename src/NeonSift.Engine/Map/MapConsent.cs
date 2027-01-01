@@ -20,10 +20,11 @@ internal sealed class MapConsent(CatalogOptions catalog)
 
     /// <summary>
     /// What the person was told when they said yes: that the server sees the computer's internet
-    /// address, NeonSift's name with a link to its project page, and which pictures are asked for.
+    /// address, NeonSift's name with a link to its project page, and which pictures are asked for,
+    /// also those around the place a photo was taken at.
     /// Change this when what is sent changes, and everyone is asked again.
     /// </summary>
-    public const string TermsShown = "internet-address-name-with-link-and-tiles-2027-01";
+    public const string TermsShown = "internet-address-name-with-link-tiles-and-near-a-photo-2027-01";
 
     private readonly string _path = Path.Combine(catalog.DataDirectory, FileName);
     private readonly string _takenBack = Path.Combine(catalog.DataDirectory, TakenBackFileName);
