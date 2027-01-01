@@ -1,0 +1,95 @@
+<!-- A map: its pictures at the bottom, a button for each group of photos above them, and over both the zoom buttons and whose the map is. -->
+<UserControl x:Class="NeonSift.WindowsApp.PhotoMap"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="True" UseSystemFocusVisuals="True" FocusVisualMargin="2" TabFocusNavigation="Local">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="MarkerBrush" Color="#0B1220" />
+                    <SolidColorBrush x:Key="MarkerOverBrush" Color="#1E5A66" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="#F2FBFF" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="#5FD8E8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="MarkerBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MarkerOverBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MarkerTextBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                    <SolidColorBrush x:Key="MarkerRimBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- A hundred and more are on screen at once, so a marker is two elements and not a whole button's. -->
+            <Style x:Key="MarkerStyle" TargetType="Button">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="32" />
+                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Body" Background="{ThemeResource MarkerBrush}" BorderBrush="{ThemeResource MarkerRimBrush}" BorderThickness="2"
+                                    CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" />
+                                                <Setter Target="Body.BorderThickness" Value="3" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Body.Background" Value="{ThemeResource MarkerOverBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Foreground="{ThemeResource MarkerTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root" Background="{ThemeResource SurfaceBrush}">
+        <!-- Never shown. Its Style property is typed, and a style looked up by its key is not: that cast fails in the app as it is published. -->
+        <Button x:Name="MarkerSample" Style="{StaticResource MarkerStyle}" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+
+        <Grid x:Name="Surface" Background="Transparent" ManipulationMode="TranslateX,TranslateY,TranslateInertia,Scale,ScaleInertia">
+            <Canvas x:Name="Levels" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <Canvas x:Name="Markers" TabFocusNavigation="Once" XYFocusKeyboardNavigation="Enabled" />
+        </Grid>
+
+        <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" RowDefinitions="Auto,Auto" RowSpacing="12">
+            <!-- On ground of their own: a button lets what is behind it through, and a map is light. -->
+            <StackPanel HorizontalAlignment="Right" Margin="0,0,16,0" Spacing="4">
+                <Border Background="{ThemeResource GroundBrush}" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Button x:Name="ZoomIn" AutomationProperties.Name="Zoom in" ToolTipService.ToolTip="Zoom in (+)" Click="OnZoomIn" Width="40" Height="40" Padding="0">
+                        <FontIcon Glyph="&#xE710;" FontSize="14" />
+                    </Button>
+                </Border>
+                <Border Background="{ThemeResource GroundBrush}" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Button x:Name="ZoomOut" AutomationProperties.Name="Zoom out" ToolTipService.ToolTip="Zoom out (-)" Click="OnZoomOut" Width="40" Height="40" Padding="0">
+                        <FontIcon Glyph="&#xE738;" FontSize="14" />
+                    </Button>
+                </Border>
+            </StackPanel>
+
+            <!-- Whose the map is. In view for as long as the map is, which is what OpenStreetMap asks for: nothing is drawn over it. -->
+            <Border x:Name="Credit" Grid.Row="1" HorizontalAlignment="Right" Visibility="Collapsed" Background="{ThemeResource GroundBrush}" Padding="8,2">
+                <Grid>
+                    <HyperlinkButton x:Name="CreditLink" Padding="0" FontSize="12" Visibility="Collapsed" />
+                    <TextBlock x:Name="CreditText" FontSize="12" Foreground="{ThemeResource TextBrush}" Visibility="Collapsed" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

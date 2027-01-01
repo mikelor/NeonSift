@@ -1,0 +1,624 @@
+using System.Diagnostics;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using NeonSift.Contracts;
+using NeonSift.Presentation;
+using Windows.System;
+using Windows.UI.ViewManagement;
+
+namespace NeonSift.WindowsApp;
+
+/// <summary>
+/// A map of NeonSift's own, with no web view (design 11.12): pictures under buttons that stand for
+/// groups of photos. It asks whoever holds it for the pictures and is given the groups; it knows no address. How
+/// it moves, where it rests and which pictures are asked for when are in <c>NeonSift.Presentation</c>,
+/// where they are tested. Nothing runs while it is still: frames are taken only while something moves.
+/// </summary>
+public sealed partial class PhotoMap : UserControl
+{
+    /// <summary>A button is the dear part: a few hundred made at once would be seen as a stop.</summary>
+    private const int MadeAFrame = 16;
+
+    /// <summary>A screen of 3840 by 2160 shows about 170. Each is a quarter of a megabyte, and the engine has them all.</summary>
+    private const int KeptPictures = 250;
+
+    private readonly MapMotion _motion = new(new UISettings().AnimationsEnabled);
+    private readonly MapTileLine _line = new(TimeProvider.System);
+    private readonly Dictionary<int, Level> _levels = [];
+    private readonly Dictionary<MapTile, LinkedListNode<(MapTile Tile, BitmapImage Picture)>> _pictures = [];
+    private readonly LinkedList<(MapTile Tile, BitmapImage Picture)> _recent = new();
+    private readonly Dictionary<MapTile, CancellationTokenSource> _coming = [];
+    private readonly Dictionary<(string Id, int Turn), MapMarker> _markers = [];
+    private readonly Stack<MapMarker> _spare = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _again;
+    private List<(MapGroup Group, MapPoint At)> _groups = [];
+    private List<MapTile> _wanted = [];
+    private Func<MapTile, CancellationToken, Task<byte[]?>>? _source;
+    private MapViewport? _said;
+    private long _lastFrame;
+    private bool _framing;
+    private bool _stale;
+    private bool _watched = true;
+    private bool _whole;        // every picture in view was there when it was last drawn
+
+    public PhotoMap()
+    {
+        InitializeComponent();
+        AutomationProperties.SetName(this, MapText.Aloud);
+        _again = DispatcherQueue.CreateTimer();
+        _again.IsRepeating = false;
+        _again.Tick += (_, _) => Redraw();
+        Surface.ManipulationStarted += (_, _) => _motion.Hold();
+        Surface.ManipulationDelta += OnManipulated;
+        Surface.ManipulationCompleted += (_, _) =>
+        {
+            _motion.Release();
+            Redraw();
+        };
+        Surface.PointerWheelChanged += OnWheel;
+        Surface.DoubleTapped += (_, e) =>
+        {
+            var at = e.GetPosition(Surface);
+            _motion.ZoomBy(1, at.X, at.Y);
+            Redraw();
+        };
+        Surface.Tapped += (_, _) => Focus(FocusState.Pointer);
+        SizeChanged += (_, e) =>
+        {
+            Root.Clip = new RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
+            if (e.NewSize is { Width: > 0, Height: > 0 })
+            {
+                _motion.Size(e.NewSize.Width, e.NewSize.Height);
+                Redraw();
+            }
+        };
+        Unloaded += (_, _) =>
+        {
+            _again.Stop();
+            StopFrames();
+            Leave(_ => true);
+        };
+    }
+
+    /// <summary>A group was chosen: with the mouse, a finger, Enter or a screen reader.</summary>
+    internal event Action<MapGroup>? Chosen;
+
+    /// <summary>Another part of the world is shown, or at another zoom. Said once for each frame at most.</summary>
+    internal event Action<MapViewport>? Moved;
+
+    /// <summary>Whether the last picture asked for came. Said for each.</summary>
+    internal event Action<bool>? PictureCame;
+
+    /// <summary>Every picture in view is here. Said when that comes to be so.</summary>
+    internal event Action? Covered;
+
+    /// <summary>Something went wrong that nobody expected, for the log.</summary>
+    internal event Action<Exception>? WentWrong;
+
+    /// <summary>What is shown.</summary>
+    internal MapViewport View => _motion.View;
+
+    /// <summary>Whether anybody can see the map. While not, no picture is asked for, and none that failed is tried again.</summary>
+    internal bool IsWatched
+    {
+        get => _watched;
+        set
+        {
+            _watched = value;
+            if (value)
+            {
+                Redraw();
+            }
+            else
+            {
+                Leave(_ => true);
+            }
+        }
+    }
+
+    /// <summary>Opens where another map was, for the screen that takes that one's place when the engine starts again.</summary>
+    internal void OpenAt(MapViewport view) => _motion.OpenAt(view.Center, view.Zoom);
+
+    /// <summary>
+    /// Shows the map with the pictures of this source, or with none: the markers are then on plain
+    /// ground. The ones of a source before are gone from the screen and from memory.
+    /// </summary>
+    internal void UsePictures(Func<MapTile, CancellationToken, Task<byte[]?>>? source, int maxZoom)
+    {
+        Leave(_ => true);
+        _line.Forget();
+        _pictures.Clear();
+        _recent.Clear();
+        _levels.Clear();
+        Levels.Children.Clear();
+        _whole = false;
+        _source = source;
+        _motion.Limit(maxZoom);
+        Redraw();
+    }
+
+    /// <param name="credit">What the map has to say of whose it is; null for a map without pictures, which is nobody's.</param>
+    internal void ShowCredit(string? credit, string? address)
+    {
+        Credit.Visibility = credit is null ? Visibility.Collapsed : Visibility.Visible;
+        // An address that is none leaves the words, which are what has to be there.
+        var link = Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri : null;
+        CreditLink.Content = CreditText.Text = credit ?? "";
+        CreditLink.NavigateUri = link;
+        (CreditLink.Visibility, CreditText.Visibility) = link is null ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+    }
+
+    /// <summary>The groups to mark. A group that is there already keeps its button, and so the keyboard.</summary>
+    internal void Show(IReadOnlyList<MapGroup> groups)
+    {
+        _groups = [.. groups.Select(group => (group, MapPoint.From(group.Latitude, group.Longitude)))];
+        var now = groups.Select(group => group.Id).ToHashSet();
+        foreach (var key in _markers.Keys.Where(key => !now.Contains(key.Id)).ToArray())
+        {
+            PutAway(key);
+        }
+
+        Redraw();
+    }
+
+    /// <summary>Zooms until the group comes apart. False when it would not, however close.</summary>
+    internal bool Closer(MapGroup group)
+    {
+        var goes = _motion.Closer(group.Area);
+        Redraw();
+        return goes;
+    }
+
+    /// <summary>Puts the keyboard on a group's marker, or on the map when it is not in view.</summary>
+    internal void FocusOn(MapGroup? group)
+    {
+        var marker = group is null ? null : _markers.FirstOrDefault(each => each.Key.Id == group.Id).Value;
+        (marker ?? (Control)this).Focus(FocusState.Programmatic);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new PhotoMapPeer(this);
+
+    protected override void OnKeyDown(KeyRoutedEventArgs e)
+    {
+        base.OnKeyDown(e);
+        const double step = 120;
+        var onMap = ReferenceEquals(e.OriginalSource, this);        // on a marker the arrows go to the next marker
+        switch (e.Key)
+        {
+            case VirtualKey.Add or (VirtualKey)187: _motion.ZoomBy(1); break;
+            case VirtualKey.Subtract or (VirtualKey)189: _motion.ZoomBy(-1); break;
+            case VirtualKey.Left when onMap: _motion.Drag(step, 0); break;
+            case VirtualKey.Right when onMap: _motion.Drag(-step, 0); break;
+            case VirtualKey.Up when onMap: _motion.Drag(0, step); break;
+            case VirtualKey.Down when onMap: _motion.Drag(0, -step); break;
+            case VirtualKey.Escape when !onMap: Focus(FocusState.Keyboard); break;
+            default: return;
+        }
+
+        e.Handled = true;
+        Redraw();
+    }
+
+    private void OnZoomIn(object sender, RoutedEventArgs e)
+    {
+        _motion.ZoomBy(1);
+        Redraw();
+    }
+
+    private void OnZoomOut(object sender, RoutedEventArgs e)
+    {
+        _motion.ZoomBy(-1);
+        Redraw();
+    }
+
+    private void OnManipulated(object sender, ManipulationDeltaRoutedEventArgs e)
+    {
+        _motion.Drag(e.Delta.Translation.X, e.Delta.Translation.Y);
+        _motion.Pinch(e.Delta.Scale, e.Position.X, e.Position.Y);
+        Redraw();
+    }
+
+    private void OnWheel(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(Surface);
+        var (turned, sideways) = (point.Properties.MouseWheelDelta, point.Properties.IsHorizontalMouseWheel);
+        var touchpad = point.PointerDeviceType == PointerDeviceType.Touchpad;
+        // Two fingers on a touchpad move the map and a pinch, which arrives with Ctrl, zooms it. A mouse's wheel zooms.
+        if (touchpad && !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
+        {
+            _motion.Drag(sideways ? -turned : 0, sideways ? 0 : turned);
+        }
+        else if (sideways)
+        {
+            return;
+        }
+        else if (touchpad)
+        {
+            _motion.Pinch(Math.Pow(2, turned / 240.0), point.Position.X, point.Position.Y);
+        }
+        else
+        {
+            _motion.Turn(turned / 120.0, point.Position.X, point.Position.Y);
+        }
+
+        e.Handled = true;
+        Redraw();
+    }
+
+    // ---- drawing ----
+
+    private void Redraw()
+    {
+        _stale = true;
+        if (!_framing && IsLoaded)
+        {
+            _framing = true;
+            _lastFrame = Stopwatch.GetTimestamp();
+            CompositionTarget.Rendering += OnFrame;
+        }
+    }
+
+    private void StopFrames()
+    {
+        CompositionTarget.Rendering -= OnFrame;
+        _framing = false;
+    }
+
+    private void OnFrame(object? sender, object e)
+    {
+        try
+        {
+            var passed = Stopwatch.GetElapsedTime(_lastFrame);
+            _lastFrame = Stopwatch.GetTimestamp();
+            var before = _motion.View;
+            var moving = _motion.Advance(passed);
+            if (_stale || _motion.View != before)
+            {
+                _stale = moving;    // one frame more: at rest other pictures are wanted than on the way
+                Draw();
+            }
+            else if (!moving)
+            {
+                StopFrames();
+            }
+        }
+        catch (Exception ex)
+        {
+            // What leaves this ends the app. The map stays as it was last drawn, until it is moved again.
+            StopFrames();
+            WentWrong?.Invoke(ex);
+        }
+    }
+
+    private void Draw()
+    {
+        var view = _motion.View;
+        if (view.IsEmpty)
+        {
+            return;
+        }
+
+        if (_source is not null)
+        {
+            DrawPictures(view);
+        }
+
+        PlaceMarkers(view);
+        (ZoomIn.IsEnabled, ZoomOut.IsEnabled) = (view.Zoom < view.MaxZoom, view.Zoom > view.Farthest);
+        if (view != _said)
+        {
+            _said = view;
+            Moved?.Invoke(view);
+        }
+    }
+
+    private void DrawPictures(MapViewport view)
+    {
+        if (!_levels.TryGetValue(view.Level, out var level))
+        {
+            _levels[view.Level] = level = new Level(view.Level, view);
+            Levels.Children.Add(level.Canvas);
+        }
+
+        // The level in use on top, what stands in for it below.
+        foreach (var each in _levels.Values)
+        {
+            Canvas.SetZIndex(each.Canvas, each == level ? 100 : each.Zoom);
+            each.Place(view, XamlRoot?.RasterizationScale ?? 1);
+        }
+
+        _wanted = view.Tiles(view.Level);
+        foreach (var tile in _wanted)
+        {
+            if (!level.Images.ContainsKey(tile) && Ready(tile.Wrapped) is { } picture)
+            {
+                level.Add(tile, picture);
+            }
+        }
+
+        level.Keep(view.Tiles(view.Level, around: 1));
+
+        // Other levels stay until this one covers the view, so that a zoom never shows bare ground it had a picture for.
+        var whole = _wanted.TrueForAll(level.Images.ContainsKey);
+        foreach (var other in _levels.Values.Where(other => other != level && (whole || Math.Abs(other.Zoom - level.Zoom) > 4)).ToArray())
+        {
+            Levels.Children.Remove(other.Canvas);
+            _levels.Remove(other.Zoom);
+        }
+
+        if (whole != _whole)
+        {
+            _whole = whole;
+            if (whole)
+            {
+                Covered?.Invoke();
+            }
+        }
+
+        // What is no longer in view is not waited for: the engine then does not ask the map's server for it.
+        var wanted = _wanted.Select(tile => tile.Wrapped).ToHashSet();
+        Leave(tile => !wanted.Contains(tile));
+        if (_motion.WantsPictures)
+        {
+            Fetch();
+        }
+    }
+
+    private void Fetch()
+    {
+        if (_source is not { } source || !_watched)
+        {
+            return;
+        }
+
+        foreach (var tile in _line.Take(_wanted, tile => _pictures.ContainsKey(tile)))
+        {
+            var waiting = _coming[tile] = new CancellationTokenSource();
+            _ = FetchAsync(source, tile, waiting);
+        }
+
+        if (_line.NextTry(_wanted) is { } pause)
+        {
+            _again.Interval = pause + TimeSpan.FromMilliseconds(50);
+            _again.Start();
+        }
+    }
+
+    // Nobody awaits this: whatever happens, the tile is given back to the line.
+    private async Task FetchAsync(Func<MapTile, CancellationToken, Task<byte[]?>> source, MapTile tile, CancellationTokenSource waiting)
+    {
+        BitmapImage? picture = null;
+        try
+        {
+            if (await source(tile, waiting.Token) is { } bytes)
+            {
+                picture = new BitmapImage();
+                using var stream = new MemoryStream(bytes);
+                await picture.SetSourceAsync(stream.AsRandomAccessStream());
+            }
+        }
+        catch (OperationCanceledException) when (waiting.IsCancellationRequested)
+        {
+            // Out of view by now.
+        }
+        catch (Exception ex)
+        {
+            picture = null;
+            if (!Retries.IsPassing(ex) && ex is not System.Runtime.InteropServices.COMException)      // one is a picture Windows cannot read
+            {
+                WentWrong?.Invoke(ex);
+            }
+        }
+
+        if (waiting.IsCancellationRequested)
+        {
+            return;     // Leave has given it back, and another of the same may be on its way
+        }
+
+        _coming.Remove(tile);
+        waiting.Dispose();
+        if (picture is null)
+        {
+            _line.Failed(tile);
+        }
+        else
+        {
+            _line.Came(tile);
+            Keep(tile, picture);
+        }
+
+        PictureCame?.Invoke(picture is not null);
+        Redraw();
+    }
+
+    private void Leave(Func<MapTile, bool> which)
+    {
+        foreach (var tile in _coming.Keys.Where(which).ToArray())
+        {
+            _coming.Remove(tile, out var waiting);
+            _line.LeftOut(tile);
+            waiting!.Cancel();
+            waiting.Dispose();
+        }
+    }
+
+    private BitmapImage? Ready(MapTile tile)
+    {
+        if (!_pictures.TryGetValue(tile, out var node))
+        {
+            return null;
+        }
+
+        _recent.Remove(node);
+        _recent.AddFirst(node);
+        return node.Value.Picture;
+    }
+
+    private void Keep(MapTile tile, BitmapImage picture)
+    {
+        _pictures[tile] = _recent.AddFirst((tile, picture));
+        if (_recent.Count > Math.Max(KeptPictures, _wanted.Count))
+        {
+            _pictures.Remove(_recent.Last!.Value.Tile);
+            _recent.RemoveLast();
+        }
+    }
+
+    /// <summary>
+    /// A button for each marker in view and for no other: what cannot be seen must not be tabbed
+    /// to or read out. New ones come a few a frame, the largest first.
+    /// </summary>
+    private void PlaceMarkers(MapViewport view)
+    {
+        var made = 0;
+        var inView = new HashSet<(string, int)>();
+        foreach (var (group, at) in _groups)
+        {
+            foreach (var turn in view.Turns(at, room: 16))
+            {
+                var key = (group.Id, turn);
+                if (!_markers.TryGetValue(key, out var marker))
+                {
+                    if (made == MadeAFrame)
+                    {
+                        _stale = true;      // the rest in the next frame
+                        continue;
+                    }
+
+                    made++;
+                    if (!_spare.TryPop(out marker))
+                    {
+                        marker = new MapMarker(MarkerSample.Style);
+                        marker.Click += OnMarker;
+                        Markers.Children.Add(marker);
+                    }
+
+                    marker.Visibility = Visibility.Visible;
+                    _markers[key] = marker;
+                }
+
+                inView.Add(key);
+                marker.Show(group);
+                var (x, y) = view.ToScreen(at with { X = at.X + turn });
+                marker.PutAt(x, y);
+            }
+        }
+
+        foreach (var key in _markers.Keys.Where(key => !inView.Contains(key)).ToArray())
+        {
+            PutAway(key);
+        }
+    }
+
+    private void OnMarker(object sender, RoutedEventArgs e)
+    {
+        if (sender is MapMarker { Group: { } group })
+        {
+            Chosen?.Invoke(group);
+        }
+    }
+
+    private void PutAway((string Id, int Turn) key)
+    {
+        _markers.Remove(key, out var marker);
+        if (marker!.FocusState != FocusState.Unfocused)
+        {
+            Focus(FocusState.Programmatic);     // or the keyboard would be left nowhere
+        }
+
+        marker.Visibility = Visibility.Collapsed;
+        _spare.Push(marker);
+    }
+
+    /// <summary>The pictures of one zoom.</summary>
+    private sealed class Level
+    {
+        private readonly int _originX;
+        private readonly int _originY;
+        private readonly CompositeTransform _transform = new();
+        private double _side = MapViewport.TileSize;
+
+        public Level(int zoom, MapViewport view)
+        {
+            Zoom = zoom;
+            // Counted from near the view: at zoom 19 the world is 134 million units across, more than a float holds.
+            (_originX, _originY) = ((int)Math.Floor(view.Center.X * (1 << zoom)), (int)Math.Floor(view.Center.Y * (1 << zoom)));
+            Canvas = new Canvas { RenderTransform = _transform };
+        }
+
+        public int Zoom { get; }
+
+        public Canvas Canvas { get; }
+
+        public Dictionary<MapTile, Image> Images { get; } = [];
+
+        public void Add(MapTile tile, BitmapImage picture)
+        {
+            var image = new Image { Source = picture, Width = _side, Height = _side, Stretch = Stretch.Fill };
+            Canvas.SetLeft(image, (tile.X - _originX) * MapViewport.TileSize);
+            Canvas.SetTop(image, (tile.Y - _originY) * MapViewport.TileSize);
+            Images[tile] = image;
+            Canvas.Children.Add(image);
+        }
+
+        public void Keep(List<MapTile> tiles)
+        {
+            if (Images.Count <= tiles.Count)
+            {
+                return;
+            }
+
+            var keep = tiles.ToHashSet();
+            foreach (var tile in Images.Keys.Where(tile => !keep.Contains(tile)).ToArray())
+            {
+                Canvas.Children.Remove(Images[tile]);
+                Images.Remove(tile);
+            }
+        }
+
+        public void Place(MapViewport view, double pixels)
+        {
+            var across = (double)(1 << Zoom);
+            var scale = view.WorldSize / (MapViewport.TileSize * across);
+            var atRest = Math.Abs(scale - 1) < 1e-6;
+            var (x, y) = view.ToScreen(new(_originX / across, _originY / across));
+            if (atRest)
+            {
+                // On whole pixels: the text in the pictures is sharp only there.
+                (x, y) = (Math.Round(x * pixels) / pixels, Math.Round(y * pixels) / pixels);
+            }
+
+            // At a zoom in between each picture reaches a little under the next, or the ground shows as a line between them.
+            var side = atRest ? MapViewport.TileSize : MapViewport.TileSize + 1.0;
+            if (side != _side)
+            {
+                _side = side;
+                foreach (var image in Images.Values)
+                {
+                    (image.Width, image.Height) = (side, side);
+                }
+            }
+
+            (_transform.ScaleX, _transform.ScaleY, _transform.TranslateX, _transform.TranslateY) = (scale, scale, x, y);
+        }
+    }
+
+    private sealed partial class PhotoMapPeer(PhotoMap owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Pane;
+
+        protected override string GetClassNameCore() => nameof(PhotoMap);
+
+        protected override string GetLocalizedControlTypeCore() => "map";
+
+        protected override bool IsControlElementCore() => true;
+
+        protected override bool IsContentElementCore() => true;
+    }
+}

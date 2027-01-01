@@ -41,6 +41,12 @@ public sealed record MapView(
     public const int MaxZoom = 22;
     public const int MaxPerTile = 8;
 
+    /// <summary>
+    /// The most room for groups in one view, counted as <see cref="PerTile"/> by <see cref="PerTile"/> to
+    /// a tile. More is refused and not cut short. A screen of 3840 by 2160 has 1,500 at three to a tile.
+    /// </summary>
+    public const int MaxCells = 20_000;
+
     /// <summary>As many as a search gives at most.</summary>
     public const int MaxPhotos = 500;
 }

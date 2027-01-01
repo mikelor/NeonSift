@@ -310,6 +310,36 @@ public sealed class MapTilesTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_answer_right_after_a_failure_ends_the_wait_and_right_after_a_refusal_does_not(bool refused)
+    {
+        _server.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tiles = On();
+        _server.Answer = request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/3/1/1.png")
+            {
+                return refused ? new HttpResponseMessage(HttpStatusCode.Forbidden) : throw new HttpRequestException("The connection was reset.");
+            }
+
+            Assert.True(SpinWait.SpinUntil(() => tiles.Status().Problem is not null, TimeSpan.FromSeconds(20)));
+            return FakeTileServer.Picture();
+        };
+
+        var (fails, comes) = (tiles.GetAsync(Key(x: 1), Token), tiles.GetAsync(Key(x: 2), Token));
+        await AskedAsync(2);
+        _server.Hold.SetResult();
+        Assert.Null(await fails);
+        Assert.NotNull(await comes);
+
+        // What is said and what is done agree: no gaps in the map without a word about them.
+        Assert.Equal(refused ? MapProblem.Refused : null, tiles.Status().Problem);
+        _server.Answer = _ => FakeTileServer.Picture();
+        Assert.Equal(refused, await tiles.GetAsync(Key(x: 1), Token) is null);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Forbidden, null, 60)]
     [InlineData(HttpStatusCode.TooManyRequests, 600, 600)]
     [InlineData(HttpStatusCode.ServiceUnavailable, 1, 60)]
@@ -760,6 +790,20 @@ public sealed class MapEndpointTests : IAsyncDisposable
         await Owner().TurnMapOffAsync(Token);
         using var gone = await device.GetAsync(Tile, Token);
         Assert.Equal(HttpStatusCode.Conflict, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_client_gets_a_picture_or_nothing_and_no_error_when_there_is_none()
+    {
+        var owner = Owner();
+        Assert.Null(await owner.GetMapTileAsync(3, 2, 1, Token));       // it is off
+
+        await owner.TurnMapOnAsync(Token);
+        Assert.Equal(FakeTileServer.PictureBytes(), await owner.GetMapTileAsync(3, 2, 1, Token));
+
+        _factory.TileServer.Answer = _ => new HttpResponseMessage(HttpStatusCode.Forbidden);
+        Assert.Null(await owner.GetMapTileAsync(3, 2, 2, Token));
+        Assert.Equal(MapProblem.Refused, (await owner.GetMapAsync(Token)).Problem);
     }
 
     [Fact]

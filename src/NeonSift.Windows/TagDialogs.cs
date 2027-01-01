@@ -16,6 +16,49 @@ namespace NeonSift.WindowsApp;
 /// </summary>
 internal static class TagDialogs
 {
+    /// <summary>
+    /// Shows the tags on photos, to add one or take one off. Nothing leaves this: what goes
+    /// wrong is said, and is in the log.
+    /// </summary>
+    /// <param name="pages">The list the photos are in, for when all of it is meant.</param>
+    /// <param name="after">What the screen does once tags changed.</param>
+    public static async Task AskAsync(XamlRoot root, Backend backend, PhotoPages? pages, PhotoTargets targets, Action<string> say, Func<Task> after)
+    {
+        if (targets.Asked == 0 || AlbumDialogs.IsOpen)
+        {
+            return;
+        }
+
+        try
+        {
+            say(targets.FromTheStart ? TagsText.Working : "");
+            var ids = await AlbumPhotos.IdsAsync(pages, targets, backend.Closing);
+            say("");
+            if (ids.Count > 0 && await EditAsync(root, backend, ids))
+            {
+                await after();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (ListChangedException)
+        {
+            say(LibraryText.StretchListChanged);
+        }
+        catch (Exception ex) when (ex is NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            backend.Note("The photos' tags could not be shown", ex);
+            say(AlbumsText.Failure(TagsText.ListFailed, null));
+        }
+        catch (Exception ex)
+        {
+            backend.Report("The photos' tags could not be shown", ex);
+            say(AlbumsText.Failure(TagsText.ListFailed, Backend.SeeLog));
+        }
+    }
+
     /// <summary>Shows the tags on photos and changes them. True when something was changed.</summary>
     /// <param name="ids">The photos, all of them.</param>
     public static async Task<bool> EditAsync(XamlRoot root, Backend backend, IReadOnlyList<long> ids)

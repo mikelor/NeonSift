@@ -34,6 +34,7 @@ public sealed partial class SearchBar : UserControl
     private bool _unfitted;     // what the filters say changed while one was open
     private string _fitted = "";    // what the filters said when the bar was last made to fit
     private AppBarButton? _next;    // where the keyboard goes once the button it is on is gone
+    private bool _folderInUseOnly;     // there is no tree here to choose a folder in
     private string? _likeKey;   // the picture shown of the photo being compared with
 
     public SearchBar()
@@ -239,6 +240,11 @@ public sealed partial class SearchBar : UserControl
             (button.DynamicOverflowOrder, off.DynamicOverflowOrder) = (slot.GivesWay, slot.GivesWay);     // the two go under "More" together
             ToolTipService.SetToolTip(button, slot.Detail ?? Hint(slot.Kind));
             AutomationProperties.SetHelpText(button, slot.Detail ?? "");      // the names, when the label only counts them
+            if (_folderInUseOnly && slot.Kind == FilterKind.Folder)
+            {
+                button.Visibility = slot.InUse ? Visibility.Visible : Visibility.Collapsed;
+            }
+
             off.Label = slot.Removal;       // read out, and shown when the bar has put it under "More"
             off.Tag = slot;
             off.Visibility = slot.InUse ? Visibility.Visible : Visibility.Collapsed;
@@ -421,6 +427,16 @@ public sealed partial class SearchBar : UserControl
     /// </summary>
     internal void ForAlbum() =>
         (DuplicatesLine.Visibility, DuplicatesButton.Visibility, FolderButton.Visibility) = (Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed);
+
+    /// <summary>
+    /// Over the map: no identical files, and Folder only while one is in use, to see which and
+    /// take it off. The tree a folder is chosen in is in Photos.
+    /// </summary>
+    internal void ForMap()
+    {
+        (DuplicatesLine.Visibility, DuplicatesButton.Visibility, _folderInUseOnly) = (Visibility.Collapsed, Visibility.Collapsed, true);
+        ShowSlots();
+    }
 
     private void Filter(PhotoFilter filter) => Changed?.Invoke(new SearchChange(_query with { Filter = filter }));
 

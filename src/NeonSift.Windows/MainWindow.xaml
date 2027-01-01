@@ -3,7 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:NeonSift.WindowsApp"
         Title="NeonSift">
-    <Grid x:Name="Root" Background="{ThemeResource GroundBrush}">
+    <Grid x:Name="Root" Background="{ThemeResource GroundBrush}" KeyboardAcceleratorPlacementMode="Hidden">
+        <!-- Here and not on the screens: a hidden one, still in the window, could take the key from the one shown. -->
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchKey" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -40,6 +44,7 @@
                 <SelectorBar x:Name="Menu" Visibility="Collapsed" AutomationProperties.Name="NeonSift" SelectionChanged="OnMenu">
                     <SelectorBarItem x:Name="MenuPhotos" Text="Photos" IsSelected="True" />
                     <SelectorBarItem x:Name="MenuAlbums" Text="Albums" />
+                    <SelectorBarItem x:Name="MenuMap" Text="Map" />
                     <SelectorBarItem x:Name="MenuSettings" Text="Settings" />
                 </SelectorBar>
             </TitleBar.Content>
@@ -90,6 +95,10 @@
 
         <!-- The albums, in place of the library, which stays as it was left. Made when first asked for. -->
         <ContentControl x:Name="Albums" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+
+        <!-- The photos on a map, likewise. -->
+        <ContentControl x:Name="Map" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
 
         <!-- Settings, in place of the library, which stays as it was left. Made when first asked for. -->
