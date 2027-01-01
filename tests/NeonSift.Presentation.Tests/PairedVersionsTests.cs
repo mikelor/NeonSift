@@ -17,7 +17,7 @@ public sealed class PairedVersionsTests
         Assert.True(notice.AppIsOlder);
         Assert.Equal("A newer version of this app goes with your computer.", notice.Headline);
         Assert.Contains("This app is version 0.2.0 and NeonSift on the computer is version 0.3.0.", notice.Detail, StringComparison.Ordinal);
-        Assert.Equal("0.3.0", notice.Computer.ToString());
+        Assert.Equal("0.2.0 0.3.0", notice.Said);
     }
 
     [Fact]
@@ -63,18 +63,27 @@ public sealed class PairedVersionsTests
     }
 
     [Fact]
-    public void Not_this_version_holds_for_that_version_of_the_computer_and_no_other()
+    public void Not_this_version_holds_for_those_two_versions_and_no_others()
     {
-        var choices = new UpdateChoices(Skipped: "0.3.0");
+        var choices = new UpdateChoices(Skipped: PairedVersions.Notice("0.2.0", "0.3.0", s_untouched)!.Said);
 
         Assert.Null(PairedVersions.Notice("0.2.0", "0.3.0", choices));
-        Assert.Null(PairedVersions.Notice("0.2.0", "v0.3.0", choices));
+        Assert.Null(PairedVersions.Notice("0.2", "v0.3.0", choices));
         Assert.NotNull(PairedVersions.Notice("0.2.0", "0.4.0", choices));
 
+        // The app is replaced by one newer than the same computer: now the computer is the
+        // one behind, which nobody turned down.
+        var reversed = PairedVersions.Notice("0.4.0", "0.3.0", choices);
+        Assert.NotNull(reversed);
+        Assert.False(reversed.AppIsOlder);
+
         // The same for a computer that is behind: it is said again once the computer changes.
-        var behind = new UpdateChoices(Skipped: "0.1.0");
+        var behind = new UpdateChoices(Skipped: PairedVersions.Notice("0.2.0", "0.1.0", s_untouched)!.Said);
         Assert.Null(PairedVersions.Notice("0.2.0", "0.1.0", behind));
         Assert.NotNull(PairedVersions.Notice("0.2.0", "0.1.5", behind));
+
+        // A version alone, as the Windows app keeps it, is no answer here.
+        Assert.NotNull(PairedVersions.Notice("0.2.0", "0.3.0", new UpdateChoices(Skipped: "0.3.0")));
     }
 
     [Fact]

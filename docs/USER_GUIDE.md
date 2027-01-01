@@ -466,7 +466,7 @@ built from the source for now (the README says how), and it downloads and instal
 nothing itself. If the computer is the older one it says so, and the thing to do is to
 update NeonSift on the computer; **Filters** on the phone says the same when it cannot
 filter for that reason. **Not this version** puts the line away until the computer's
-version changes.
+version or the app's changes.
 
 The app asks nothing of the internet for this: it compares its own version with the one
 your computer gives it. To stop it saying anything, open **Settings**, then **About** on

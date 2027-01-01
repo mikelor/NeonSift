@@ -24,6 +24,13 @@
 @code {
     private PairedNotice? _notice;
 
+    /// <summary>
+    /// Raised when the person puts the notice away. The button they pressed goes with it, so
+    /// the screen it is on says where the keyboard goes next.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnPutAway { get; set; }
+
     /// <summary>Supplied by the host. Only an app on a paired device has a version of its own to compare.</summary>
     [CascadingParameter]
     public HostContext? HostContext { get; set; }
@@ -54,13 +61,13 @@
         }
     }
 
-    private void NotThisVersion()
+    private async Task NotThisVersion()
     {
         if (_notice is { } notice && HostContext?.App is { } app)
         {
             try
             {
-                app.Choices.Change(choices => choices with { Skipped = notice.Computer.ToString() });
+                app.Choices.Change(choices => choices with { Skipped = notice.Said });
             }
             catch (IOException)
             {
@@ -69,5 +76,6 @@
         }
 
         _notice = null;
+        await OnPutAway.InvokeAsync();
     }
 }

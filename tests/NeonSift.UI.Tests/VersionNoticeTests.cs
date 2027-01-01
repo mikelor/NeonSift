@@ -70,12 +70,33 @@ public sealed class VersionNoticeTests : UiTestContext
         notice.Find("button").Click();
 
         Assert.Empty(notice.FindAll("aside"));
-        Assert.Equal("0.3.0", _choices.Kept.Skipped);
+        Assert.Equal("0.2.0 0.3.0", _choices.Kept.Skipped);
 
         Assert.Empty(Notice(App()).FindAll("aside"));
 
         Library.Version = "0.4.0";
         Notice(App()).WaitForElement("aside");
+
+        // And so is the same computer once the app is the newer of the two.
+        Library.Version = "0.3.0";
+        var reversed = Notice(App("0.4.0"));
+        reversed.WaitForElement("aside");
+        Assert.Contains("NeonSift on the computer is an older version.", reversed.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void It_is_over_the_photos_in_the_app_and_putting_it_away_sends_the_keyboard_to_the_search_box()
+    {
+        Library.Version = "0.3.0";
+        var focus = JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true);
+
+        var home = Render<Home>(parameters => parameters.AddCascadingValue(App()));
+        home.WaitForElement(".ns-version-notice");
+
+        home.Find(".ns-version-notice button").Click();
+
+        home.WaitForAssertion(() => Assert.Empty(home.FindAll(".ns-version-notice")));
+        home.WaitForAssertion(() => Assert.NotEmpty(focus.Invocations));
     }
 
     [Fact]
@@ -134,19 +155,26 @@ public sealed class VersionNoticeTests : UiTestContext
         var section = page.Find(".ns-about-versions");
         Assert.Contains(PairedVersions.Switch, section.TextContent, StringComparison.Ordinal);
         Assert.Contains("asks nothing of the internet", section.TextContent, StringComparison.Ordinal);
-        Assert.Equal("true", section.QuerySelector("button")!.GetAttribute("aria-pressed"));
 
-        section.QuerySelector("button")!.Click();
+        // One switch, named by the heading in both states, so the name does not flip with the state.
+        var button = section.QuerySelector("button")!;
+        Assert.Equal("switch", button.GetAttribute("role"));
+        Assert.Equal("ns-about-versions", button.GetAttribute("aria-labelledby"));
+        Assert.Equal("true", button.GetAttribute("aria-checked"));
+        Assert.Equal("On", button.TextContent);
+
+        page.Find(".ns-about-versions button").Click();
 
         Assert.False(_choices.Kept.Enabled);
         section = page.Find(".ns-about-versions");
-        Assert.Equal("false", section.QuerySelector("button")!.GetAttribute("aria-pressed"));
+        Assert.Equal("false", section.QuerySelector("button")!.GetAttribute("aria-checked"));
+        Assert.Equal("Off", section.QuerySelector("button")!.TextContent);
         Assert.Contains(PairedVersions.WhileOff, section.TextContent, StringComparison.Ordinal);
 
-        section.QuerySelector("button")!.Click();
+        page.Find(".ns-about-versions button").Click();
 
         Assert.True(_choices.Kept.Enabled);
-        Assert.Equal("true", page.Find(".ns-about-versions button").GetAttribute("aria-pressed"));
+        Assert.Equal("true", page.Find(".ns-about-versions button").GetAttribute("aria-checked"));
     }
 
     [Fact]
@@ -157,7 +185,7 @@ public sealed class VersionNoticeTests : UiTestContext
 
         page.Find(".ns-about-versions button").Click();
 
-        Assert.Equal("true", page.Find(".ns-about-versions button").GetAttribute("aria-pressed"));
+        Assert.Equal("true", page.Find(".ns-about-versions button").GetAttribute("aria-checked"));
         Assert.Contains(PairedVersions.NotKept, page.Find(".ns-about-versions [role=alert]").TextContent, StringComparison.Ordinal);
     }
 

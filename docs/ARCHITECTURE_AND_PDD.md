@@ -680,7 +680,8 @@ What is shown when is `UpdateScreen`, which is tested.
 **In the Android app** (#212). The app and the computer's NeonSift are built together and
 carry one version, so the computer's own version (`SystemInfo.Version`, which
 `GET /api/v1/system` has always given a paired device) is the version of the app that goes
-with it. No endpoint was added and no request leaves the local network.
+with it. No endpoint was added and no request leaves the local network: what is new is
+one more request to the paired computer for that version each time Photos is opened.
 
 * **What is compared** is `PairedVersions.Notice` in `NeonSift.Presentation`, which is
   tested: the app's version against the computer's, by the same `ReleaseVersion`. An app
@@ -700,10 +701,13 @@ with it. No endpoint was added and no request leaves the local network.
 * **The switch** is on the app's About screen, with its promise: the app asks nothing of
   the internet for this. It is **on until turned off** and is not asked about first, which
   is where it differs from Windows: the question there is asked because a look sends a
-  request to GitHub, and here no request is made that was not made before. With it off
-  the computer is not asked for its version on this account either. **Not this version**
-  is kept for the computer's version it was said of, so the notice comes back when the
-  computer changes. Both are kept as `update-check.json` in the app's own data
+  request to GitHub, and here the only request is to the computer the phone is already
+  paired with. With it off that request is not made either. The switch is one button with
+  the role of a switch, named by its heading, so pressing it leaves the keyboard on it.
+  **Not this version** is kept for the two versions it was said of (the app's and the
+  computer's), so the notice comes back when either changes, and an app replaced by one
+  newer than the computer is told that the computer is now behind. The keyboard then goes
+  to the search bar. Both are kept as `update-check.json` in the app's own data
   (`UpdateSettingsFile`), which is not in Android's backups.
 
 The user guide's "What stays on your machine" has the fourth entry, "Newer versions"

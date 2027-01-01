@@ -16,13 +16,12 @@
             <h2 id="ns-about-versions">@PairedVersions.Switch</h2>
             <p>@PairedVersions.Promise</p>
             <p>
-                @if (_saysVersions)
+                @* One button in both states, so that pressing it leaves the keyboard on it. Its
+                   name is the heading and does not change; what changes is whether it is on. *@
+                <button type="button" class="ns-button" role="switch" aria-labelledby="ns-about-versions"
+                        aria-checked="@(_saysVersions ? "true" : "false")" @onclick="() => SayVersions(!_saysVersions)">@(_saysVersions ? PairedVersions.On : PairedVersions.Off)</button>
+                @if (!_saysVersions)
                 {
-                    <button type="button" class="ns-button" aria-pressed="true" @onclick="() => SayVersions(false)">@PairedVersions.TurnOff</button>
-                }
-                else
-                {
-                    <button type="button" class="ns-button ns-button-primary" aria-pressed="false" @onclick="() => SayVersions(true)">@PairedVersions.TurnOn</button>
                     <span class="ns-muted">@PairedVersions.WhileOff</span>
                 }
             </p>
