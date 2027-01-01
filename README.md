@@ -272,6 +272,10 @@ What is kept where, for putting one thing back to new without the rest:
 | `npu-licence-accepted.txt` | That Qualcomm's license was accepted, and when | The NPU is offered again |
 | `npu-declined.txt` | "Not now" to the NPU, or **Stop using the NPU** | The line over the photos comes back |
 | `npu-cache` | The model as compiled for the NPU (about 720 MB) | Compiled again at the next start |
+| `map-turned-on.txt` | That the map was turned on, when, and for which server (as a hash) | The map is off |
+| `map-turned-off.txt` | That the map was turned off when the file above could not be deleted | If that file is there, the map is on |
+| `map-server.txt` | The map server chosen in place of OpenStreetMap's. Its address is in plain text and may hold a key of yours: leave this file out when you share the folder | OpenStreetMap's again, and the map is off |
+| `map-tiles` | The map's pictures, kept as long as the map's server says (500 MB at most) | Fetched again as the map is looked at |
 | `app-settings.json` | Whether access from other devices is on | Off |
 | `update-check.json` | The answer to "May NeonSift look for a newer version of itself?", and when it last looked | The question is asked again; nothing is asked of GitHub until it is answered |
 

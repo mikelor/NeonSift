@@ -32,7 +32,8 @@ Intel, AMD) can be added later without touching the rest of the system.
 
 1. **Local-first and private.** No cloud dependency, no telemetry leaving the device. From
    v0.3 there is one exception, off until the person turns it on: the map's pictures come from
-   OpenStreetMap's server, which then sees which parts of the world are looked at (11.12).
+   OpenStreetMap's server, or one the person chose, which then sees which parts of the world are
+   looked at (11.12).
 2. **Non-destructive.** NeonSift never modifies originals. Writes go to its own database, its
    thumbnail cache, and (post-MVP, opt-in) XMP sidecars.
 3. **Useful without AI.** Cataloging, thumbnails, browse and metadata filters must work even
@@ -476,6 +477,9 @@ API sketch (versioned under `/api/v1`):
 | `GET /duplicates?skip=…&take=…` | Groups of files whose contents are identical, those whose extra copies take the most space first, with the totals (F2.11, 8.5). The owner's only |
 | `GET /keep/export`, `POST /keep/import` | Albums and tags as one JSON file, and such a file read back in (F2.14, 8.5). The engine is given the file's text and never a path. Only for the owner's app on the same machine: any other caller gets 403 `local_only` |
 | `GET /thumbs/{key}` | Thumbnail bytes, immutable, long cache lifetime; the key is `{content hash}_{size}` |
+| `GET /map`, `POST /map`, `DELETE /map` | Whether the map is on, which server its pictures come from, whose they are (the credit every map shows) and why they are missing when they are; turn it on; turn it off. Only the owner at the computer may change it: any other caller gets 403 `local_only` (8.4) |
+| `PUT /map/server`, `DELETE /map/server` | Another map server, `{ "address": …, "credit": … }`, or OpenStreetMap's again. The map is then off until it is turned on for that server. 400 `invalid_server` says what is wrong with an address. Only for the owner at the computer, like turning it on |
+| `GET /map/tiles/{z}/{x}/{y}` | One picture of the map, a PNG or a JPEG. 409 `map_off` while the map is off; 503 with `Retry-After` when there is none to give for now |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
 | `GET /ingestion/events` | SSE stream of ingestion status |
 | `GET /system` | Active backend, model, capabilities, version |
@@ -519,7 +523,7 @@ As built in sprint 10 (LAN access and pairing):
 * **Two callers.** The *owner* holds the launch token and is only ever on loopback. A
   *device* holds its own token. The engine lets a device read and search (an explicit list
   in `TokenGate.DeviceMay`: system, volumes, folders, photos, the list of albums,
-  thumbnails, ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
+  thumbnails, the map and its pictures, ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
   later is closed to devices until it is put on the list.
 * **The engine's LAN listener** (`https://<any address>:7311`, `Engine:Lan:Port`) takes
   device tokens and the pairing claim, and nothing else: the launch token is refused there
@@ -1626,6 +1630,51 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   answers with the engine's address.
 * A possible speed-up, not done: WIC's JPEG decoder can decode at 1/2, 1/4 or 1/8 scale
   (`IWICBitmapSourceTransform`), which would cut most of the 49 ms decode.
+
+**The map's pictures** (`Map/`, v0.3, #233; decided in 11.12)
+
+* **Off until the yes.** `MapConsent` is one file in the data folder, `map-turned-on.txt`, with the time,
+  a name for what the person was told (`MapText.WhatIsSent`) and a hash of the address of the server it was about. No file,
+  or another name or server in it, is no yes, so a
+  new installation and an upgraded one start with the map off. `POST` and `DELETE /map` are for the
+  owner at the computer, as the NPU's license is.
+* **Turning it off** ends the requests under way, lets none that were waiting be sent, and deletes
+  the kept tiles, since they show where the person looked. A `map-turned-on.txt` that cannot be
+  deleted (read-only, or held open) is overruled by a second file, `map-turned-off.txt`; if that cannot be
+  written either, the answer is 500 `not_saved`, with words for the person. Tiles that could not be
+  deleted are deleted at the next start, whether or not anybody opens the map.
+* **`MapTiles`** keeps a tile as one file under `map-tiles`: how long it is good, the server's `ETag`,
+  the picture. It is good for as long as the answer says, or seven days; then the server is asked
+  with `If-None-Match`. When the server does not answer, the old tile is used however old. At most
+  500 MB is kept, and the tiles looked at longest ago, to the day, go first. Room is made beside the
+  tiles and not before them: with 34,000 of them (500 MB) it took 0.7 s, and a new tile meanwhile
+  a median of 0.5 ms, 95 in 100 within 10 ms (X2 Elite, a server played from memory, one run).
+* **A disk that takes nothing** is a warning in the log, and the last 256 tiles are then held in
+  memory, so that looking at a place again is not another request.
+* **A client may keep a tile but not show it again without asking** (`no-cache`, with an `ETag` made
+  from the picture), so the map turned off at the computer is off on every device at the next look.
+* **What is asked for.** The address is OpenStreetMap's, fixed in the build, or the one the person
+  chose. Redirects are not followed, and the request carries `NeonSift (+https://github.com/mikelor/NeonSift)`,
+  so that whoever runs the server can write before they block, and, for an old tile, its `ETag`. At most two requests run at
+  once. One nobody waits for any longer, because the map moved on, is not sent.
+* **Another server** (#237) is kept in `map-server.txt`: the address, and the credit if one was given.
+  Choosing it turns the map off and deletes the tiles of the one before, and the yes has to be given
+  again, for that server. The address is HTTPS, or HTTP for a server on the computer itself; `{z}`, `{x}` and
+  `{y}` go after the server's name, so every tile comes from the one that was agreed to. It may hold a
+  key, so it is in that one file, in plain text, and in no log or trace; a paired device is told the
+  server's name only, which is no help where the key is part of the name. The choice is written down
+  before the map is turned off, so the yes to the server before stops counting even if its file cannot be deleted.
+  With no credit given the map shows OpenStreetMap's: most such servers draw its data, and its license asks for it. The file changed by
+  hand has no yes, since that names the address it was for.
+* **When there is trouble** all tiles wait, not only the one: 10 seconds after no answer, a minute
+  after a refusal or as long as `Retry-After` says, up to an hour. `GET /map` names the trouble. An
+  answer that is neither a PNG nor a JPEG, such as a hotel's sign-in page, counts as a refusal and is not kept. A
+  404 is about the one tile, which is not asked for again for an hour, and holds up no other.
+* **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted.
+* *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
+  after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
+  same computer. *Not tried:* a real answer from
+  OpenStreetMap's server with this code; `spikes/Map` had those.
 
 #### 8.5 Persistence
 
@@ -3151,7 +3200,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    #177, with the measurements): pictures from OpenStreetMap's server, fetched while the map is used.
    * *Off until turned on.* Until the person at the computer says yes, no request is made. The
      question says first what is sent and to whom: the computer's internet address, NeonSift's
-     name, and which tiles, which tells roughly where the person looks, and at a close zoom which
+     name with a link to its project page, and which tiles, which tells roughly where the person looks, and at a close zoom which
      street. Never a photo, a position or a count. The map opens on the world and not on the
      photos, so that turning it on does not by itself tell where they were taken.
    * *The engine fetches and keeps the tiles*, and the Windows app, browsers and phones ask only
@@ -3175,7 +3224,10 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      policy was not seen to say, so the owner asked on OpenStreetMap's developer Discord and had
      this answer on 2027-01-01 (#238). It is an informal answer and changes none of the rules
      above. So the credit is in view on every map, the phone's and the browser's too.
-   * *Open, before the release:* how the address is changed without a release if NeonSift is blocked.
+   * *If NeonSift is blocked*, the person at the computer can name another server (#237, decided by
+     the owner 2027-01-01), and is asked again, about that one. NeonSift has no address of its own to look
+     for a new one at: that would let whoever holds it send everybody's requests elsewhere. What it
+     costs: each person has to make the change themselves, with an address they find.
    * *Not tried:* the Android app, a real touch screen or touchpad, Narrator, high contrast,
      x64, a real library's positions.
 13. **Which face model. Open; to be settled by a spike before v0.4.** It needs a detector and

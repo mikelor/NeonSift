@@ -63,6 +63,11 @@ internal static partial class TokenGate
     /// Under <c>/assets/</c> are one photo's details, the cameras and file types there are, and
     /// the folders inside a folder. The last says no more than the details of the photos in
     /// them already do: it is read from the catalog, never the disk.
+    /// Under <c>/map</c> are whether the map is on and its pictures. A device has no other way to
+    /// them: it asks the engine so that it needs no internet access and so that there is one
+    /// switch, which stays with the owner. A tile the engine has not kept makes it ask
+    /// the map's server, which the owner agreed to; the device chooses only which square of the
+    /// map, never an address, and is told the server's name and not the address, which may hold a key.
     /// </remarks>
     public static bool DeviceMay(string method, PathString path)
     {
@@ -74,9 +79,10 @@ internal static partial class TokenGate
 
         // Albums and tags are listed and never changed: only the GET of each list is here (design 12, decision 11).
         return HttpMethods.IsGet(method) && (value is "/api/v1/system" or "/api/v1/volumes" or "/api/v1/roots" or "/api/v1/assets" or "/api/v1/albums" or "/api/v1/tags"
-            or "/api/v1/ingestion/status" or "/api/v1/ingestion/events" or "/api/v1/devices/me"
+            or "/api/v1/ingestion/status" or "/api/v1/ingestion/events" or "/api/v1/devices/me" or "/api/v1/map"
             || value.StartsWith("/api/v1/assets/", StringComparison.Ordinal)
-            || value.StartsWith("/api/v1/thumbs/", StringComparison.Ordinal));
+            || value.StartsWith("/api/v1/thumbs/", StringComparison.Ordinal)
+            || value.StartsWith("/api/v1/map/tiles/", StringComparison.Ordinal));
     }
 
     /// <exception cref="InvalidOperationException">A token is configured and is too short to be one.</exception>

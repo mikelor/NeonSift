@@ -6,6 +6,7 @@ using NeonSift.Engine.Inference.Backends;
 using NeonSift.Engine.Inference.Fetch;
 using NeonSift.Engine.Inference.Npu;
 using NeonSift.Engine.Ingestion;
+using NeonSift.Engine.Map;
 using NeonSift.Engine.Media;
 using NeonSift.Engine.Media.Wic;
 using NeonSift.Engine.Power;
@@ -44,6 +45,16 @@ builder.Services.AddHostedService<VolumeMonitor>();
 builder.Services.AddSingleton<IImageCodec, WicImageCodec>();
 builder.Services.AddSingleton<ThumbnailCache>();
 builder.Services.AddHostedService<ThumbnailCacheSweep>();
+
+builder.Services.AddSingleton<MapConsent>();                             // the map's pictures, from OpenStreetMap's
+builder.Services.AddSingleton<MapServerChoiceFile>();                    // server or one the person chose, and only
+builder.Services.AddSingleton(services => new MapTiles(                  // after they said yes to it
+    services.GetRequiredService<CatalogOptions>(),
+    services.GetRequiredService<MapConsent>(),
+    services.GetRequiredService<MapServerChoiceFile>(),
+    services.GetRequiredService<TimeProvider>(),
+    services.GetRequiredService<ILogger<MapTiles>>()));
+builder.Services.AddHostedService<MapTilesCleanUp>();
 
 builder.Services.AddSingleton<IPowerProbe, WindowsPowerProbe>();
 builder.Services.AddSingleton<EmbedThrottle>();
@@ -105,6 +116,7 @@ api.MapTagEndpoints();
 api.MapKeepEndpoints();
 api.MapSearchEndpoints();
 api.MapDeviceEndpoints();
+api.MapMapEndpoints();
 
 app.Run();
 

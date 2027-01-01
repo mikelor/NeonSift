@@ -42,6 +42,27 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             ?? throw new InvalidOperationException("The engine returned an empty NPU status.");
     }
 
+    public async Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/map", NeonSiftJsonContext.Default.MapSetup, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine returned an empty map status.");
+
+    public Task<MapSetup> TurnMapOnAsync(CancellationToken cancellationToken = default) => ChangeMapAsync(HttpMethod.Post, "api/v1/map", body: null, cancellationToken);
+
+    public Task<MapSetup> TurnMapOffAsync(CancellationToken cancellationToken = default) => ChangeMapAsync(HttpMethod.Delete, "api/v1/map", body: null, cancellationToken);
+
+    public Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default) => server is null
+        ? ChangeMapAsync(HttpMethod.Delete, "api/v1/map/server", body: null, cancellationToken)
+        : ChangeMapAsync(HttpMethod.Put, "api/v1/map/server", JsonContent.Create(server, NeonSiftJsonContext.Default.MapServerChoice), cancellationToken);
+
+    private async Task<MapSetup> ChangeMapAsync(HttpMethod method, string path, HttpContent? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body };
+        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.MapSetup, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned an empty map status.");
+    }
+
     public async Task<ModelSetup> GetModelSetupAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/system/model", NeonSiftJsonContext.Default.ModelSetup, cancellationToken).ConfigureAwait(false)
         ?? throw new InvalidOperationException("The engine returned an empty model status.");
