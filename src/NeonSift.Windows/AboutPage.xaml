@@ -31,7 +31,7 @@
             </StackPanel>
             <TextBlock x:Name="UpdateSaid" Foreground="{ThemeResource GoneBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                        AutomationProperties.LiveSetting="Assertive" Visibility="Collapsed" />
-            <InfoBar x:Name="UpdateResult" IsClosable="True" IsOpen="False">
+            <InfoBar x:Name="UpdateResult" IsClosable="True" IsOpen="False" Closed="OnUpdateResultClosed">
                 <StackPanel x:Name="UpdateActions" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
                     <HyperlinkButton x:Name="UpdateSee" />
                     <Button x:Name="UpdateNotThis" Click="OnUpdateNotThis" />

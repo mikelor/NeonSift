@@ -192,9 +192,20 @@ public sealed class LiveFolderTests
         live.Act();
         Assert.False(harness.Service.IsBusy);
 
+        // The service is running, so a scan that was asked for may be over before it can be seen
+        // to be busy: that it ran is what is waited for.
+        var before = harness.Service.LastRun;
         clock.Advance(TimeSpan.FromSeconds(2));
         live.Act();
-        Assert.Equal(minutes > 0, harness.Service.IsBusy);
+        if (minutes > 0)
+        {
+            await UntilAsync(() => !ReferenceEquals(harness.Service.LastRun, before));
+        }
+        else
+        {
+            Assert.False(harness.Service.IsBusy);
+        }
+
         await IdleAsync(harness);
         await harness.Service.StopAsync(Token);
     }

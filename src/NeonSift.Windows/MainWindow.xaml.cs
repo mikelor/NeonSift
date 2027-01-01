@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     private bool _closing;
     private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
     private UpdateFinding? _found;                      // what the app's own look for a newer version found
+    private bool _offersKnown;                          // the engine has said whether the model or the NPU is to be offered
 
     // How long WinUI gets to end the process by itself once everything of ours is closed.
     private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
@@ -74,7 +75,7 @@ public sealed partial class MainWindow : Window
         ShowUpdate();
         try
         {
-            _found = await _backend.Updates.LookAsync(asked: false, _backend.Closing);
+            _found = await _backend.LookByItselfAsync();
         }
         catch (OperationCanceledException)
         {
@@ -96,7 +97,7 @@ public sealed partial class MainWindow : Window
     private void ShowUpdate()
     {
         var choices = _backend.Updates.Choices;
-        UpdateOffer.IsOpen = UpdateScreen.Offers(choices);
+        UpdateOffer.IsOpen = UpdateScreen.Offers(choices, othersOffered: !_offersKnown || ModelOffer.IsOpen || NpuOffer.IsOpen);
 
         var notice = UpdateScreen.OverPhotos(_found, choices, LicenseInventory.Version);
         if (notice is { Release: { } release })
@@ -137,12 +138,17 @@ public sealed partial class MainWindow : Window
         if (args.Reason == InfoBarCloseReason.CloseButton)
         {
             _found = null;
+            KeyboardToScreen();
         }
     }
 
+    // The button that had the keyboard is gone with its bar: the screen under it takes it.
+    private void KeyboardToScreen() => ((InAlbums ? Albums.Content : Screens.Content) as Control)?.Focus(FocusState.Programmatic);
+
     /// <summary>
     /// Writes an answer down and takes its bar away. An answer that could not be kept is in the
-    /// log, and the question comes again at the next start, which is the harmless way to be wrong.
+    /// log, and the question is put again: on the way back from Settings, or at the next start.
+    /// That is the harmless way to be wrong.
     /// </summary>
     private bool AnswerUpdate(Action keep, string what)
     {
@@ -163,7 +169,7 @@ public sealed partial class MainWindow : Window
             ShowUpdate();
         }
 
-        (Screens.Content as Control)?.Focus(FocusState.Programmatic);      // the button that had the keyboard is gone
+        KeyboardToScreen();
         return kept;
     }
 
@@ -216,7 +222,9 @@ public sealed partial class MainWindow : Window
             Albums.Content = InAlbums ? NewAlbums() : null;
 
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
+            _offersKnown = false;
             _ = OfferAsync(_session.Generation);
+            ShowUpdate();
         }
 
         var screens = _session.View is EngineView.Screens or EngineView.ScreensWhileRestarting;
@@ -308,6 +316,7 @@ public sealed partial class MainWindow : Window
         if (!InSettings)
         {
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
+            _offersKnown = false;
             _ = OfferAsync(_session.Generation);
             ShowUpdate();
         }
@@ -330,6 +339,10 @@ public sealed partial class MainWindow : Window
 
         Offer(ModelOffer, ModelAccept, model);
         Offer(NpuOffer, NpuAccept, npu);
+
+        // The question about newer versions waits its turn behind these two.
+        _offersKnown = true;
+        ShowUpdate();
     }
 
     private async Task<SetupOffer?> AskAsync(string about, Func<Task<SetupOffer?>> ask)
@@ -408,7 +421,8 @@ public sealed partial class MainWindow : Window
     private async Task NotNowAsync(InfoBar bar, string about, Func<Task> decline)
     {
         bar.IsOpen = false;
-        (Screens.Content as Control)?.Focus(FocusState.Programmatic);      // the button that had the keyboard is gone
+        ShowUpdate();       // its turn now, if this was the last of the two
+        KeyboardToScreen();
         try
         {
             await decline();

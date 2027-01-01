@@ -437,11 +437,14 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
-    public void The_question_is_put_until_it_is_answered_and_look_now_is_there_only_with_the_switch_on()
+    public void The_question_is_put_until_it_is_answered_and_waits_its_turn_and_look_now_is_there_only_with_the_switch_on()
     {
-        Assert.True(UpdateScreen.Offers(new()));
-        Assert.False(UpdateScreen.Offers(new(Enabled: false)));
-        Assert.False(UpdateScreen.Offers(new(Enabled: true)));
+        Assert.True(UpdateScreen.Offers(new(), othersOffered: false));
+        Assert.False(UpdateScreen.Offers(new(Enabled: false), othersOffered: false));
+        Assert.False(UpdateScreen.Offers(new(Enabled: true), othersOffered: false));
+
+        // One question at a time: it waits while the search model or the NPU is offered.
+        Assert.False(UpdateScreen.Offers(new(), othersOffered: true));
 
         Assert.False(UpdateScreen.ShowsLookNow(new()));
         Assert.False(UpdateScreen.ShowsLookNow(new(Enabled: false)));

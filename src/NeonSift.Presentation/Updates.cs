@@ -496,11 +496,16 @@ public sealed partial class UpdateChecker(
 /// <summary>What the screens of the update check show, and when (design 6.5).</summary>
 public static class UpdateScreen
 {
-    /// <summary>The question "may NeonSift look?" is put until the person has answered it, and never after.</summary>
-    public static bool Offers(UpdateChoices choices)
+    /// <summary>
+    /// The question "may NeonSift look?" is put until the person has answered it, and never
+    /// after. It waits its turn: while the search model or the NPU is being offered it is not
+    /// put, so that a first start is not three questions deep over the photos.
+    /// </summary>
+    /// <param name="othersOffered">Another offer is over the photos, or it is not yet known whether one will be.</param>
+    public static bool Offers(UpdateChoices choices, bool othersOffered)
     {
         ArgumentNullException.ThrowIfNull(choices);
-        return choices.Enabled is null;
+        return choices.Enabled is null && !othersOffered;
     }
 
     /// <summary>"Look now" is there only with the switch on: with it off there is nothing it may do.</summary>

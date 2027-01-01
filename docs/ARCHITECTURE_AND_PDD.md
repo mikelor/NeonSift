@@ -648,12 +648,15 @@ is under way is kept), `UpdateChecker`
 words). No test opens a network connection.
 
 **In the Windows app** (#211). `Backend` makes the one `UpdateChecker`, with an `HttpClient`
-of its own: the request is the app's, and the engine neither makes it nor hears of it.
+of its own that keeps no cookies and follows at most five redirects: the request is the
+app's, and the engine neither makes it nor hears of it. A look runs off the window's thread.
 What is shown when is `UpdateScreen`, which is tested.
 
 * **The question** is an `InfoBar` over the photos, beside the offers of the search model
   and the NPU, with what a look sends as its text: **Yes, look** and **Not now**. It is
-  there until it is answered and never after. No request is made before the answer.
+  there until it is answered and never after. No request is made before the answer. It
+  waits its turn: while the search model or the NPU is offered it is not put, so a first
+  start is not three questions deep.
 * **The look** is made once as the window opens, and once more on **Yes, look**. It does
   not wait for the engine.
 * **A newer version** is a second `InfoBar` in the same place: the version, **See what is
@@ -663,9 +666,14 @@ What is shown when is `UpdateScreen`, which is tested.
   from over the photos too.
 * **Settings, About** has the switch, what a look sends, when it last looked, and **Look
   now**, which is there only with the switch on and always answers: newer, newest, or
-  could not look. A choice that could not be saved is said beside the switch.
-* **Aloud:** an `InfoBar` is announced by a screen reader as it opens; the line beside
-  **Look now** is a polite live region, and a failure to save an assertive one.
+  could not look. A choice that could not be saved is said beside the switch. The look
+  that was asked for is kept by `Backend`, not by the screen: the About screen is made anew
+  when the engine starts again, and whichever one is there when the answer comes says it,
+  once. A second press while a look is under way joins it.
+* **Aloud:** an `InfoBar` is announced by a screen reader as it opens. The line beside
+  **Look now** and a failure to save are said with `Live.Say` when the person's own action
+  changed them, and not on coming to the screen. When a bar goes, the keyboard goes to the
+  screen under it, or to **Look now**.
 * `scripts/check-app-opens.ps1` starts on a data folder of its own and never answers the
   question, so the app asks nothing of the network while it is checked.
 

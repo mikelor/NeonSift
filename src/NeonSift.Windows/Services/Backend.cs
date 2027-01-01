@@ -29,8 +29,17 @@ internal sealed partial class Backend
     private readonly DriveNotifier _drives;
     private readonly HostSettings? _settings;
 
-    // For the one request the app makes of anybody but its own engine (design 6.5).
-    private readonly HttpClient _updatesHttp = new();
+    // For the one request the app makes of anybody but its own engine (design 6.5). No cookie
+    // is kept or sent back, so that a second look in one run carries nothing from the first.
+    private readonly HttpClient _updatesHttp = new(new SocketsHttpHandler
+    {
+        UseCookies = false,
+        ConnectTimeout = TimeSpan.FromSeconds(15),
+        MaxAutomaticRedirections = 5,
+    });
+
+    private Task<UpdateFinding?>? _lookNow;     // the look the person asked for, while it is under way and until it is said
+    private Task<UpdateFinding?>? _lookSaid;
 
     private Backend()
     {
@@ -86,6 +95,55 @@ internal sealed partial class Backend
 
     /// <summary>Looking for a newer NeonSift: the person's choices about it, and the look itself.</summary>
     public UpdateChecker Updates { get; }
+
+    /// <summary>
+    /// The look the app makes by itself. Off the window's thread: the first request of a
+    /// process works out the system's proxy before it waits for anything.
+    /// </summary>
+    public Task<UpdateFinding> LookByItselfAsync() => Task.Run(() => Updates.LookAsync(asked: false, Closing));
+
+    /// <summary>
+    /// "Look now". Kept here and not in the screen that asked: the About screen is made anew
+    /// when the engine starts again, and the answer is owed to whichever one is there when it
+    /// comes. A second press while a look is under way joins it. Never throws; null when the
+    /// window is closing. Called on the window's thread only.
+    /// </summary>
+    public Task<UpdateFinding?> LookNowAsync() =>
+        _lookNow is { IsCompleted: false } ? _lookNow : _lookNow = Task.Run(LookWhenAskedAsync);
+
+    /// <summary>The asked-for look that is under way, or that ended and has not been said yet; null when there is none.</summary>
+    public Task<UpdateFinding?>? LookOwed => ReferenceEquals(_lookNow, _lookSaid) ? null : _lookNow;
+
+    /// <summary>Whether this screen is the one to say what the look found: true once for each look.</summary>
+    public bool TakeAnswer(Task<UpdateFinding?> look)
+    {
+        if (ReferenceEquals(look, _lookSaid) || !ReferenceEquals(look, _lookNow))
+        {
+            return false;
+        }
+
+        _lookSaid = look;
+        return true;
+    }
+
+    private async Task<UpdateFinding?> LookWhenAskedAsync()
+    {
+        try
+        {
+            return await Updates.LookAsync(asked: true, Closing).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+#pragma warning disable CA1031 // The screens wait on this: whatever went wrong is in the log, and they say that it could not look.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogTrouble("Looking for a newer version failed", ex);
+            return new UpdateFinding.CouldNotLook();
+        }
+    }
 
     public IEngineWatch Engine { get; }
 
