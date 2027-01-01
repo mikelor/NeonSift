@@ -769,14 +769,15 @@ try {
     Assert-NoErrors $data
     $app = Start-App $exe $data
     [void] (Wait-Words $app 'All photos', '27 photos')
+    [void] (Set-Size $app 1024 768)
     # The map has not been opened since the start: it is made on the way to the photo's place.
-    Invoke-Named $app 'few-1.jpg'
+    Invoke-Named $app 'many-1.jpg'
     Wait-Named $app 'Close the photo', 'Photos near here'
     Invoke-Button $app 'Photos near here'
-    Wait-Named $app 'The ring is where few-1.jpg was taken.', '3 photos in view', 'Close the photos in view'
+    Wait-Named $app 'The ring is where many-1.jpg was taken.', '23 photos in view', 'Close the photos in view'
     Select-Named $app 'Settings'
     Select-Named $app 'Photos'
-    Wait-Named $app 'Close the photo', 'few-1.jpg'
+    Wait-Named $app 'Close the photo', 'many-1.jpg'
     Close-App $app
     Assert-NoErrors $data
     '16. Around the map: a group is shown as the grid and back, an open photo leads to what is near it and is still open in Photos, and the strip follows the map, also at the next start, with the map first opened from a photo'
