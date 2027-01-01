@@ -3,11 +3,33 @@ namespace NeonSift.Engine.Tests.Support;
 /// <summary>A scratch folder under the temp directory, removed when the test ends.</summary>
 internal sealed class TempFolder : IDisposable
 {
+    /// <summary>
+    /// What the random part of a folder's name is written in: sixteen consonants, none of
+    /// them a hexadecimal digit, and no "p", so not "jpg" or "png" either.
+    /// </summary>
+    internal const string NameLetters = "ghjklmnqrstvwxyz";
+
     public TempFolder(string prefix = "neonsift-test")
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{prefix}-{Guid.NewGuid():N}");
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{prefix}-{RandomName()}");
         Directory.CreateDirectory(Path);
     }
+
+    /// <summary>
+    /// A name no other folder has, which holds no word a test searches for. A photo's path
+    /// starts at its drive, so this folder's name is in the path of every photo under it,
+    /// and a search by name looks there. Written as a GUID's hexadecimal digits it now and
+    /// then held "bea" or "cafe", and a test that typed that found every photo.
+    /// </summary>
+    internal static string RandomName() =>
+        string.Create(32, Guid.NewGuid().ToByteArray(), static (name, bytes) =>
+        {
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                name[i * 2] = NameLetters[bytes[i] >> 4];
+                name[(i * 2) + 1] = NameLetters[bytes[i] & 0xF];
+            }
+        });
 
     public string Path { get; }
 
