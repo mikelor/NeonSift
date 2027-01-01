@@ -36,6 +36,7 @@ public sealed partial class MapPage : UserControl
     private bool _failed;               // in place of the markers is why there are none
     private MapSetup? _map;
     private bool _notNow;               // the question was answered so; asked again when the person wants it, or the app starts again
+    private bool _missing;              // a picture in view did not come
     private bool _asking;
     private bool _askAgain;
     private bool _changedMeanwhile;     // the library did, while another screen was shown
@@ -68,6 +69,11 @@ public sealed partial class MapPage : UserControl
         Map.Moved += view => Watch(_photos.LookAsync(view), "The photos on the map could not be shown");
         Map.Chosen += group => _ = ChooseAsync(group);
         Map.PictureCame += OnPicture;
+        Map.Covered += () =>
+        {
+            _missing = false;
+            ShowTrouble();
+        };
         Map.WentWrong += ex => _backend.Report("The map could not be drawn", ex);
         _photos.Changed += ShowGroups;
 
@@ -187,6 +193,7 @@ public sealed partial class MapPage : UserControl
         }
 
         _asking = true;
+        var failures = 0;
         try
         {
             while (_askAgain)
@@ -195,14 +202,17 @@ public sealed partial class MapPage : UserControl
                 try
                 {
                     Show(await _backend.Client.GetMapAsync(_leaving.Token));
+                    failures = 0;
                 }
                 catch (Exception ex) when (Retries.IsPassing(ex, _leaving.Token))
                 {
                     _backend.Note("Whether the map is on could not be asked", ex);
-                    _askAgain = true;
+                    _askAgain = Map.IsWatched;      // else when it is next shown
+                    failures++;
                 }
 
-                await Task.Delay(s_pause, _leaving.Token);
+                var pause = failures == 0 ? s_pause : Retries.PauseAfter(failures);
+                await Task.Delay(pause > s_pause ? pause : s_pause, _leaving.Token);
             }
         }
         catch (OperationCanceledException)
@@ -221,6 +231,7 @@ public sealed partial class MapPage : UserControl
 
     private void OnPicture(bool came)
     {
+        _missing |= !came;
         if (!came || Trouble.Visibility == Visibility.Visible)
         {
             AskAboutMap();      // it may be off by now, or its server not answering, or answering again
@@ -242,14 +253,23 @@ public sealed partial class MapPage : UserControl
         Question.Visibility = Visible(!map.IsOn && !_notNow);
         AskAgain.Visibility = Visible(!map.IsOn);
 
-        var trouble = map.IsOn ? MapText.Trouble(map) : _notNow ? MapText.Off : null;
+        ShowTrouble();
+        ShowMessage();      // not over the question
+    }
+
+    private void ShowTrouble()
+    {
+        var trouble = _map switch
+        {
+            null => null,
+            { IsOn: true } map => MapText.Trouble(map, _missing),
+            _ => _notNow ? MapText.Off : null,
+        };
         Trouble.Visibility = Visible(trouble is not null);
         if (TroubleText.Text != (trouble ?? ""))
         {
             Live.Say(TroubleText, trouble ?? "");
         }
-
-        ShowMessage();      // not over the question
     }
 
     private async void OnYes(object sender, RoutedEventArgs e)
@@ -429,7 +449,12 @@ public sealed partial class MapPage : UserControl
         }
 
         Place.Text = LibraryText.Heading(_photos.Query, _roots);
-        if (_photos.Refusal is { } refusal)
+        if (_photos.IsUnanswered)
+        {
+            Count.Text = "";        // the markers stay: they are where they were
+            Tell(MapText.NoAnswerHeading, MapText.NoAnswerText);
+        }
+        else if (_photos.Refusal is { } refusal)
         {
             Map.Show([]);
             Count.Text = _searching ?? "";
@@ -614,14 +639,13 @@ public sealed partial class MapPage : UserControl
 
     // ---- keys ----
 
-    private void OnSearchKey(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    /// <summary>Ctrl+F, which the window hears for whichever screen is shown.</summary>
+    internal void FocusSearch()
     {
         if (!Viewer.IsOpen)
         {
             Bar.FocusBox();
         }
-
-        args.Handled = true;
     }
 
     private static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);

@@ -37,14 +37,23 @@ public static class MapText
     /// <summary>Said where the map is looked at and cannot be turned on: a phone, or a browser on another device.</summary>
     public const string OffElsewhere = "The map is off. It is turned on in NeonSift on the computer.";
 
+    public const string NoAnswerHeading = "The engine is not answering";
+
+    /// <summary>When the groups cannot be had: what is on the map is from before.</summary>
+    public const string NoAnswerText = "The photos on the map may be out of date. NeonSift keeps trying.";
+
     /// <summary>Why pictures are missing, for a line over the map; null when there is nothing to say.</summary>
-    public static string? Trouble(MapSetup map)
+    /// <param name="missing">
+    /// Whether any in view are. The engine names a trouble until the map's server answers again, and it is not
+    /// asked while every picture looked at is one that was kept.
+    /// </param>
+    public static string? Trouble(MapSetup map, bool missing)
     {
         ArgumentNullException.ThrowIfNull(map);
         return map switch
         {
-            { IsOn: false } => null,
-            { Problem: null } => null,
+            { IsOn: false } or { Problem: null } => null,
+            _ when !missing => null,
             { Problem: MapProblem.Refused } => $"Right now there are no pictures of the map from {Whose(map)}. It is not giving them out. Your photos are still in their places.",
             _ => $"There is no answer from {Whose(map)}, so parts of the map may be missing. Your photos are still in their places.",
         };

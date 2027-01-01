@@ -129,15 +129,20 @@ public sealed class MapPhotosTests
         Assert.Equal(2, _changed);
     }
 
-    [Fact]
-    public async Task An_engine_that_does_not_answer_is_asked_until_it_does()
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(5, true)]
+    public async Task An_engine_that_does_not_answer_is_asked_until_it_does_and_that_is_said_after_a_few_tries(int failures, bool isSaid)
     {
-        _engine.Failures = 3;
+        _engine.Failures = failures;
         var photos = Photos();
+        List<bool> said = [];
+        photos.Changed += () => said.Add(photos.IsUnanswered);
         await photos.LookAsync(s_view);
 
-        Assert.Equal(3, _notes.Count);
+        Assert.Equal(failures, _notes.Count);
         Assert.NotNull(photos.Groups);
+        Assert.Equal(isSaid ? [true, false] : [false], said);       // once, and taken back with the answer
     }
 
     [Fact]

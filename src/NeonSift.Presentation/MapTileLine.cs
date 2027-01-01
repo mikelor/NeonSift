@@ -8,6 +8,8 @@ public sealed class MapTileLine(TimeProvider time)
 {
     public const int AtOnce = 6;
 
+    private static readonly TimeSpan s_remembered = TimeSpan.FromMinutes(5);
+
     private readonly HashSet<MapTile> _asked = [];
     private readonly Dictionary<MapTile, (int Times, DateTimeOffset Until)> _failed = [];
 
@@ -45,9 +47,18 @@ public sealed class MapTileLine(TimeProvider time)
     public void Failed(MapTile tile)
     {
         _asked.Remove(tile);
+        var now = time.GetUtcNow();
+        foreach (var old in _failed.Where(each => each.Value.Until + s_remembered < now).Select(each => each.Key).ToArray())
+        {
+            _failed.Remove(old);        // out of view since, or it would have been asked for again
+        }
+
         var times = _failed.GetValueOrDefault(tile).Times + 1;
-        _failed[tile] = (times, time.GetUtcNow() + Retries.PauseAfter(times));
+        _failed[tile] = (times, now + Retries.PauseAfter(times));
     }
+
+    /// <summary>How many are remembered as not having come.</summary>
+    internal int Remembered => _failed.Count;
 
     /// <summary>Nobody waited for it any longer. That says nothing about whether it would have come.</summary>
     public void LeftOut(MapTile tile) => _asked.Remove(tile);

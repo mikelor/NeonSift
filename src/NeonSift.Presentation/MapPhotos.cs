@@ -15,6 +15,8 @@ namespace NeonSift.Presentation;
 public sealed class MapPhotos(
     INeonSiftClient client, TimeProvider time, CancellationToken closing, Action<string, Exception>? report = null, Func<int, TimeSpan>? pause = null)
 {
+    private const int TriesBeforeSaying = 3;
+
     private readonly Func<int, TimeSpan> _pause = pause ?? Retries.PauseAfter;
     private (SearchQuery Query, SearchResponse? Found, long[]? Ids) _next = (SearchQuery.None, null, null);
     private int _number;            // of _next
@@ -36,7 +38,13 @@ public sealed class MapPhotos(
     /// <summary>Why the engine would not say; null when it did.</summary>
     public ApiError? Refusal { get; private set; }
 
-    /// <summary>There are other groups, or none because of a <see cref="Refusal"/>.</summary>
+    /// <summary>
+    /// The engine has not answered for a few tries, so what is shown may be out of date. It is still being
+    /// asked, and this is over with its next answer. Not after the first: most of those nobody would notice.
+    /// </summary>
+    public bool IsUnanswered { get; private set; }
+
+    /// <summary>There are other groups, or none because of a <see cref="Refusal"/>, or the engine stopped answering.</summary>
     public event Action? Changed;
 
     /// <summary>
@@ -121,6 +129,7 @@ public sealed class MapPhotos(
                     : await client.GetMapGroupsAsync(
                         new MapView(stretch.Area, stretch.Zoom, next.Ids is null ? next.Query.Narrowed : null, next.Ids, MapViewport.PerTile), closing).ConfigureAwait(true);
                 failures = 0;
+                IsUnanswered = false;
                 if (number == _number)
                 {
                     (Query, Found, Groups, Refusal, _asked) = (next.Query, next.Found, groups, null, stretch);
@@ -129,6 +138,7 @@ public sealed class MapPhotos(
             }
             catch (NeonSiftApiException ex)
             {
+                IsUnanswered = false;
                 if (number == _number)
                 {
                     // Not asked again for the same view: the answer would be the same.
@@ -141,6 +151,12 @@ public sealed class MapPhotos(
                 _stale = true;
                 failures = number == _number ? failures + 1 : 1;
                 report?.Invoke($"The photos on the map could not be asked for (try {failures})", ex);
+                if (failures >= TriesBeforeSaying && !IsUnanswered)
+                {
+                    IsUnanswered = true;
+                    Changed?.Invoke();
+                }
+
                 await WaitAsync(_pause(failures)).ConfigureAwait(true);
             }
             catch (OperationCanceledException) when (closing.IsCancellationRequested)

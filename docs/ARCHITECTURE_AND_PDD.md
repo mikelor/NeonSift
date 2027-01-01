@@ -2857,7 +2857,10 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
     is there only while it is in use, and choosing it goes to the tree. *Identical files* is not offered there.
   * *The question* comes the first time and holds the words of `MapText`. *Not now* lasts until the app is
     started again; then, and while pictures are off or missing, a line over the map says which it is,
-    and it goes by itself when the pictures come. The credit is in the corner whenever the map's pictures are on, with nothing over it.
+    and it goes by itself when none in view is missing, also when those now in view are ones that were kept.
+    When the engine does not say which photos are where, three tries in a row, the screen says so and keeps trying; the markers stay. The credit is in the corner whenever the map's pictures are on, with nothing over it.
+  * *Ctrl+F* is heard by the window and sent to the screen that is shown. A screen that is hidden is still in
+    the window, and with the keyboard in the title bar it could have taken the key.
   * *Choosing a group* goes closer until all of it is in view. When that takes it no further apart, its
     photos being at one spot, they open in the viewer one after the other, until #253 gives them a web or a strip.
   * *Checked* in the published ARM64 app with 245 made-up photos and a tile server on the same computer: the

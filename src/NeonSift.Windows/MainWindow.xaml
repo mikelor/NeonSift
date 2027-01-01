@@ -3,7 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:NeonSift.WindowsApp"
         Title="NeonSift">
-    <Grid x:Name="Root" Background="{ThemeResource GroundBrush}">
+    <Grid x:Name="Root" Background="{ThemeResource GroundBrush}" KeyboardAcceleratorPlacementMode="Hidden">
+        <!-- Here and not on the screens: a hidden one, still in the window, could take the key from the one shown. -->
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchKey" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />

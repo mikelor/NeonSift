@@ -42,6 +42,24 @@ public sealed class MapTileLineTests
     }
 
     [Fact]
+    public void What_failed_and_was_left_behind_is_forgotten_after_a_while()
+    {
+        var line = new MapTileLine(_clock);
+        foreach (var tile in s_row)
+        {
+            line.Take([tile], _ => false);
+            line.Failed(tile);
+        }
+
+        Assert.Equal(s_row.Length, line.Remembered);
+
+        _clock.Now += TimeSpan.FromMinutes(6);
+        line.Take(s_row[..1], _ => false);
+        line.Failed(s_row[0]);
+        Assert.Equal(1, line.Remembered);
+    }
+
+    [Fact]
     public void One_nobody_waited_for_did_not_fail()
     {
         var line = new MapTileLine(_clock);

@@ -45,6 +45,7 @@ public sealed partial class PhotoMap : UserControl
     private bool _framing;
     private bool _stale;
     private bool _watched = true;
+    private bool _whole;        // every picture in view was there when it was last drawn
 
     public PhotoMap()
     {
@@ -94,6 +95,9 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>Whether the last picture asked for came. Said for each.</summary>
     internal event Action<bool>? PictureCame;
 
+    /// <summary>Every picture in view is here. Said when that comes to be so.</summary>
+    internal event Action? Covered;
+
     /// <summary>Something went wrong that nobody expected, for the log.</summary>
     internal event Action<Exception>? WentWrong;
 
@@ -133,6 +137,7 @@ public sealed partial class PhotoMap : UserControl
         _recent.Clear();
         _levels.Clear();
         Levels.Children.Clear();
+        _whole = false;
         _source = source;
         _motion.Limit(maxZoom);
         Redraw();
@@ -345,6 +350,15 @@ public sealed partial class PhotoMap : UserControl
         {
             Levels.Children.Remove(other.Canvas);
             _levels.Remove(other.Zoom);
+        }
+
+        if (whole != _whole)
+        {
+            _whole = whole;
+            if (whole)
+            {
+                Covered?.Invoke();
+            }
         }
 
         // What is no longer in view is not waited for: the engine then does not ask the map's server for it.

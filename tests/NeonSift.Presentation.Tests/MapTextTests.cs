@@ -20,17 +20,18 @@ public sealed class MapTextTests
         var asked = MapText.WhatIsSent(Map(isOn: false, own: true));
         Assert.Contains("tiles.example.com", asked, StringComparison.Ordinal);
         Assert.DoesNotContain("OpenStreetMap", asked, StringComparison.Ordinal);
-        Assert.Contains("tiles.example.com", MapText.Trouble(Map(problem: MapProblem.Refused, own: true)), StringComparison.Ordinal);
+        Assert.Contains("tiles.example.com", MapText.Trouble(Map(problem: MapProblem.Refused, own: true), missing: true), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Trouble_is_named_only_while_the_map_is_on()
     {
-        Assert.Null(MapText.Trouble(Map()));
-        Assert.Null(MapText.Trouble(Map(isOn: false, MapProblem.Refused)));
-        Assert.Contains("not giving them out", MapText.Trouble(Map(problem: MapProblem.Refused)), StringComparison.Ordinal);
-        Assert.Contains("no answer from OpenStreetMap", MapText.Trouble(Map(problem: MapProblem.Unreachable)), StringComparison.Ordinal);
-        Assert.NotNull(MapText.Trouble(Map(problem: "something newer than this app")));
+        Assert.Null(MapText.Trouble(Map(problem: MapProblem.Unreachable), missing: false));      // all in view are ones that were kept
+        Assert.Null(MapText.Trouble(Map(), missing: true));
+        Assert.Null(MapText.Trouble(Map(isOn: false, MapProblem.Refused), missing: true));
+        Assert.Contains("not giving them out", MapText.Trouble(Map(problem: MapProblem.Refused), missing: true), StringComparison.Ordinal);
+        Assert.Contains("no answer from OpenStreetMap", MapText.Trouble(Map(problem: MapProblem.Unreachable), missing: true), StringComparison.Ordinal);
+        Assert.NotNull(MapText.Trouble(Map(problem: "something newer than this app"), missing: true));
     }
 
     private static string Count(int placed, int unplaced, SearchResponse? found = null) =>

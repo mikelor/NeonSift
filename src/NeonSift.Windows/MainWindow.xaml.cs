@@ -273,6 +273,25 @@ public sealed partial class MainWindow : Window
 
     private bool InPhotos => !InSettings && !InAlbums && !InMap;
 
+    private void OnSearchKey(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (Menu.Visibility == Visibility.Collapsed)
+        {
+            return;     // no screen is shown
+        }
+
+        if (InMap)
+        {
+            (Map.Content as MapPage)?.FocusSearch();
+        }
+        else if (!InSettings)
+        {
+            (InAlbums ? (Albums.Content as AlbumsPage)?.OpenAlbum : Screens.Content as LibraryPage)?.FocusSearch();
+        }
+
+        args.Handled = true;
+    }
+
     private MapPage NewMap(MapPage? before)
     {
         var map = new MapPage(_backend, before);

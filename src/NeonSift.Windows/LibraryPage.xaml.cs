@@ -684,14 +684,13 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         Bar.FocusFilters();     // the button that was pressed goes with the message it was in
     }
 
-    private void OnSearchKey(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    /// <summary>Ctrl+F, which the window hears for whichever screen is shown.</summary>
+    internal void FocusSearch()
     {
         if (!Viewer.IsOpen && !Duplicates.IsOpen)
         {
             Bar.FocusBox();
         }
-
-        args.Handled = true;
     }
 
     // Alt+Left and Alt+Right, heard here on the way down to whatever has the keyboard: the

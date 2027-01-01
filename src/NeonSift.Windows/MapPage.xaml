@@ -4,9 +4,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:NeonSift.WindowsApp"
              IsTabStop="False" Foreground="{ThemeResource TextBrush}">
-    <UserControl.KeyboardAccelerators>
-        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchKey" />
-    </UserControl.KeyboardAccelerators>
     <Grid x:Name="Root" Background="Transparent" RowDefinitions="Auto,*" PreviewKeyDown="OnAnyKey">
         <local:SearchBar x:Name="Bar" />
 
@@ -30,30 +27,32 @@
 
             <local:PhotoMap x:Name="Map" Grid.Row="1" />
 
-            <!-- Over the map, from the top down, so that whose the map is stays in view at the bottom. -->
-            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16,12,16,56" Spacing="8">
-                <!-- Why pictures are missing. The markers are where they were. -->
-                <Border x:Name="Trouble" Visibility="Collapsed" HorizontalAlignment="Center" Background="{ThemeResource GroundBrush}" BorderBrush="{ThemeResource RuleBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="12,6" MaxWidth="640">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock x:Name="TroubleText" TextWrapping="Wrap" MaxWidth="480" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                        <Button x:Name="AskAgain" Click="OnAskAgain" Padding="10,3" Visibility="Collapsed" />
-                    </StackPanel>
-                </Border>
+            <!-- Over the map, from the top down, so that whose the map is stays in view at the bottom: in a low window this scrolls. -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16,12,16,56">
+                <StackPanel Spacing="8">
+                    <!-- Why pictures are missing. The markers are where they were. -->
+                    <Border x:Name="Trouble" Visibility="Collapsed" HorizontalAlignment="Center" Background="{ThemeResource GroundBrush}" BorderBrush="{ThemeResource RuleBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="12,6" MaxWidth="640">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock x:Name="TroubleText" TextWrapping="Wrap" MaxWidth="480" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="AskAgain" Click="OnAskAgain" Padding="10,3" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
 
-                <!-- In place of markers when there are none, or the engine did not answer. -->
-                <Border x:Name="Message" Visibility="Collapsed" Background="{ThemeResource GroundBrush}" BorderBrush="{ThemeResource RuleBrush}" BorderThickness="1"
-                        CornerRadius="8" Padding="20" MaxWidth="560">
-                    <StackPanel Spacing="10">
-                        <TextBlock x:Name="MessageHeading" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
-                                   AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="MessageText" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                        <Button x:Name="Lead" Style="{ThemeResource AccentButtonStyle}" Click="OnLead" Visibility="Collapsed" />
-                        <Button x:Name="Again" Content="Try again" Click="OnAgain" Visibility="Collapsed" />
-                        <Button x:Name="ClearFilters" Content="Clear the filters" Click="OnClearFilters" Visibility="Collapsed" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+                    <!-- In place of markers when there are none, or the engine did not answer. -->
+                    <Border x:Name="Message" Visibility="Collapsed" Background="{ThemeResource GroundBrush}" BorderBrush="{ThemeResource RuleBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="20" MaxWidth="560">
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="MessageHeading" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
+                                       AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="MessageText" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <Button x:Name="Lead" Style="{ThemeResource AccentButtonStyle}" Click="OnLead" Visibility="Collapsed" />
+                            <Button x:Name="Again" Content="Try again" Click="OnAgain" Visibility="Collapsed" />
+                            <Button x:Name="ClearFilters" Content="Clear the filters" Click="OnClearFilters" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- The question. Nothing is asked of the map's server before it is answered with yes. -->
             <ScrollViewer x:Name="Question" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="600"
