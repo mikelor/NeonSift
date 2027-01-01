@@ -128,9 +128,7 @@ public sealed class LiveFolderTests
         Assert.False(harness.Service.IsBusy);       // not yet quiet
 
         clock.Advance(LiveFolders.Quiet);
-        live.Act();
-        Assert.True(harness.Service.IsBusy);
-        await IdleAsync(harness);
+        await ScannedAsync(harness, live);
         await harness.Service.StopAsync(Token);
     }
 
@@ -154,9 +152,7 @@ public sealed class LiveFolderTests
         Assert.False(harness.Service.IsBusy);
 
         clock.Advance(TimeSpan.FromMinutes(2));
-        live.Act();
-        Assert.True(harness.Service.IsBusy);
-        await IdleAsync(harness);
+        await ScannedAsync(harness, live);
 
         // Counted from the last scan, whoever asked for it; and not at all while nothing is connected.
         clock.Advance(TimeSpan.FromMinutes(14));
@@ -192,17 +188,14 @@ public sealed class LiveFolderTests
         live.Act();
         Assert.False(harness.Service.IsBusy);
 
-        // The service is running, so a scan that was asked for may be over before it can be seen
-        // to be busy: that it ran is what is waited for.
-        var before = harness.Service.LastRun;
         clock.Advance(TimeSpan.FromSeconds(2));
-        live.Act();
         if (minutes > 0)
         {
-            await UntilAsync(() => !ReferenceEquals(harness.Service.LastRun, before));
+            await ScannedAsync(harness, live);
         }
         else
         {
+            live.Act();
             Assert.False(harness.Service.IsBusy);
         }
 
@@ -226,18 +219,14 @@ public sealed class LiveFolderTests
         await live.LookAsync(Token);
         Assert.Equal(1, watching.Closed);
         Assert.Equal(1, watching.Open);         // on whatever is at the path now
-        live.Act();
-        Assert.True(harness.Service.IsBusy);
-        await IdleAsync(harness);
+        await ScannedAsync(harness, live);
 
         // Gone and not replaced: scanned, so its photos are marked, and tried again at each look.
         watching.Moved.Add(harness.Photos.Path);
         watching.Refuses = true;
         await live.LookAsync(Token);
         Assert.Equal(0, watching.Open);
-        live.Act();
-        Assert.True(harness.Service.IsBusy);
-        await IdleAsync(harness);
+        await ScannedAsync(harness, live);
         await harness.Service.StopAsync(Token);
     }
 
@@ -272,8 +261,7 @@ public sealed class LiveFolderTests
         await IdleAsync(harness);
 
         watching.Lose(harness.Photos.Path);
-        live.Act();
-        Assert.True(harness.Service.IsBusy);
+        await ScannedAsync(harness, live);
         Assert.Equal(0, watching.Open);
 
         await live.LookAsync(Token);
@@ -403,6 +391,18 @@ public sealed class LiveFolderTests
     }
 
     private static Task IdleAsync(IngestionHarness harness) => UntilAsync(() => !harness.Service.IsBusy);
+
+    /// <summary>
+    /// Acts, and waits for the scan that has to follow. The service is running, so a scan that was asked for
+    /// may be over before it can be seen to be busy: that it ran is what is waited for.
+    /// </summary>
+    private static async Task ScannedAsync(IngestionHarness harness, LiveFolders live)
+    {
+        var before = harness.Service.LastRun;
+        live.Act();
+        await UntilAsync(() => !ReferenceEquals(harness.Service.LastRun, before));
+        await IdleAsync(harness);
+    }
 
     private static (LiveFolders Live, FakeWatching Watching, ManualClock Clock) Live(IngestionHarness harness, string minutes = "0")
     {

@@ -39,9 +39,10 @@ public sealed record SearchHit(AssetInfo Asset, float Score, bool ByName = false
 /// <param name="Names">The tags and albums whose whole name is what was typed. Their photos come first, newest first.</param>
 /// <param name="Named">How many of the hits a name found (<see cref="SearchHit.ByName"/>).</param>
 /// <param name="NotDescribed">Why the pictures themselves were not searched, when only names could answer; null when they were.</param>
+/// <param name="ByPlace">As <see cref="AssetPage.ByPlace"/>.</param>
 public sealed record SearchResponse(
     IReadOnlyList<SearchHit> Hits, long Searched, double ElapsedMs, string Model,
-    IReadOnlyList<SearchName>? Names = null, int Named = 0, string? NotDescribed = null);
+    IReadOnlyList<SearchName>? Names = null, int Named = 0, string? NotDescribed = null, bool ByPlace = false);
 
 /// <summary>A tag or an album that a search's words are the name of.</summary>
 /// <param name="Kind"><see cref="Tag"/> or <see cref="Album"/>.</param>

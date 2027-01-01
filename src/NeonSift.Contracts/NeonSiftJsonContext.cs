@@ -44,5 +44,7 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(NpuSetup))]
 [JsonSerializable(typeof(MapSetup))]
 [JsonSerializable(typeof(MapServerChoice))]
+[JsonSerializable(typeof(MapView))]
+[JsonSerializable(typeof(MapGroups))]
 [JsonSerializable(typeof(ModelSetup))]
 public sealed partial class NeonSiftJsonContext : JsonSerializerContext;

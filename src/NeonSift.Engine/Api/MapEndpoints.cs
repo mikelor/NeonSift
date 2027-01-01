@@ -2,6 +2,7 @@ using System.IO.Hashing;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Net.Http.Headers;
 using NeonSift.Contracts;
+using NeonSift.Engine.Data;
 using NeonSift.Engine.Map;
 
 namespace NeonSift.Engine.Api;
@@ -16,6 +17,7 @@ internal static class MapEndpoints
         routes.MapPut("/map/server", UseServer).WithName("UseMapServer");
         routes.MapDelete("/map/server", UseOpenStreetMap).WithName("UseOpenStreetMap");
         routes.MapGet("/map/tiles/{zoom:int}/{x:int}/{y:int}", GetTileAsync).WithName("GetMapTile");
+        routes.MapPost("/map/groups", ListGroups).WithName("ListMapGroups").WithMetadata(new SearchEndpoints.BodyLimit(SearchEndpoints.MaxRequestBytes));
         return routes;
     }
 
@@ -94,6 +96,16 @@ internal static class MapEndpoints
         // off it is off on every device.
         http.Response.Headers.CacheControl = "private, no-cache";
         return TypedResults.File(tile.Picture, tile.MediaType, entityTag: new EntityTagHeaderValue($"\"{XxHash128.HashToUInt128(tile.Picture):x32}\""));
+    }
+
+    /// <summary>
+    /// The photos of a view of the map, in groups. A POST because what is asked is too long for an address, and
+    /// not because anything changes. It asks nothing of the map's server, so it answers whether or not the map is on.
+    /// </summary>
+    private static Results<Ok<MapGroups>, JsonHttpResult<ApiError>> ListGroups(MapView view, PlaceGroupLists groups)
+    {
+        var (answer, problem) = groups.Get(view);
+        return answer is null ? Refuse("invalid_view", problem!, StatusCodes.Status400BadRequest) : TypedResults.Ok(answer);
     }
 
     private static JsonHttpResult<ApiError> NotHere() =>

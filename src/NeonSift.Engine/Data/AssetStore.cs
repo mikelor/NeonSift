@@ -499,17 +499,15 @@ internal static class AssetStore
         "WHEN CameraMake IS NULL OR lower(substr(CameraModel, 1, length(CameraMake))) = lower(CameraMake) THEN CameraModel " +
         "ELSE CameraMake || ' ' || CameraModel END";
 
-    /// <summary>The ids of every asset a filter lets through, in the order of <see cref="List"/>.</summary>
+    /// <summary>
+    /// The ids of every asset a filter lets through, in the order of <see cref="List"/>. All of the
+    /// filter but its area and group: those are the business of <see cref="FilteredLists"/>.
+    /// </summary>
     public static long[] ListFiltered(SqliteConnection connection, PhotoFilter filter)
     {
         using var command = FilteredCommand(connection, filter);
-        using var reader = command.ExecuteReader();
         var ids = new List<long>();
-        while (reader.Read())
-        {
-            ids.Add(reader.GetInt64(0));
-        }
-
+        command.EachRow(row => ids.Add(SQLitePCL.raw.sqlite3_column_int64(row, 0)));
         return [.. ids];
     }
 
@@ -517,10 +515,12 @@ internal static class AssetStore
     {
         // The index is named because, left to choose, SQLite takes the one on volume and path
         // for a volume or a folder, and then reads and sorts every row it finds. This one holds
-        // all that is asked about, so no row is read whatever the filters are (design 8.5).
+        // all that is asked about, so no row is read whatever the filters are (design 8.5). With
+        // nothing asked, the grid's own index has the same order and is a third as long a read.
         const string Taken = "COALESCE(CapturedAt, FirstSeenUtc)";
         var command = connection.CreateCommand();
-        var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY IX_Assets_Filter WHERE " + PairStore.Shown);
+        var sql = new System.Text.StringBuilder("SELECT AssetId FROM Assets INDEXED BY " +
+            (filter == PhotoFilter.None ? "IX_Assets_Browse" : "IX_Assets_Filter") + " WHERE " + PairStore.Shown);
 
         // One parameter for each choice: the text holds only their numbers, never a value.
         string In(string name, IEnumerable<string> values) =>

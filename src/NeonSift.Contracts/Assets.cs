@@ -69,7 +69,8 @@ public sealed record AssetDetail(AssetInfo Asset, string VolumeLabel, string Fol
 /// <param name="Items">The photos on this page.</param>
 /// <param name="Total">Photos in the whole catalog, or those the filter lets through when there is one.</param>
 /// <param name="Skip">How many photos precede this page.</param>
-public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip);
+/// <param name="ByPlace">Whether the filter had an area or a group and the engine went by it. False from an engine older than those, which then answers with photos from everywhere.</param>
+public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int Skip, bool ByPlace = false);
 
 /// <summary>
 /// The identifiers of a stretch of the same list <see cref="AssetPage"/> is a page of, and
@@ -88,7 +89,8 @@ public sealed record AssetPage(IReadOnlyList<AssetInfo> Items, long Total, int S
 /// When the stretch was asked for from one photo to another: those of the two the list does
 /// not hold (any more). The answer then has no identifiers.
 /// </param>
-public sealed record AssetIdPage(IReadOnlyList<long> Ids, long Total, int Skip, string Revision = "", IReadOnlyList<long>? NotListed = null)
+/// <param name="ByPlace">As <see cref="AssetPage.ByPlace"/>.</param>
+public sealed record AssetIdPage(IReadOnlyList<long> Ids, long Total, int Skip, string Revision = "", IReadOnlyList<long>? NotListed = null, bool ByPlace = false)
 {
     /// <summary>The most identifiers one answer holds. The engine gives no more, whatever is asked for.</summary>
     public const int MaxIds = 50_000;

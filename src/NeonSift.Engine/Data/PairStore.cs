@@ -5,7 +5,7 @@ using NeonSift.Engine.Ingestion;
 namespace NeonSift.Engine.Data;
 
 /// <summary>A file kept behind the photo that is shown for it.</summary>
-internal sealed record BehindFile(long AssetId, string RelativePath, string MediaType, long FileSizeBytes, bool IsMissing);
+internal sealed record BehindFile(long AssetId, string RelativePath, string MediaType, long FileSizeBytes, bool IsMissing, double? Latitude = null, double? Longitude = null);
 
 /// <summary>
 /// RAW+JPEG pairs (F2.2, #175): a RAW file with a JPEG or HEIF of the same name in the same
@@ -288,7 +288,7 @@ internal static class PairStore
         // The ids are numbers of ours, written out as numbers: nothing from a request reaches the SQL text.
         using var command = connection.Command(
             $"""
-            SELECT PairedWith, AssetId, RelativePath, MediaType, FileSizeBytes, IsMissing FROM Assets
+            SELECT PairedWith, AssetId, RelativePath, MediaType, FileSizeBytes, IsMissing, Latitude, Longitude FROM Assets
             WHERE PairedWith IN ({string.Join(',', assetIds.Select(id => id.ToString(CultureInfo.InvariantCulture)))})
             ORDER BY RelativePath, AssetId;
             """);
@@ -300,7 +300,8 @@ internal static class PairStore
                 files[reader.GetInt64(0)] = behind = [];
             }
 
-            behind.Add(new BehindFile(reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5) != 0));
+            behind.Add(new BehindFile(reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5) != 0,
+                reader.IsDBNull(6) ? null : reader.GetDouble(6), reader.IsDBNull(7) ? null : reader.GetDouble(7)));
         }
 
         return files;

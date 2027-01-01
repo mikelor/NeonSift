@@ -29,9 +29,10 @@ internal static class AssetEndpoints
     private static async Task<Results<Ok<AssetPage>, JsonHttpResult<ApiError>>> ListAssetsAsync(
         CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, CancellationToken cancellationToken,
         int skip = 0, int take = 100, Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null,
+        double? west = null, double? south = null, double? east = null, double? north = null, string? group = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag, Area(west, south, east, north), group));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);
@@ -49,7 +50,7 @@ internal static class AssetEndpoints
             return (page, all, PairStore.FilesBehind(connection, [.. page.Select(row => row.AssetId)]));
         });
 
-        return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId), behind.GetValueOrDefault(row.AssetId)))], total, skip));
+        return TypedResults.Ok(new AssetPage([.. rows.Select(row => ToInfo(row, mounts.ContainsKey(row.VolumeId), behind.GetValueOrDefault(row.AssetId)))], total, skip, filter.IsByPlace));
     }
 
     /// <summary>
@@ -68,9 +69,10 @@ internal static class AssetEndpoints
         CatalogDatabase database, FilteredLists filtered,
         int skip = 0, int take = 100, long? from = null, long? to = null,
         Guid[]? volumeId = null, string? folder = null, string[]? camera = null, string[]? fileType = null,
-        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null)
+        DateOnly? capturedFrom = null, DateOnly? capturedTo = null, long? album = null, long[]? tag = null,
+        double? west = null, double? south = null, double? east = null, double? north = null, string? group = null)
     {
-        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag));
+        var filter = PhotoFilterRules.Normalize(new PhotoFilter(volumeId, folder, camera, fileType, capturedFrom, capturedTo, album, tag, Area(west, south, east, north), group));
         if (PhotoFilterRules.Problem(filter) is { } problem)
         {
             return Refused(problem);
@@ -88,7 +90,7 @@ internal static class AssetEndpoints
                 var all = filtered.All(connection, filter);
                 var (first, length, gone) = Between(ends, id => Array.IndexOf(all, id) is >= 0 and var place ? place : null, all.Length);
                 return new AssetIdPage(
-                    all.AsSpan((int)Math.Min(first + skip, all.Length), (int)Math.Clamp(length - skip, 0, take)).ToArray(), length, skip, Mark(all), gone);
+                    all.AsSpan((int)Math.Min(first + skip, all.Length), (int)Math.Clamp(length - skip, 0, take)).ToArray(), length, skip, Mark(all), gone, filter.IsByPlace);
             }
 
             // One reading for where the two photos are, the identifiers and the mark.
@@ -101,6 +103,10 @@ internal static class AssetEndpoints
             return new AssetIdPage(ids, stretch.Length, skip, mark, stretch.Gone);
         }));
     }
+
+    // One with an edge missing is refused, as no number: answering with photos from everywhere would be worse.
+    private static MapArea? Area(double? west, double? south, double? east, double? north) =>
+        (west ?? south ?? east ?? north) is null ? null : new MapArea(west ?? double.NaN, south ?? double.NaN, east ?? double.NaN, north ?? double.NaN);
 
     // The stretch between two photos of a list, or the whole of it when none is named: where it
     // begins, how long it is, and which of the two the list does not hold (then it has no length).
@@ -214,7 +220,8 @@ internal static class AssetEndpoints
                 VolumeStore.ListVolumes(connection, snapshot).ToDictionary(volume => volume.VolumeId, volume => volume.Label));
         });
 
-        // The folder is relative to the volume, as for one photo's details.
+        // The folder is relative to the volume, as for one photo's details. What is listed here is files and not
+        // photos, so nothing is said of a RAW beside one of them: neither that it is there nor its position.
         DuplicateCopy Copy((AssetListing File, string Modified) copy) => new(
             ToInfo(copy.File, mounts.ContainsKey(copy.File.VolumeId)),
             labels.GetValueOrDefault(copy.File.VolumeId) ?? string.Empty,
@@ -279,10 +286,13 @@ internal static class AssetEndpoints
         return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
+    /// <summary>Where a photo's picture of one size is, or null while it has none.</summary>
+    internal static string? PictureKey(AssetListing row, ThumbnailSize size) =>
+        row.ContentHash is not null && row.PipelineState is (PipelineState.Thumbnailed or PipelineState.Embedded) ? ThumbnailCache.Key(row.ContentHash, size) : null;
+
     /// <param name="behind">The files kept behind this photo (the RAW of a RAW+JPEG pair), when it has any.</param>
     internal static AssetInfo ToInfo(AssetListing row, bool isVolumeOnline, List<BehindFile>? behind = null)
     {
-        var browsable = row.ContentHash is not null && row.PipelineState is (PipelineState.Thumbnailed or PipelineState.Embedded);
 
         DateTime? capturedAt = null;
         if (row.CapturedAt is not null &&
@@ -291,13 +301,17 @@ internal static class AssetEndpoints
             capturedAt = parsed;    // camera wall-clock; Kind stays Unspecified, so the JSON carries no zone
         }
 
+        // As on the map: what is no real position is none, and a pair has that of whichever file has one.
+        var place = PhotoPlaces.Real(row.Latitude, row.Longitude)
+            ?? behind?.OrderBy(file => file.AssetId).Select(file => PhotoPlaces.Real(file.Latitude, file.Longitude)).FirstOrDefault(real => real is not null);
+
         return new AssetInfo(
             row.AssetId,
             row.VolumeId,
             Path.GetFileName(row.RelativePath),
             row.MediaType,
-            browsable ? ThumbnailCache.Key(row.ContentHash, ThumbnailSize.Grid) : null,
-            browsable ? ThumbnailCache.Key(row.ContentHash, ThumbnailSize.Preview) : null,
+            PictureKey(row, ThumbnailSize.Grid),
+            PictureKey(row, ThumbnailSize.Preview),
             isVolumeOnline,
             row.IsMissing,
             capturedAt,
@@ -307,8 +321,8 @@ internal static class AssetEndpoints
             row.CameraMake,
             row.CameraModel,
             row.LensModel,
-            row.Latitude,
-            row.Longitude,
+            place?.Latitude,
+            place?.Longitude,
             row.FailureReason,
             IsSearchable: row.ContentHash is not null && row.PipelineState is PipelineState.Embedded,
             Paired: behind is null ? null : [.. behind.Select(file => new PairedFile(file.AssetId, Path.GetFileName(file.RelativePath), file.MediaType, file.FileSizeBytes, file.IsMissing))]);

@@ -114,7 +114,7 @@ internal static class AlbumEndpoints
         album.AlbumId,
         album.Name,
         album.Photos,
-        album.CoverAssetId is { } cover && AssetStore.GetListing(connection, cover) is { } row ? AssetEndpoints.ToInfo(row, mounts.ContainsKey(row.VolumeId)) : null,
+        album.CoverAssetId is { } cover && AssetStore.GetListing(connection, cover) is { } row ? AssetEndpoints.ToInfo(row, mounts.ContainsKey(row.VolumeId), PairStore.FilesBehind(connection, [cover]).GetValueOrDefault(cover)) : null,
         album.CreatedUtc);
 
     /// <summary>Why a name cannot be an album's, as a sentence for a person; null when it can.</summary>

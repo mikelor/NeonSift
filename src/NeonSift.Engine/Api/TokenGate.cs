@@ -74,7 +74,8 @@ internal static partial class TokenGate
         var value = path.Value ?? "";
         if (HttpMethods.IsPost(method))
         {
-            return value is "/api/v1/search";
+            // Both only read: what is asked is too long for an address.
+            return value is "/api/v1/search" or "/api/v1/map/groups";
         }
 
         // Albums and tags are listed and never changed: only the GET of each list is here (design 12, decision 11).

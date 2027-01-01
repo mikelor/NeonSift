@@ -25,6 +25,13 @@ if (args is ["measure-filters", .. var asked])
     return await NeonSift.Benchmarks.FilterPages.RunAsync(asked);
 }
 
+// Time the map's groups and the grid within an area (F2.4), with:
+//   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-map [--count 100000]
+if (args is ["measure-map", .. var mapped])
+{
+    return await NeonSift.Benchmarks.MapTimes.RunAsync(mapped);
+}
+
 // Time albums in the engine (F2.12): durable writes, many photos at once, the list, an album as a filter, with:
 //   dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-albums [--count 100000]
 if (args is ["measure-albums", .. var albums])

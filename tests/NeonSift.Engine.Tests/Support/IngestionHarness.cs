@@ -60,7 +60,7 @@ internal sealed class IngestionHarness : IAsyncDisposable
         Index?.Dispose();
         // A clock that stands still: every look at the catalog costs nothing, so none is put off.
         Index = new SearchIndex(Database, new ManualClock(), NullLogger<SearchIndex>.Instance);
-        Search = new SearchService(Index, Embedder, Database, new NeonSift.Engine.Data.FilteredLists(Database), Volumes, NullLogger<SearchService>.Instance);
+        Search = new SearchService(Index, Embedder, Database, new NeonSift.Engine.Data.FilteredLists(Database), new NeonSift.Engine.Data.PhotoPlaces(Database), Volumes, NullLogger<SearchService>.Instance);
 
         Service = new IngestionService(
             Database,
