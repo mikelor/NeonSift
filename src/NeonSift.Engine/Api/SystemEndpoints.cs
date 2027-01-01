@@ -50,7 +50,7 @@ internal static class SystemEndpoints
 
     /// <summary>
     /// The person at the computer asks for the search model, and the engine starts downloading
-    /// it: the one time the engine reaches out to the internet. Answers at once; the state is
+    /// it. Besides the map's pictures (<see cref="MapEndpoints"/>) this is all the engine asks of the internet. Answers at once; the state is
     /// followed with the GET.
     /// </summary>
     private static Results<Ok<ModelSetup>, JsonHttpResult<ApiError>> DownloadModel(HttpContext http, ModelSetupService model) =>

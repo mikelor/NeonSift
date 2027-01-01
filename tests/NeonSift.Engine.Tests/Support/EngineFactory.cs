@@ -7,8 +7,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Inference.Fetch;
 using NeonSift.Engine.Inference.Npu;
+using NeonSift.Engine.Map;
 using NeonSift.Engine.Volumes;
 using NeonSift.Client;
+using NeonSift.Engine.Data;
+using Microsoft.Extensions.Logging;
 
 namespace NeonSift.Engine.Tests.Support;
 
@@ -45,6 +48,9 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     /// alone it has nothing and answers 404; with <see cref="TinyModel"/> it has that model.
     /// </summary>
     internal FakeModelHost ModelHost { get; } = new();
+
+    /// <summary>OpenStreetMap's server, played, so no test asks the real one for anything.</summary>
+    internal FakeTileServer TileServer { get; } = new();
 
     /// <summary>Has the engine expect, and know where to download, a model of a few bytes in place of the real one.</summary>
     public bool TinyModel { get; init; }
@@ -86,6 +92,13 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton(new ModelFetcher(ModelHost)));
+            services.Replace(ServiceDescriptor.Singleton(provider => new MapTiles(
+                provider.GetRequiredService<CatalogOptions>(),
+                provider.GetRequiredService<MapConsent>(),
+                provider.GetRequiredService<MapServerChoiceFile>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<ILogger<MapTiles>>(),
+                TileServer)));
             if (TinyModel)
             {
                 services.Replace(ServiceDescriptor.Singleton(Support.TinyModel.Source()));

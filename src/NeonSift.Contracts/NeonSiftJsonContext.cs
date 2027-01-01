@@ -42,5 +42,7 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(IReadOnlyList<DeviceInfo>))]
 [JsonSerializable(typeof(LanStatus))]
 [JsonSerializable(typeof(NpuSetup))]
+[JsonSerializable(typeof(MapSetup))]
+[JsonSerializable(typeof(MapServerChoice))]
 [JsonSerializable(typeof(ModelSetup))]
 public sealed partial class NeonSiftJsonContext : JsonSerializerContext;

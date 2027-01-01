@@ -38,6 +38,27 @@ public interface INeonSiftClient
     /// <exception cref="NeonSiftApiException">Asked from somewhere other than the engine's machine.</exception>
     Task<NpuSetup> WithdrawNpuLicenseAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Whether the map is on, whose its pictures are, and why they are missing when they are.</summary>
+    Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The person at the engine's computer agrees to the map's pictures being fetched from
+    /// the server <see cref="GetMapAsync"/> names, having been told what it is sent.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">Asked from somewhere other than the engine's machine, or it could not be written down (<c>not_saved</c>) and the map stays off.</exception>
+    Task<MapSetup> TurnMapOnAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Takes that back: nothing more is asked of the server, and the pictures kept are deleted.</summary>
+    /// <exception cref="NeonSiftApiException">Asked from somewhere other than the engine's machine, or it is off but that could not be written down (<c>not_saved</c>).</exception>
+    Task<MapSetup> TurnMapOffAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Has the map's pictures come from another server; null is OpenStreetMap's. The map is then
+    /// off until the person has been asked about that one (<see cref="TurnMapOnAsync"/>).
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The address cannot be used (<c>invalid_server</c>), it could not be written down (<c>not_saved</c>), or it was asked from somewhere other than the engine's machine.</exception>
+    Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default);
+
     /// <summary>Every volume the catalog knows, online or not.</summary>
     Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default);
 

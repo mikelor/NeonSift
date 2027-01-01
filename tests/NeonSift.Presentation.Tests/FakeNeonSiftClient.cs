@@ -23,6 +23,15 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual Task<NpuSetup> WithdrawNpuLicenseAsync(CancellationToken cancellationToken = default) => GetNpuSetupAsync(cancellationToken);
 
+    public virtual Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new MapSetup(IsOn: false, "tile.example.com", IsOwnServer: false, "credit", "https://example.com", MaxZoom: 19));
+
+    public virtual Task<MapSetup> TurnMapOnAsync(CancellationToken cancellationToken = default) => GetMapAsync(cancellationToken);
+
+    public virtual Task<MapSetup> TurnMapOffAsync(CancellationToken cancellationToken = default) => GetMapAsync(cancellationToken);
+
+    public virtual Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default) => GetMapAsync(cancellationToken);
+
     public virtual Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<VolumeInfo>>([]);
 
