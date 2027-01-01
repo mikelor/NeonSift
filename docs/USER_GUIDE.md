@@ -440,9 +440,13 @@ from the catalog by itself.
 
 You can look through the library from an Android phone on the same Wi-Fi network.
 
-The installed Windows app answers the **NeonSift app for Android**. That app is not among
-the downloads yet; it is built from the source (the README says how), and the steps below
-are for it. A **browser** on a phone, a tablet or another computer can look through the
+The installed Windows app answers the **NeonSift app for Android**. Get it from the
+[release page](https://github.com/mikelor/NeonSift/releases/latest): on the phone, download
+the file whose name ends in `.apk` and open it. It is in no store, so Android asks once
+whether files from your browser may be installed; say yes for this one. A later version is
+installed the same way, over the one you have. (A copy built from the source is signed
+with another key: uninstall it first, and pair again.) The steps below are for the app. A
+**browser** on a phone, a tablet or another computer can look through the
 library too, but only when NeonSift is run from the source with its web host (the README
 says how); the installed app does not serve browsers. Where this guide says "in a
 browser", it means that.
