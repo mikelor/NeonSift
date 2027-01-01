@@ -321,10 +321,12 @@ public sealed class LiveFolderTests
         await ListedAsync(client, "first.jpg", "second.jpg");
 
         // A file gone moves no count: the status says by itself that a scan found something changed.
-        var before = Assert.IsType<NeonSift.Contracts.Idle>(await client.GetIngestionStatusAsync(Token));
+        // The list shows a photo before the scan that found it has ended and counted it, so each
+        // status is waited for, not read as it happens to be.
+        var before = await RestedAsync(client, idle => idle.Assets == 2);
         File.Delete(photos.Combine("first.jpg"));
         await ListedAsync(client, "second.jpg");
-        var after = Assert.IsType<NeonSift.Contracts.Idle>(await client.GetIngestionStatusAsync(Token));
+        var after = await RestedAsync(client, idle => idle.Changes > before.Changes);
         Assert.Equal((before.Assets, before.Browsable), (after.Assets, after.Browsable));
         Assert.True(after.Changes > before.Changes);
 
@@ -369,6 +371,13 @@ public sealed class LiveFolderTests
         var page = await client.GetAssetsAsync(cancellationToken: Token);
         return page.Items.Where(photo => !photo.IsMissing).Select(photo => photo.FileName).Order().SequenceEqual(expected.Order());
     });
+
+    private static async Task<NeonSift.Contracts.Idle> RestedAsync(INeonSiftClient client, Func<NeonSift.Contracts.Idle, bool> met)
+    {
+        NeonSift.Contracts.Idle? idle = null;
+        await UntilAsync(async () => (idle = await client.GetIngestionStatusAsync(Token) as NeonSift.Contracts.Idle) is not null && met(idle));
+        return idle!;
+    }
 
     private static Task UntilAsync(Func<bool> met) => UntilAsync(() => Task.FromResult(met()));
 
