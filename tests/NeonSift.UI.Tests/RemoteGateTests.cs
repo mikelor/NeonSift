@@ -77,7 +77,7 @@ public sealed class RemoteGateTests : UiTestContext
         var gate = RenderGate();
 
         Assert.Contains("Pair this phone with your computer", gate.Markup, StringComparison.Ordinal);
-        Assert.Contains("point this phone's camera at the square", gate.Markup, StringComparison.Ordinal);
+        Assert.Contains("Point this phone's camera at the square", gate.Markup, StringComparison.Ordinal);
         Assert.Empty(gate.FindAll("#library"));
         Assert.Empty(_computer.Requests);
     }

@@ -10,12 +10,16 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** early development. You can add folders, watch them being cataloged, and browse
+> **Status:** version 0.2.0, the second release; installers are on the
+> [releases page](https://github.com/mikelor/NeonSift/releases/latest). You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
-> followed, and photos on unplugged drives stay browsable. With the model installed, every
-> photo is embedded (on the Snapdragon NPU where there is one, otherwise on the CPU) and you
+> followed, photos on unplugged drives stay browsable, and folders on built-in disks are kept up
+> to date while NeonSift is open. With the model installed, every
+> photo is embedded (on the Snapdragon NPU once it is set up, otherwise on the CPU) and you
 > can search by describing a picture in words, or ask for photos that look like one you have
-> open.
+> open. The same box finds photos by part of a file, folder, camera, tag or album name. Photos
+> can be filtered, selected, put in albums and tagged; albums and tags can be written to a file
+> to back up; identical files are listed; and a RAW file and its JPEG are one photo.
 > To install and use it without building anything, read the [user guide](docs/USER_GUIDE.md).
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
@@ -163,7 +167,9 @@ Without `NeonSift__Lan` nothing listens beyond the computer itself.
 The Windows app has its own switch: **Settings**, **Devices**, **Turn on access from other devices**. It
 starts the app's engine again listening on your network, and **Turn off** undoes it. The
 app serves the NeonSift app on a phone (below), not browsers; for browsers on other
-devices, run from source as above.
+devices, run from source as above. **Devices** also says when Windows Firewall is why a
+phone gets no answer, and **Allow through Windows Firewall** adds the one rule that lets
+the engine answer on Private networks.
 
 ## The Android app
 
@@ -176,7 +182,7 @@ to devices on your network; it cannot reach the computer without a yes.
 *Pairing, the library, and a search. Generated pictures; the phone's own clock and status icons are painted out.*
 
 1. On the computer, turn on access from other devices (above) and open **Settings**, then **Devices**.
-2. Choose **Show a pairing code**, then **The NeonSift app**.
+2. Choose **Show a pairing code**.
 3. Point the phone's camera at the QR code and open the link it offers. The app asks
    whether to pair with the computer at that address; choose **Pair**.
 
@@ -184,7 +190,7 @@ If the camera does not offer the link, type the computer's address and the code 
 app. It then shows the computer's certificate fingerprint; pair only if it is the one
 **Devices** shows. From then on the app talks only to the computer with that certificate.
 **Remove** on the computer's **Devices** takes the phone's access away at once, and
-**Engine** in the app has **Forget this computer**.
+**Settings**, **Engine** in the app has **Forget this computer**.
 
 To build it and put it on a phone attached with USB or wireless debugging:
 
@@ -249,7 +255,8 @@ The variable holds for that PowerShell window only; your own library in
 `models` folder and find the model already there; the published app has no such rule.
 
 You should see "Search needs its model." over the photos and, on a Snapdragon PC, "This
-computer has a Snapdragon NPU.", with both cards under **Settings**, **Engine**. **Download the
+computer has a Snapdragon NPU."; once both are answered, "May NeonSift look for a newer
+version of itself?". Both cards are under **Settings**, **Engine**. **Download the
 search model** is a real download of 1.4 GB into that folder.
 
 What is kept where, for putting one thing back to new without the rest:
@@ -262,6 +269,7 @@ What is kept where, for putting one thing back to new without the rest:
 | `npu-declined.txt` | "Not now" to the NPU, or **Stop using the NPU** | The line over the photos comes back |
 | `npu-cache` | The model as compiled for the NPU (about 720 MB) | Compiled again at the next start |
 | `app-settings.json` | Whether access from other devices is on | Off |
+| `update-check.json` | The answer to "May NeonSift look for a newer version of itself?", and when it last looked | The question is asked again; nothing is asked of GitHub until it is answered |
 
 To start over, delete the folder:
 
@@ -320,6 +328,16 @@ keeps the photos whose license allows it; the design document, 5.2, has the numb
 ./scripts/fetch-recall-set.ps1
 $env:NEONSIFT_MODELS = "$PWD\models"
 dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-recall artifacts\recall-set --backend cpu
+```
+
+Add `--names` to put the photos in a catalog under their file names and search names too,
+which shows whether that costs any recall.
+
+Time how long albums and tags take to find their photos again after a scan, on a made-up
+catalog (no photos or model needed):
+
+```powershell
+dotnet run -c Release --project tests/NeonSift.Benchmarks -- measure-reattach --count 100000 --every 5
 ```
 
 Publish the engine alone as a single native executable:
