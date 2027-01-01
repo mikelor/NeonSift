@@ -88,6 +88,54 @@ public static class MapText
     /// <summary>Over the strip: how many photos are in it.</summary>
     public static string Here(int count) => $"{LibraryText.Photos(count)} here";
 
+    /// <summary>Over the strip while it follows the map.</summary>
+    public static string InView(int count) => count == 0 ? "No photos in view" : $"{LibraryText.Photos(count)} in view";
+
+    /// <summary>The switch that keeps the strip filled with the photos in view.</summary>
+    public const string Follow = "Photos in view";
+
+    public const string FollowHint = "Keep the photos in view in a strip under the map, as you move it";
+
+    public const string FollowName = "Photos in view";
+
+    public const string FollowCloseAloud = "Close the photos in view";
+
+    public const string InViewNotListed = "The photos in view could not be listed.";
+
+    /// <summary>
+    /// Opens the photos of a group, or those in view, as the grid. Not "Open in Photos": on Windows that is an
+    /// app of Microsoft's.
+    /// </summary>
+    public const string ShowInGrid = "Show in a grid";
+
+    public const string BackToMap = "Back to the map";
+
+    /// <summary>Over the grid of a group's photos.</summary>
+    public static string GridHeading(MapGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        return $"Photos near {Where(group.Latitude, group.Longitude)}";
+    }
+
+    /// <summary>Over the grid of the photos that were in view.</summary>
+    public const string GridOfView = "Photos in view on the map";
+
+    public const string GridEmptyHeading = "These photos are no longer here";
+
+    public const string GridEmptyText = "They left the library, or no longer match the map's filters. The map shows the ones there are.";
+
+    /// <summary>From an open photo to the map around it.</summary>
+    public const string Near = "Photos near here";
+
+    public const string NearHint = "See on the map where this photo was taken, with your other photos around it";
+
+    /// <summary>Over the map that was come to that way.</summary>
+    public static string TakenHere(AssetInfo photo)
+    {
+        ArgumentNullException.ThrowIfNull(photo);
+        return $"The ring is where {photo.FileName} was taken.";
+    }
+
     public const string TurnOffCommand = "Turn off the map's pictures";
 
     public const string ServerCommand = "Choose another map server…";
@@ -110,8 +158,11 @@ public static class MapText
     public static string Marker(MapGroup group)
     {
         ArgumentNullException.ThrowIfNull(group);
-        return string.Create(CultureInfo.CurrentCulture, $"{LibraryText.Photos(group.Count)} near {Math.Abs(group.Latitude):F2}° {(group.Latitude < 0 ? "south" : "north")}, {Math.Abs(group.Longitude):F2}° {(group.Longitude < 0 ? "west" : "east")}");
+        return $"{LibraryText.Photos(group.Count)} near {Where(group.Latitude, group.Longitude)}";
     }
+
+    private static string Where(double latitude, double longitude) => string.Create(
+        CultureInfo.CurrentCulture, $"{Math.Abs(latitude):F2}° {(latitude < 0 ? "south" : "north")}, {Math.Abs(longitude):F2}° {(longitude < 0 ? "west" : "east")}");
 
     /// <summary>A count in the room a marker has: 950, 1.2K, 36K, 1.5M. Rounded down, so that it never says more than there are.</summary>
     public static string Short(int count)

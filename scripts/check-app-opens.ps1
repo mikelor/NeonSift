@@ -732,6 +732,42 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '15. Photos on the map: one opens, 3 are a web around their place and 23 a strip under the map, and a photo opened from either goes back to it'
+
+    # From the map to the grid and back, from a photo to what is near it, and the strip that follows, which the next start still has.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    [void] (Set-Size $app 1024 768)
+    Select-Named $app 'Map'
+    Wait-Named $app 'Not now', 'Photos in view'
+    Invoke-Named $app 'Not now'
+    Wait-Named $app '27 photos on the map.', '3 photos near 45.00° north, 10.00° east'
+    Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+    Wait-Named $app '23 photos here', 'Show in a grid'
+    Invoke-Button $app 'Show in a grid'
+    Wait-Named $app 'Back to the map', 'Photos near 10.00° north, 150.00° east', '23 photos', 'many-1.jpg'
+    if ((Get-Names $app) -contains 'alone.jpg') { throw 'The grid of a group has a photo that is not in it.' }
+    Invoke-Button $app 'Back to the map'
+    Wait-Named $app '23 photos here', '3 photos near 45.00° north, 10.00° east'
+    (Find-Control $app ([System.Windows.Automation.ControlType]::Button) 'Photos in view').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Invoke-Button $app 'Close the photos of this group'
+    Wait-Named $app '27 photos in view'
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    Invoke-Named $app 'many-1.jpg'
+    Wait-Named $app 'Close the photo', 'Photos near here'
+    Invoke-Button $app 'Photos near here'
+    Wait-Named $app 'The ring is where many-1.jpg was taken.', '23 photos in view'
+    Select-Named $app 'Photos'
+    Wait-Named $app 'Close the photo', 'many-1.jpg'
+    Close-App $app
+    Assert-NoErrors $data
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    Select-Named $app 'Map'
+    Wait-Named $app '27 photos in view', 'Close the photos in view'
+    Close-App $app
+    Assert-NoErrors $data
+    '16. Around the map: a group is shown as the grid and back, an open photo leads to what is near it and is still open in Photos, and the strip follows the map, also at the next start'
 }
 finally {
     foreach ($process in $started) {

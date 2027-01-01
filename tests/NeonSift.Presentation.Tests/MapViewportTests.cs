@@ -162,4 +162,16 @@ public sealed class MapViewportTests
         Assert.Equal(180, view.Center.Longitude, 3);
         Assert.True(view.Zoom > 5);
     }
+
+    [Fact]
+    public void What_is_in_view_is_an_area_the_engine_takes()
+    {
+        var area = new MapViewport(MapPoint.From(47, 179), 6, 1000, 700).Area;
+        Assert.True(area.East > 180);           // across the date line it runs on
+        Assert.InRange(47, area.South, area.North);
+
+        // The whole world, with the poles, which the map shows at its edges.
+        var world = new MapViewport(new(0.5, 0.5), 0, 256, 256).Area;
+        Assert.Equal(new MapArea(-180, -MapArea.MaxLatitude, 180, MapArea.MaxLatitude), world);
+    }
 }

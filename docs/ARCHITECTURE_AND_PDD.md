@@ -2840,7 +2840,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   down as Settings goes behind the photos, and each part asks again on the way back.
   Settings made anew for an engine that started again opens on the part that was open
   (`SettingsParts`).
-* **The map in the Windows app** (v0.3, #250 to #253). *Map* is in the title bar, between *Albums*
+* **The map in the Windows app** (v0.3, #250 to #257). *Map* is in the title bar, between *Albums*
   and *Settings*.
   * *The control* is `PhotoMap`. What it does with a drag, a wheel, a pinch, a key and time is worked out
     in `NeonSift.Presentation` and tested there: `MapViewport` (what is in view), `MapMotion` (how it
@@ -2874,6 +2874,22 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *In the strip* the first choice of a photo rings its place on the map and the second opens it, which a
     line over it says. *Zoom in on these* goes closer until all of the group is in view: choosing a group no longer does that. It is not
     offered when the map is as close as it goes.
+  * *Show in a grid*, beside the map while a web is open and over the strip, shows the same photos in the photo grid, to
+    select, tag and put in albums. It is a `LibraryPage` laid over the map, as one is over the albums, and lists
+    exactly the photos counted (`PlacePhotos`): those of the group, or those in view. So it has no search and no filters. The map
+    under it is left as it is, and the way back is to the same view with the same group open. It is not called "Open in Photos",
+    which on Windows is an app of Microsoft's.
+  * *Photos near here*, on an open photo with a position, goes to the map around it at zoom 14, a few miles across, with the place
+    ringed. The map then has every photo on it: the search is set aside, *Back* on the map brings it again, and Photos still has it, with the
+    photo still open, unless something was searched for on the map meanwhile. With the map's pictures off, the question or the line over the map
+    leads to turning them on. With them on, the tiles around the photo are asked for, as when the person zooms in there.
+  * *Photos in view* is a switch, kept in `map-strip-follows.txt` in the data folder. While it is on, the strip holds the
+    photos in view and says how many, a quarter of a second after the map comes to rest. Choosing one rings its place and does not move the map. A
+    group that is opened takes the strip's place until it is closed; moving the map by hand closes one that is in the strip. The photo chosen stays chosen
+    while it is among the first hundred in view.
+  * *With no pictures* the line over the map says which it is, and the markers and the strip go on working. A server on the same computer
+    that refused, and then one that was gone, were each tried, and the pictures came back by themselves: 60 s after a server that had
+    refused gave them out again, as the engine waits a minute before it asks again, and 13 s after one that had been gone was back.
   * *Closing a photo* goes back to where it was opened from: the marker, or the web or strip with the photo
     last looked at. Photos added or gone meanwhile are in both.
   * *Measured* on a Snapdragon X2 Elite, on battery, native build, 150% scaling, 700 made-up photos, no pictures of the map, with
@@ -3355,8 +3371,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      loaded from the network. Not MAUI: the Windows app left it (11.14), and a MAUI map would
      serve Android alone. Not XAML Map Control: its author does not intend to support Native AOT.
    * *With no pictures* (off, offline, blocked) the markers stay where they are on plain ground,
-     and the screen says why. Built so in the Windows app (section 9). Still open (#257): whether
-     plain ground gets an outline of the world.
+     and the screen says why. Built so in the Windows app (section 9). Plain ground gets no outline of
+     the world in v0.3 (#257): it would help at the farthest zooms only, and needs coastline data that
+     the app does not have.
    * *Why not a map file downloaded once.* It reveals nothing, but one with streets is about
      120 GB for the world, one with less detail still has to be hosted by somebody, and drawing
      it on Windows was the unproven part. It stays possible, as above.

@@ -42,6 +42,14 @@ public sealed partial class MapPage : UserControl
     private bool _changedMeanwhile;     // the library did, while another screen was shown
     private PhotoList? _list;           // the photos of the group that is open, on the map or in the strip
     private Action<int>? _back;         // to where the photo in the viewer was opened from
+    private bool _busy;                 // the photos of another search are on their way
+    private readonly MapFollowing _following = new(AppPaths.DataDirectory);
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _rest;
+    private readonly Latest _filling = new();
+    private bool _follows;              // the strip holds what is in view, while no group is open
+    private MapViewport? _filled;       // the view the strip holds the photos of; null when they are to be listed anew
+    private int _unfilled;              // how often in a row they could not be
+    private bool _tagged;               // tags were changed in the grid over the map
     private int _shown;                 // how many photos it had when it was opened: more, or fewer, may open the other way
     private readonly MapChoice _choice = new(TimeProvider.System);
     private GridLead? _lead;
@@ -63,6 +71,13 @@ public sealed partial class MapPage : UserControl
         (QuestionHeading.Text, Devices.Text, CanBeTurnedOff.Text) = (MapText.Question, MapText.Devices, MapText.TurnOff);
         (Yes.Content, No.Content, OtherServer.Content) = (MapText.Yes, MapText.No, MapText.ServerCommand);
         AskAgain.Content = MapText.TurnOnCommand;
+        (InGrid.Content, Follow.Content) = (MapText.ShowInGrid, MapText.Follow);
+        ToolTipService.SetToolTip(Follow, MapText.FollowHint);
+        _follows = _following.IsOn;
+        Follow.IsChecked = _follows;
+        _rest = DispatcherQueue.CreateTimer();
+        _rest.IsRepeating = false;
+        _rest.Tick += (_, _) => Fill();
 
         if (before is { Map.View: { IsEmpty: false } view })
         {
@@ -74,7 +89,16 @@ public sealed partial class MapPage : UserControl
         {
             Watch(_photos.LookAsync(view), "The photos on the map could not be shown");
             OfferCloser();
+            FillAtRest();
         };
+        Map.HandMoved += () =>
+        {
+            if (_follows && Strip.Group is not null)
+            {
+                CloseGroup();       // the map moved on, and the strip with it
+            }
+        };
+        Map.WebChanged += OnWeb;
         Map.Chosen += group => _ = ChooseAsync(group);
         Map.PhotoChosen += index => View(_list, index, BackToGroup);
         Map.PictureCame += OnPicture;
@@ -94,10 +118,23 @@ public sealed partial class MapPage : UserControl
         Bar.FolderAsked += () => FolderAsked?.Invoke();
         Bar.ManageTagsAsked += () => _ = ManageTagsAsync();
 
-        Strip.Pointed += Map.PointOut;
+        // What is in view needs no moving to, and moving would fill the strip with others.
+        Strip.Pointed += photo => Map.PointOut(photo, bring: Strip.Group is not null);
+        Strip.GridAsked += ShowInGrid;
         Strip.OpenAsked += index => View(_list, index, BackToGroup);
         Strip.CloserAsked += group => Map.Closer(group);
-        Strip.CloseAsked += CloseGroup;
+        Strip.CloseAsked += () =>
+        {
+            if (Strip.Group is not null)
+            {
+                CloseGroup();
+            }
+            else
+            {
+                SetFollows(false);
+                Follow.Focus(FocusState.Programmatic);
+            }
+        };
 
         // What comes up over the map while a web is open would lie over its photos.
         Over.SizeChanged += (_, e) => Map.CoveredAbove = e.NewSize.Height > 0 ? e.NewSize.Height + 12 : 0;
@@ -106,11 +143,13 @@ public sealed partial class MapPage : UserControl
         {
             Behind(Visibility.Visible);
             _back?.Invoke(index);
+            FillAtRest();
         };
+        Viewer.NearAsked += ShowNear;
         Viewer.SimilarAsked += photo =>
         {
             Viewer.Close();
-            Go(new SearchChange(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }));
+            FindSimilar(photo);
         };
         Viewer.AlbumAsked += photo => _ = AlbumDialogs.AddAsync(XamlRoot, _backend, null, Only(photo), not: null, said => Viewer.SayOf(photo, said));
         Viewer.TagsAsked += photo => _ = TagDialogs.AskAsync(XamlRoot, _backend, null, Only(photo), said => Viewer.SayOf(photo, said), () => AfterTagsAsync(photo));
@@ -132,6 +171,8 @@ public sealed partial class MapPage : UserControl
             _leaving.Cancel();
             _showing.End();
             _opening.End();
+            _filling.End();
+            _rest.Stop();
             Viewer.Close();
         };
 
@@ -155,6 +196,7 @@ public sealed partial class MapPage : UserControl
     {
         if (!query.IsSameAs(_history.Current))
         {
+            LeaveGrid(keyboard: false);
             Viewer.Close();
             Go(new SearchChange(query));
         }
@@ -172,9 +214,44 @@ public sealed partial class MapPage : UserControl
         {
             OnContent();
         }
+
+        Grid?.Renew();
+        FillAtRest();
     }
 
-    internal void TakeKeyboard() => (Viewer.IsOpen ? Viewer : Question.Visibility == Visibility.Visible ? Yes : (Control)Map).Focus(FocusState.Programmatic);
+    /// <summary>
+    /// Shows the map around the place a photo was taken at, with every photo there is on it. Whether the map's pictures
+    /// are on is asked here as ever: with none the photos are in their places.
+    /// </summary>
+    internal void ShowNear(AssetInfo photo)
+    {
+        if (photo is not { Latitude: { } latitude, Longitude: { } longitude })
+        {
+            return;
+        }
+
+        _back = null;       // not to where it was opened from
+        LeaveGrid(keyboard: false);
+        Viewer.Close();
+        if (_query.IsSameAs(SearchQuery.None))
+        {
+            _opening.End();
+            CloseGroup();
+        }
+        else
+        {
+            Go(new SearchChange(SearchQuery.None));
+        }
+
+        Strip.LetGo();
+        Map.GoTo(latitude, longitude);
+        Map.PointOut(null);     // or the same photo, asked for again, would be taken for one pointed out already
+        Map.PointOut(photo);
+        Live.Say(Said, MapText.TakenHere(photo));
+        TakeKeyboard();
+    }
+
+    internal void TakeKeyboard() => (Grid is { } grid ? grid : Viewer.IsOpen ? Viewer : Question.Visibility == Visibility.Visible ? Yes : (Control)Map).Focus(FocusState.Programmatic);
 
     private static PhotoTargets Only(AssetInfo photo) => new(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1);
 
@@ -361,6 +438,8 @@ public sealed partial class MapPage : UserControl
 
     // ---- the search ----
 
+    private void FindSimilar(AssetInfo photo) => Go(new SearchChange(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }));
+
     private void Go(SearchChange change)
     {
         if (_history.Show(change))
@@ -408,6 +487,7 @@ public sealed partial class MapPage : UserControl
     {
         var turn = _showing.Begin(_leaving.Token);
         _opening.End();
+        _busy = true;
         CloseGroup();       // it is of the search before
         Said.Text = "";
         _searching = query.IsActive ? SearchText.Searching(query) : null;
@@ -423,7 +503,9 @@ public sealed partial class MapPage : UserControl
             if (turn.IsLatest)
             {
                 _searching = null;
+                _busy = false;
                 ShowGroups();
+                FillAnew();
             }
         }
         catch (OperationCanceledException)
@@ -456,11 +538,12 @@ public sealed partial class MapPage : UserControl
 
         void None(string heading, string text, bool again = false, GridLead? lead = null)
         {
-            (_failed, _searching) = (true, null);
+            (_failed, _searching, _busy) = (true, null, false);
             Place.Text = LibraryText.Heading(query, _roots);
             Count.Text = "";
             Map.Show([]);
             Tell(heading, text, again: again, lead: lead);
+            FillAnew();
         }
     }
 
@@ -486,6 +569,11 @@ public sealed partial class MapPage : UserControl
         else if (_photos.Groups is { } groups)
         {
             Map.Show(groups.Groups);
+            if (_filled is null)
+            {
+                FillAtRest();       // it was to be filled before there was anything to fill it with
+            }
+
             var note = MapText.Note(_photos.Query, groups, _photos.Found);
             var said = _searching ?? note.Count;
             if (Count.Text != said)
@@ -739,7 +827,18 @@ public sealed partial class MapPage : UserControl
         if (Strip.Group is { } group)
         {
             var keyboard = Strip.HasKeyboard;       // else it stays where it is: in the search box, say
-            CloseStrip();
+            if (_follows)
+            {
+                Strip.LetGo();
+                Map.PointOut(null);
+                Map.KeepInView(null);
+                FillAnew();
+            }
+            else
+            {
+                CloseStrip();
+            }
+
             if (keyboard)
             {
                 Map.FocusOn(group);
@@ -749,14 +848,231 @@ public sealed partial class MapPage : UserControl
 
     private void CloseStrip()
     {
+        _filled = null;
         Strip.Close();
         Map.PointOut(null);
         Map.KeepInView(null);
     }
 
+    // ---- the photos in view ----
+
+    // Not its click: a screen reader switches it without one.
+    private void OnFollow(object sender, RoutedEventArgs e) => SetFollows(Follow.IsChecked == true);
+
+    private void SetFollows(bool on)
+    {
+        if (on == _follows)
+        {
+            return;
+        }
+
+        _follows = on;
+        Follow.IsChecked = on;
+        try
+        {
+            _following.Set(on);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _backend.Report("Whether the strip follows the map was not remembered", ex);        // it does so now all the same
+        }
+
+        if (on)
+        {
+            FillAnew();
+        }
+        else if (Strip.IsOpen && Strip.Group is null)
+        {
+            _filling.End();
+            CloseStrip();
+        }
+    }
+
+    // Once the map has been still for a moment: on the way each view is gone before it could be looked at.
+    private void FillAtRest() => FillAfter(MapFollowing.Rest);
+
+    private void FillAnew()
+    {
+        _filled = null;
+        Fill();
+    }
+
+    private void FillAfter(TimeSpan pause)
+    {
+        if (_follows)
+        {
+            _rest.Interval = pause;
+            _rest.Start();      // and not when it was to before
+        }
+    }
+
+    private void Fill()
+    {
+        if (_follows && !_busy && OpenGroup is null && !Viewer.IsOpen && Grid is null && !Map.View.IsEmpty && _filled != Map.View)
+        {
+            Watch(FillAsync(Map.View), "The photos in view could not be listed");
+        }
+    }
+
+    /// <summary>Fills the strip with the photos in view. The one that was chosen stays so while it is among them.</summary>
+    private async Task FillAsync(MapViewport view)
+    {
+        if (_failed || _photos.Groups is null)
+        {
+            _filling.End();
+            if (Strip.IsOpen)
+            {
+                CloseStrip();       // why there are none is said over the map
+            }
+
+            return;
+        }
+
+        var turn = _filling.Begin(_leaving.Token);
+        try
+        {
+            var pages = await _photos.InViewAsync(view, turn.Token);
+            if (!turn.IsLatest || !_follows || _busy || OpenGroup is not null || Viewer.IsOpen || Grid is not null)
+            {
+                return;     // it is asked for again when that is over
+            }
+
+            (_filled, _unfilled) = (view, 0);
+            var keyboard = Strip.HasKeyboard;
+            var on = Strip.Chosen?.Asset?.AssetId;
+            var list = new PhotoList(pages, Place.Text);
+            _list = list;
+            Strip.Open(_backend, null, list);
+            var at = PlaceOf(list, on);
+            if (keyboard)
+            {
+                await Strip.FocusAsync(at ?? 0, choose: at is not null);
+            }
+            else if (at is { } there)
+            {
+                Strip.Choose(there);
+            }
+        }
+        catch (NeonSiftApiException ex)
+        {
+            _backend.Note("The photos in view could not be listed", ex);
+            Live.Say(Said, $"{MapText.InViewNotListed} {ex.Message}");
+        }
+        catch (Exception ex) when (Retries.IsPassing(ex, turn.Token))
+        {
+            _backend.Note("The photos in view could not be listed", ex);
+            FillAfter(Retries.PauseAfter(++_unfilled));
+        }
+    }
+
+    // ---- as the grid ----
+
+    private LibraryPage? Grid => Opened.Content as LibraryPage;
+
+    private void OnWeb()
+    {
+        var open = Map.WebOf is not null;
+        if (!open && InGrid.FocusState != FocusState.Unfocused)
+        {
+            Map.Focus(FocusState.Programmatic);
+        }
+
+        InGrid.Visibility = Visible(open);
+        if (!open)
+        {
+            FillAtRest();
+        }
+    }
+
+    private void OnInGrid(object sender, RoutedEventArgs e) => ShowInGrid();
+
+    /// <summary>
+    /// Shows the photos of the group that is open, or those in view, as the grid, over the map: exactly these. The map
+    /// under it is left as it is, so the way back is to the same view with the same group open.
+    /// </summary>
+    private void ShowInGrid()
+    {
+        var (group, view) = (OpenGroup, _filled ?? Map.View);
+        if (Grid is not null || Viewer.IsOpen || (group is null && !Strip.IsOpen))
+        {
+            return;
+        }
+
+        var place = group is not null
+            ? new PlacePhotos(MapText.GridHeading(group), _photos.Query, token => _photos.OpenAsync(group, token))
+            : new PlacePhotos(MapText.GridOfView, _photos.Query, token => _photos.InViewAsync(view, token));
+        var grid = new LibraryPage(_backend, place: place);
+        grid.SettingsAsked += part => SettingsAsked?.Invoke(part);
+        grid.LeaveAsked += () => DispatcherQueue.TryEnqueue(() => LeaveGrid(keyboard: true));     // not before this screen heard the press too: it would go back once more
+        grid.NearAsked += ShowNear;
+        grid.TagsEdited += () => _tagged = true;
+        grid.SimilarAsked += photo =>
+        {
+            LeaveGrid(keyboard: false);
+            FindSimilar(photo);
+            TakeKeyboard();
+        };
+        grid.Loaded += (_, _) => grid.TakeKeyboard();
+        Behind(Visibility.Collapsed);
+        Opened.Content = grid;
+    }
+
+    private void LeaveGrid(bool keyboard)
+    {
+        if (Grid is null)
+        {
+            return;
+        }
+
+        Opened.Content = null;
+        Behind(Visibility.Visible);
+        if (_tagged)
+        {
+            _tagged = false;
+            Watch(AfterTagsAsync(null), "The photos on the map could not be brought up to date");
+        }
+
+        if (keyboard)
+        {
+            Below.UpdateLayout();
+            if (Map.WebOf is not null)
+            {
+                InGrid.Focus(FocusState.Programmatic);
+            }
+            else if (Strip.IsOpen)
+            {
+                Strip.FocusInGrid();
+            }
+            else
+            {
+                Map.Focus(FocusState.Programmatic);
+            }
+        }
+
+        FillAtRest();
+    }
+
     // Photos were added to the group that is open, or taken from it, or have their thumbnail now.
     private async Task RenewGroupAsync()
     {
+        if (OpenGroup is null && _follows)
+        {
+            if (Strip.IsOpen && _list is { } inView)
+            {
+                await inView.Pages.RefreshAsync();
+                if (_list == inView && Strip.Chosen is not null)
+                {
+                    Strip.Point();
+                }
+            }
+            else
+            {
+                FillAnew();
+            }
+
+            return;
+        }
+
         if (_list is not { } list || OpenGroup is not { } group)
         {
             return;
@@ -809,7 +1125,7 @@ public sealed partial class MapPage : UserControl
             {
                 await ShowGroupAsync(group, list, last, choose: true, keyboard: true);
             }
-            else if (Strip.Group is not null)
+            else if (Map.WebOf is null && Strip.IsOpen)
             {
                 await Strip.FocusAsync(last, choose: true);
             }
@@ -841,7 +1157,7 @@ public sealed partial class MapPage : UserControl
     /// <summary>Ctrl+F, which the window hears for whichever screen is shown.</summary>
     internal void FocusSearch()
     {
-        if (!Viewer.IsOpen)
+        if (!Viewer.IsOpen && Grid is null)
         {
             Bar.FocusBox();
         }
@@ -852,7 +1168,7 @@ public sealed partial class MapPage : UserControl
     // Alt+Left and Alt+Right, heard here on the way down: the map and the viewer take the arrows for themselves.
     private void OnAnyKey(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key is not (VirtualKey.Left or VirtualKey.Right) || !Down(VirtualKey.Menu) || Down(VirtualKey.Control) || Down(VirtualKey.Shift))
+        if (Grid is not null || e.Key is not (VirtualKey.Left or VirtualKey.Right) || !Down(VirtualKey.Menu) || Down(VirtualKey.Control) || Down(VirtualKey.Shift))
         {
             return;
         }
@@ -881,7 +1197,7 @@ public sealed partial class MapPage : UserControl
 
     private void OnAnyCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (e.Character == '/' && !Viewer.IsOpen && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or CalendarDatePicker or CalendarView))
+        if (e.Character == '/' && !Viewer.IsOpen && Grid is null && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or CalendarDatePicker or CalendarView))
         {
             Bar.FocusBox();
             e.Handled = true;
@@ -890,6 +1206,11 @@ public sealed partial class MapPage : UserControl
 
     private void OnAnyPress(object sender, PointerRoutedEventArgs e)
     {
+        if (Grid is not null)
+        {
+            return;     // it has heard it itself
+        }
+
         var buttons = e.GetCurrentPoint(null).Properties;
         if (buttons.IsXButton1Pressed)
         {

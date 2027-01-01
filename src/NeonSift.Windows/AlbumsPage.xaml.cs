@@ -61,6 +61,9 @@ public sealed partial class AlbumsPage : UserControl
     /// <summary>The person asked for a part of Settings from a message in an open album.</summary>
     internal event Action<SettingsPart>? SettingsAsked;
 
+    /// <summary>The person asked for the map around a photo of an open album.</summary>
+    internal event Action<AssetInfo>? NearAsked;
+
     /// <summary>The screen is shown again: albums may have been added to from Photos meanwhile.</summary>
     internal void Shown()
     {
@@ -281,6 +284,7 @@ public sealed partial class AlbumsPage : UserControl
         var page = new LibraryPage(Backend, album: album);
         page.LeaveAsked += () => Leave(album.AlbumId);
         page.SettingsAsked += part => SettingsAsked?.Invoke(part);
+        page.NearAsked += photo => NearAsked?.Invoke(photo);
         page.RenameAsked += shown => _ = RenameAsync(shown);
         page.DeleteAsked += shown => _ = DeleteAsync(shown);
         Opened.Content = page;

@@ -23,13 +23,21 @@ public sealed partial class PhotoView : UserControl
     private AssetInfo? _asset;
     private int _index;
 
-    public PhotoView() => InitializeComponent();
+    public PhotoView()
+    {
+        InitializeComponent();
+        Near.Content = MapText.Near;
+        ToolTipService.SetToolTip(Near, MapText.NearHint);
+    }
 
     /// <summary>Closed, with the place of the photo that was last shown.</summary>
     internal event Action<int>? Closed;
 
     /// <summary>The person asked for photos that look like the one shown.</summary>
     internal event Action<AssetInfo>? SimilarAsked;
+
+    /// <summary>The person asked for the map around the place the photo shown was taken at. It has one.</summary>
+    internal event Action<AssetInfo>? NearAsked;
 
     /// <summary>The person asked to put the photo shown in an album. What came of it is told with <see cref="SayOf"/>.</summary>
     internal event Action<AssetInfo>? AlbumAsked;
@@ -128,6 +136,7 @@ public sealed partial class PhotoView : UserControl
         VisualStateManager.GoToState(this, "NoNotice", useTransitions: false);
         ShowPosition();
         Act(false);
+        Near.Visibility = Visibility.Collapsed;
         AddToAlbum.IsEnabled = EditTags.IsEnabled = false;      // of which photo is not known yet: pressed now they would do nothing, and say nothing
         Say("Opening…", null);
 
@@ -161,6 +170,7 @@ public sealed partial class PhotoView : UserControl
 
             _asset = asset;
             AddToAlbum.IsEnabled = EditTags.IsEnabled = true;
+            Near.Visibility = asset is { Latitude: not null, Longitude: not null } ? Visibility.Visible : Visibility.Collapsed;
             Similar.Visibility = PhotoText.CanBeCompared(asset) ? Visibility.Visible : Visibility.Collapsed;
             FileName.Text = asset.FileName;
             ShowFacts(asset, null);
@@ -394,6 +404,14 @@ public sealed partial class PhotoView : UserControl
         if (_asset is { } asset)
         {
             TagsAsked?.Invoke(asset);
+        }
+    }
+
+    private void OnNear(object sender, RoutedEventArgs e)
+    {
+        if (_asset is { } asset)
+        {
+            NearAsked?.Invoke(asset);
         }
     }
 

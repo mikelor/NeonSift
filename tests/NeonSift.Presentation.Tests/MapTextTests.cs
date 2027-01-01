@@ -89,4 +89,20 @@ public sealed class MapTextTests
         Assert.Equal("1 photo here", MapText.Here(1));
         Assert.Equal("40 photos here", MapText.Here(40));
     }
+
+    [Fact]
+    public void The_strip_that_follows_says_what_is_in_view()
+    {
+        Assert.Equal("No photos in view", MapText.InView(0));
+        Assert.Equal("1 photo in view", MapText.InView(1));
+        Assert.Equal("40 photos in view", MapText.InView(40));
+    }
+
+    [Fact]
+    public void Photos_of_the_map_in_the_grid_are_never_an_empty_library()
+    {
+        Assert.Equal(new GridNote("3 photos"), PlacePhotos.Note(3));
+        Assert.Equal(MapText.GridEmptyHeading, PlacePhotos.Note(0).Heading);
+        Assert.Equal("Photos near 33.86° south, 151.21° east", MapText.GridHeading(new MapGroup("1.0.0", 3, -33.861, 151.209, MapArea.World, 1, null)));
+    }
 }
