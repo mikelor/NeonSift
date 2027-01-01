@@ -8,8 +8,10 @@ namespace NeonSift.Engine.Data;
 /// index; scrolling then asks for page after page of the same answer. So the ids that passed
 /// are kept for the last few filters, until the catalog is written to, and a page is a lookup.
 /// </summary>
-internal sealed class FilteredLists(CatalogDatabase database)
+internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? places = null)
 {
+    private readonly PhotoPlaces _places = places ?? new PhotoPlaces(database);
+
     /// <summary>One for each screen likely to be open at once. An id is 8 bytes, so 100,000 photos are 0.8 MB each.</summary>
     internal const int Kept = 4;
 
@@ -46,7 +48,11 @@ internal sealed class FilteredLists(CatalogDatabase database)
             }
         }
 
-        var ids = AssetStore.ListFiltered(connection, filter);
+        // Where photos were taken is in memory and not in the index the other filters are read from. What those
+        // let through is kept as a list of its own, so another area of the same photos is no pass over the index.
+        var ids = filter.IsByPlace
+            ? _places.Get(connection).Within(filter, Ids(connection, filter with { Area = null, Group = null }))
+            : AssetStore.ListFiltered(connection, filter);
         lock (_gate)
         {
             for (var node = _lists.First; node is not null;)

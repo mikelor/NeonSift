@@ -59,6 +59,13 @@ public interface INeonSiftClient
     /// <exception cref="NeonSiftApiException">The address cannot be used (<c>invalid_server</c>), it could not be written down (<c>not_saved</c>), or it was asked from somewhere other than the engine's machine.</exception>
     Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The photos of a view of the map, in groups. To open a group of the library, ask for its photos with
+    /// <see cref="PhotoFilter.Group"/>; one of a search says itself which of the hits it holds.
+    /// </summary>
+    /// <exception cref="NeonSiftApiException">The view cannot be shown (<c>invalid_view</c>), or the engine is older than the map (<c>engine_too_old</c>).</exception>
+    Task<MapGroups> GetMapGroupsAsync(MapView view, CancellationToken cancellationToken = default);
+
     /// <summary>Every volume the catalog knows, online or not.</summary>
     Task<IReadOnlyList<VolumeInfo>> GetVolumesAsync(CancellationToken cancellationToken = default);
 

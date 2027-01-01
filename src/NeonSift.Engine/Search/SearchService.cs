@@ -26,7 +26,7 @@ internal readonly record struct SearchOutcome(SearchResponse? Response, ApiError
 /// </para>
 /// </summary>
 internal sealed partial class SearchService(
-    SearchIndex index, Embedder embedder, CatalogDatabase database, FilteredLists filtered, VolumeCatalog volumes, ILogger<SearchService> logger)
+    SearchIndex index, Embedder embedder, CatalogDatabase database, FilteredLists filtered, PhotoPlaces places, VolumeCatalog volumes, ILogger<SearchService> logger)
 {
     public const int MaxTopK = 500;
     public const int MaxTextLength = 500;
@@ -342,6 +342,18 @@ internal sealed partial class SearchService(
             }
 
             filter = filter with { Only = filter.Only ?? tagged };
+        }
+
+        if (photos.IsByPlace)
+        {
+            var there = database.Read(connection => places.Get(connection).Within(photos));
+            filter.Only?.IntersectWith(there);
+            if ((filter.Only ?? there).Count == 0)
+            {
+                return Found([], snapshot, started);
+            }
+
+            filter = filter with { Only = filter.Only ?? there };
         }
 
         filter = filter with { ExceptAssetId = except, MinScore = minScore };

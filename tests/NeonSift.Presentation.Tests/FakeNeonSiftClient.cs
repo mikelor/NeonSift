@@ -50,6 +50,8 @@ internal class FakeNeonSiftClient : INeonSiftClient
     public virtual Task<AssetPage> GetAssetsAsync(int skip = 0, int take = 100, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new AssetPage([], 0, skip));
 
+    public virtual Task<MapGroups> GetMapGroupsAsync(MapView view, CancellationToken cancellationToken = default) => Task.FromResult(new MapGroups([], 0, 0));
+
     public virtual Task<AssetIdPage> GetAssetIdsBetweenAsync(long from, long to, int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new AssetIdPage([], 0, skip));
 

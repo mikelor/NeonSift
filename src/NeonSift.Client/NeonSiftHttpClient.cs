@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
@@ -178,14 +179,14 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets?skip={skip}&take={take}{Query(filter)}"),
             NeonSiftJsonContext.Default.AssetPage,
             cancellationToken).ConfigureAwait(false)
-        ?? throw new InvalidOperationException("The engine returned an empty page.");
+        is { } page ? WentByPlace(page, filter, page.ByPlace) : throw new InvalidOperationException("The engine returned an empty page.");
 
     public async Task<AssetIdPage> GetAssetIdsBetweenAsync(long from, long to, int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync(
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"api/v1/assets/ids?from={from}&to={to}&skip={skip}&take={take}{Query(filter)}"),
             NeonSiftJsonContext.Default.AssetIdPage,
             cancellationToken).ConfigureAwait(false)
-        ?? throw new InvalidOperationException("The engine returned no identifiers.");
+        is { } page ? WentByPlace(page, filter, page.ByPlace) : throw new InvalidOperationException("The engine returned no identifiers.");
 
     public async Task<IReadOnlyList<AssetInfo>> GetAssetsByIdAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
     {
@@ -340,6 +341,31 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             ?? throw new InvalidOperationException("The engine returned nothing for the file.");
     }
 
+    public async Task<MapGroups> GetMapGroupsAsync(MapView view, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/map/groups", view, NeonSiftJsonContext.Default.MapView, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.Forbidden)
+        {
+            // There is no such thing to ask it, or none it knows a paired device may ask. This one always says why it refuses.
+            throw TooOld();
+        }
+
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.MapGroups, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine returned no groups.");
+    }
+
+    // An engine from before areas skips what it does not know of a filter, and its answer is photos from everywhere.
+    private static T WentByPlace<T>(T answer, PhotoFilter? filter, bool wentByPlace) =>
+        filter is { IsByPlace: true } && !wentByPlace ? throw TooOld() : answer;
+
+    private static NeonSiftApiException TooOld() =>
+        new(new ApiError("engine_too_old", "The NeonSift on the computer is older than this app and cannot show photos by where they were taken. Update NeonSift there."));
+
     private static string Query(PhotoFilter? filter)
     {
         if (filter is null)
@@ -383,6 +409,16 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             Add("tag", tag.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        if (filter.Area is { } area)
+        {
+            foreach (var (name, degrees) in new[] { ("west", area.West), ("south", area.South), ("east", area.East), ("north", area.North) })
+            {
+                Add(name, degrees.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        Add("group", filter.Group);
+
         return query.ToString();
     }
 
@@ -420,8 +456,9 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
 
         await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
 
-        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.SearchResponse, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("The engine returned an empty search result.");
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.SearchResponse, cancellationToken).ConfigureAwait(false) is { } found
+            ? WentByPlace(found, request.Filter, found.ByPlace)
+            : throw new InvalidOperationException("The engine returned an empty search result.");
     }
 
     public string GetThumbnailUrl(string key)

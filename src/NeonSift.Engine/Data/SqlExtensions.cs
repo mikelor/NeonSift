@@ -33,4 +33,33 @@ internal static class SqlExtensions
         DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
 
     public static string ToDbText(this Guid value) => value.ToString("D");
+
+    /// <summary>
+    /// Every row of a query, by SQLite's own statement: for a pass over a whole index, where
+    /// what <see cref="SqliteDataReader"/> does for each row and each number takes several times
+    /// as long as SQLite itself. Only for columns that are numbers and not NULL.
+    /// </summary>
+    public static void EachRow(this SqliteCommand command, Action<SQLitePCL.sqlite3_stmt> row)
+    {
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return;
+        }
+
+        // The reader is on the first row already.
+        var statement = reader.Handle!;
+        int result;
+        do
+        {
+            row(statement);
+            result = SQLitePCL.raw.sqlite3_step(statement);
+        }
+        while (result == SQLitePCL.raw.SQLITE_ROW);
+
+        if (result != SQLitePCL.raw.SQLITE_DONE)
+        {
+            SqliteException.ThrowExceptionForRC(result, command.Connection!.Handle);
+        }
+    }
 }

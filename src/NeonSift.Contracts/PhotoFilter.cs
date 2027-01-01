@@ -19,6 +19,11 @@ namespace NeonSift.Contracts;
 /// <param name="CapturedTo">Only photos taken on or before this day. Photos with no capture date are left out.</param>
 /// <param name="Album">Only photos in this album (<see cref="AlbumInfo.AlbumId"/>). An album there is not holds none.</param>
 /// <param name="Tags">Only photos with one of these tags (<see cref="TagInfo.TagId"/>); empty for all. A tag there is not is on none.</param>
+/// <param name="Area">
+/// Only photos taken in this stretch of the world. Photos with no position are left out. An engine older than
+/// areas answers with every photo; one that knows them says so (<see cref="AssetPage.ByPlace"/>).
+/// </param>
+/// <param name="Group">Only the photos of this group on the map (<see cref="MapGroup.Id"/>). The same is true of an older engine.</param>
 public sealed record PhotoFilter(
     IReadOnlyList<Guid>? Volumes = null,
     string? Folder = null,
@@ -27,7 +32,9 @@ public sealed record PhotoFilter(
     DateOnly? CapturedFrom = null,
     DateOnly? CapturedTo = null,
     long? Album = null,
-    IReadOnlyList<long>? Tags = null)
+    IReadOnlyList<long>? Tags = null,
+    MapArea? Area = null,
+    string? Group = null)
 {
     /// <summary>The one of <see cref="FileTypes"/> that means a RAW file of any kind.</summary>
     public const string AnyRaw = "raw";
@@ -41,6 +48,9 @@ public sealed record PhotoFilter(
     /// <summary>The most volumes, cameras or file types the engine takes in one filter.</summary>
     public const int MaxChoices = 100;
 
+    /// <summary>The longest <see cref="Group"/> the engine takes.</summary>
+    public const int MaxGroupLength = 200;
+
     /// <summary>Lets every photo through.</summary>
     public static PhotoFilter None { get; } = new();
 
@@ -52,6 +62,10 @@ public sealed record PhotoFilter(
 
     public IReadOnlyList<long> Tags { get; init; } = Tags ?? [];
 
+    /// <summary>Whether where a photo was taken matters.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsByPlace => Area is not null || Group is not null;
+
     /// <summary>Equal when the same things are chosen in the same order. Records compare lists by reference, which is not what a filter is.</summary>
     public bool Equals(PhotoFilter? other) =>
         other is not null
@@ -62,7 +76,9 @@ public sealed record PhotoFilter(
         && CapturedFrom == other.CapturedFrom
         && CapturedTo == other.CapturedTo
         && Album == other.Album
-        && Tags.SequenceEqual(other.Tags);
+        && Tags.SequenceEqual(other.Tags)
+        && Area == other.Area
+        && string.Equals(Group, other.Group, StringComparison.Ordinal);
 
     public override int GetHashCode()
     {
@@ -85,6 +101,9 @@ public sealed record PhotoFilter(
         {
             hash.Add(tag);
         }
+
+        hash.Add(Area);
+        hash.Add(Group, StringComparer.Ordinal);
 
         return hash.ToHashCode();
     }

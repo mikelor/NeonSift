@@ -20,7 +20,7 @@ internal static class SearchEndpoints
     /// </summary>
     internal const long MaxRequestBytes = 32 * 1024;
 
-    private sealed record BodyLimit(long? MaxRequestBodySize) : IRequestSizeLimitMetadata;
+    internal sealed record BodyLimit(long? MaxRequestBodySize) : IRequestSizeLimitMetadata;
 
     /// <summary>
     /// Text or look-alike search. A POST because the query is a document of its own, not
@@ -31,7 +31,7 @@ internal static class SearchEndpoints
     {
         var outcome = await search.SearchAsync(request, cancellationToken);
         return outcome.Response is { } response
-            ? TypedResults.Ok(response)
+            ? TypedResults.Ok(response with { ByPlace = request.Filter is { IsByPlace: true } })
             : TypedResults.Json(outcome.Error!, NeonSiftJsonContext.Default.ApiError, statusCode: outcome.Status);
     }
 }

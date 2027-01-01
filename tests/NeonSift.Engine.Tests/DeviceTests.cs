@@ -438,6 +438,8 @@ public sealed class PairingLogicTests
     [InlineData("GET", "/api/v1/thumbs/0123456789abcdef0123456789abcdef_grid", true)]
     [InlineData("GET", "/api/v1/ingestion/events", true)]
     [InlineData("POST", "/api/v1/search", true)]
+    [InlineData("POST", "/api/v1/map/groups", true)]
+    [InlineData("GET", "/api/v1/map/groups", false)]
     [InlineData("GET", "/api/v1/search", false)]
     [InlineData("POST", "/api/v1/assets", false)]
     [InlineData("DELETE", "/api/v1/assets/12", false)]

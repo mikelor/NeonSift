@@ -104,6 +104,7 @@ full-resolution RAW development, writing to originals or sidecars.
 | Embedding throughput on CPU | 10 photos/s or more on the X2 Elite (was "measure first") | **Met on 360 photos, not run over the whole library:** at 14 photos/s the 100,000 would take two hours, which a v0.1 check did not need. Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
+| A view of the map, 100,000 photos (v0.3, #248) | Groups in under 50 ms, with each kind of filter and while a scan writes | **Met while the map is dragged or zoomed, not for every filter on the first view after a change.** X2 Elite **on battery**, a made-up catalog: dragged 0.2 ms or less, another zoom under 5 ms at the zooms of a country, 22 to 35 ms at a street's. The first view after the catalog changed, and any view while a scan writes, 34 to 65 ms by the filter (median; slowest 129). What goes past 50 is one pass over the filters' index, the one a filtered page of the grid takes too (8.5). Not measured on mains, where that pass was measured at about a quarter of its time on battery; 8.5 has the table |
 | Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below |
 | Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs can pass 10 ms. The target stands, and it is to be measured again over HTTP on the 100,000-photo library when the screens of #176 are built. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
 
@@ -357,6 +358,8 @@ again is settled in 8.5, before the first album is stored.
 * **F2.4 Map** — photos grouped on an OpenStreetMap map, with the same filters and search
   as the grid, and "photos near here" from an open photo. The position is already in the
   catalog (F1.3). Photos with no position are counted, not hidden without a word.
+* *In the engine* (#240): areas and groups as parts of a filter, groups for a view, covers and the
+  count of photos with no position; 8.5, "Photos by place", has the rules and what was measured.
 * Trips (photos close in time and place) follow the map, or come before it if the map's
   source takes longer to settle: they need no network.
 * **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
@@ -480,6 +483,7 @@ API sketch (versioned under `/api/v1`):
 | `GET /map`, `POST /map`, `DELETE /map` | Whether the map is on, which server its pictures come from, whose they are (the credit every map shows) and why they are missing when they are; turn it on; turn it off. Only the owner at the computer may change it: any other caller gets 403 `local_only` (8.4) |
 | `PUT /map/server`, `DELETE /map/server` | Another map server, `{ "address": …, "credit": … }`, or OpenStreetMap's again. The map is then off until it is turned on for that server. 400 `invalid_server` says what is wrong with an address. Only for the owner at the computer, like turning it on |
 | `GET /map/tiles/{z}/{x}/{y}` | One picture of the map, a PNG or a JPEG. 409 `map_off` while the map is off; 503 with `Retry-After` when there is none to give for now |
+| `POST /map/groups` | The photos of a view of the map, in groups (8.5): `{ "area": { "west", "south", "east", "north" }, "zoom", "filter", "photos", "perTile" }`. Each group says how many photos it holds, where to draw it and which photo is its cover; the answer also counts the photos that pass and have no position. Its `id` as `group` in a filter gives the photos it counted. `photos` is what a search found. It changes nothing (what is asked is too long for an address), asks nothing of the map's server, and a paired device may call it. 400 `invalid_view` |
 | `GET /volumes`, `GET /roots`, `POST /roots`, `DELETE /roots/{id}` | Volume list, add/remove watched folders |
 | `GET /ingestion/events` | SSE stream of ingestion status |
 | `GET /system` | Active backend, model, capabilities, version |
@@ -523,7 +527,8 @@ As built in sprint 10 (LAN access and pairing):
 * **Two callers.** The *owner* holds the launch token and is only ever on loopback. A
   *device* holds its own token. The engine lets a device read and search (an explicit list
   in `TokenGate.DeviceMay`: system, volumes, folders, photos, the list of albums,
-  thumbnails, the map and its pictures, ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
+  thumbnails, the map, its pictures and its groups (positions a device already reads with each photo),
+  ingestion status and events, search, and its own entry); everything else is 403, so an endpoint added
   later is closed to devices until it is put on the list.
 * **The engine's LAN listener** (`https://<any address>:7311`, `Engine:Lan:Port`) takes
   device tokens and the pairing claim, and nothing else: the launch token is refused there
@@ -1873,6 +1878,81 @@ and therefore about four times slower than the table: the version before and the
 one straight after the other, gave the same times for the same filters. Three cameras took
 126 ms for a first page beside 108 ms for one, and two volumes with two file types 155 ms, for
 more photos found. Every later page took about 1 ms.
+
+**Photos by place** (v0.3, F2.4, `015_photo_places.sql`, `PhotoPlaces`, `PlaceGroups`,
+`PlaceGroupLists`, #240). A filter can also hold an area of the world and a group of the map, so
+the grid, an album, a search and the map go by the same two. Nothing is stored for it but an
+index: groups are worked out when a map asks.
+
+* **What is a real position** (`PhotoPlaces.Real`). A latitude from -90 to 90 and a longitude from
+  -180 to 180, and not within 0.001 degrees (about 100 m) of 0, 0, which is what cameras and programs
+  write for want of one; that point is open sea. Zero in one of the two alone is real: the
+  equator, Greenwich. Anything else counts as no position, on the map and in the photo's
+  details. The rule is applied to what the catalog holds, so an older catalog needs no new scan.
+* **A pair** is one photo, at the position of the file that is shown, or else of the first file
+  behind it (the lowest `AssetId`) that has one. Its details say the same.
+* **An area** includes its edges. West greater than east goes across the date line. The map's own
+  north and south edges (85.05 degrees) reach to the poles, as photos beyond are drawn there.
+* **Groups are made for the whole world at a zoom, not for a view.** Each photo falls in a cell of
+  a grid that lies on the world, three cells to a tile unless asked otherwise. Cells are taken from the
+  fullest to the emptiest; one whose photos are on average within 0.8 of a cell of a group next to it joins
+  the nearest such group, and the group stays where it was. The world goes around sideways, so
+  the date line is no edge. A view is a choice among those groups, with one cell more on each
+  side, so a group cannot move, change its count or change its cover while the map is dragged.
+  The trial grouped the view, and a group at its edge could change.
+* **A group is named by its cells** (`48.17.22.18.22`: cells around the world, then columns and
+  rows). Which photos are in it follows from that and their positions, so the engine remembers
+  no group and the count is what opens, with any filter beside it. The rectangle around it is
+  given too, for zooming in, and can hold some of a neighbor's photos.
+* **The cover is the first photo in the order of the list behind the map**: the newest in the
+  library, the best match in a search. It is known without reading anything more, it is the
+  photo the group opens on, and zooming in keeps it in view: a cover is also the cover of
+  whichever smaller group it falls in. A photo gets its position and its small picture in the same step, so a cover
+  has one, except for a moment in a pair where only the RAW has been read.
+* **A search** is shown by the hits the screen already has, up to 500. Asking the engine to search
+  again within a group could find others, and the count would not be what opens. So each
+  group of a search lists its hits.
+* **No position** is counted among the photos that pass the filters, not in the whole library.
+* **A view has at most 20,000 cells**, more than ten screens of 3840 by 2160; more is refused and not cut short.
+* **An older engine** does not know `area` or `group` and answers with photos from everywhere. An
+  answer that went by them says so (`byPlace`), and `NeonSiftHttpClient` throws
+  `engine_too_old`, with a sentence for the person, when it does not.
+
+Every position is kept in memory and read again when the catalog was written to, like the lists of
+the filters. What the other filters let through is kept apart from the area, so moving an area
+is no new pass over the index. The groups of the last two maps are kept as well.
+
+X2 Elite, **on battery**, a made-up catalog of 100,000 photos of which 87,507 have a position, most
+around 60 places; median of 21 in ms, slowest in brackets (`measure-map` in `NeonSift.Benchmarks`):
+
+| Filter | First view after a change | First at another zoom | Map dragged |
+|---|---|---|---|
+| None | 40.2 (69.7) | 4.9 (6.2) | 0.1 (0.6) |
+| A volume | 54.9 (125.6) | 3.3 (5.6) | 0.2 (0.2) |
+| A folder: one year | 52.3 (65.0) | 0.2 (0.5) | 0.1 (0.2) |
+| A camera | 51.7 (69.6) | 2.5 (4.4) | 0.1 (1.9) |
+| Any RAW | 64.8 (129.1) | 1.4 (2.7) | 0.1 (0.2) |
+| Eight years | 39.5 (64.1) | 3.1 (4.6) | 0.2 (1.6) |
+| An album of 20,000 | 52.8 (92.3) | 1.6 (2.8) | 0.1 (0.5) |
+| A tag on 20,000 | 51.7 (68.6) | 0.9 (2.0) | 0.1 (0.6) |
+| An area | 33.8 (44.8) | 4.3 (10.6) | 0.1 (0.1) |
+| Every filter | 48.4 (76.6) | 0.1 (0.2) | 0.0 (0.0) |
+
+* **While a scan writes**, about 80 times a second, every view is a first one: 37.3 ms with no
+  filter and 49.6 ms with a camera.
+* **Close zooms** have more groups to make: 9.1 ms at zoom 8 (9,965 groups in the world), 22.5 at 12,
+  34.5 at 16, of which a view held at most 170 at any zoom tried.
+* **The grid in an area or a group**: 32.5 to 60.6 ms for the first page after a change, 0.2 to 0.3 ms
+  after that, like the other filters above.
+* **Native, over HTTP**, a similar catalog: the first view after a start 93 ms, a drag 1.1 ms, another zoom
+  16.2 ms; all groups of a view opened exactly their count and their cover, with and without a camera. Opening a catalog
+  of 100,000 photos from before migration 015 took 0.54 s with the start of the engine.
+* **The first version took 120 to 172 ms.** Most of that was `SqliteDataReader` going over 100,000
+  rows, so a pass over a whole index now steps SQLite's statement itself (`SqlExtensions.EachRow`),
+  and the unfiltered list is read from the grid's index, which is smaller. Most of what is left is
+  reading the filters' index from the file; having SQLite map the file into memory cut it to
+  about a third in a trial, and was left out: a disk error would then end the engine where now it is an error
+  that is handled.
 
 **Identical files** (v0.2, F2.11, `009_identical_files.sql`, `AssetStore.ListDuplicates`,
 `GET /duplicates`). Files are identical when their `ContentHash` and their size are the same;
