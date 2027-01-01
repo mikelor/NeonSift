@@ -32,4 +32,53 @@ public sealed class MapTextTests
         Assert.Contains("no answer from OpenStreetMap", MapText.Trouble(Map(problem: MapProblem.Unreachable)), StringComparison.Ordinal);
         Assert.NotNull(MapText.Trouble(Map(problem: "something newer than this app")));
     }
+
+    private static string Count(int placed, int unplaced, SearchResponse? found = null) =>
+        MapText.Note(found is null ? SearchQuery.None : new SearchQuery("beach"), new MapGroups([], placed, unplaced), found).Count;
+
+    private static SearchResponse Found(int hits, string? notDescribed = null) =>
+        new([.. Enumerable.Range(1, hits).Select(id => new SearchHit(LibraryClient.Photo(id), 1))], 5000, 10, "test", NotDescribed: notDescribed);
+
+    [Fact]
+    public void How_many_have_no_position_is_said()
+    {
+        Assert.Equal("1 photo on the map.", Count(1, 0));
+        Assert.Equal("20 photos on the map. 1 more has no position.", Count(20, 1));
+        Assert.Equal("20 photos on the map. 8 more have no position.", Count(20, 8));
+    }
+
+    [Fact]
+    public void A_search_says_that_it_shows_no_more_than_its_closest()
+    {
+        Assert.Equal("12 photos found, on the map. 3 more have no position.", Count(12, 3, Found(15)));
+        Assert.Equal("100 photos found, on the map. 20 more have no position. A search shows at most 120.", Count(100, 20, Found(120)));
+        Assert.Contains("What is in the pictures was not searched", Count(2, 0, Found(2, "no model")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void With_no_marker_it_says_why()
+    {
+        var filtered = new SearchQuery(Filter: new PhotoFilter(Cameras: ["X100V"]));
+        var none = MapText.Note(filtered, new MapGroups([], 0, 12), null);
+        Assert.Equal(("12 photos, none with a position.", "None of these photos is on the map", true), (none.Count, none.Heading, none.OffersClearing));
+
+        Assert.Equal("No photos match", MapText.Note(filtered, new MapGroups([], 0, 0), null).Heading);
+        Assert.Equal("No photos yet", MapText.Note(SearchQuery.None, new MapGroups([], 0, 0), null).Heading);
+        Assert.Contains("Nothing found", MapText.Note(new SearchQuery("unicorn"), new MapGroups([], 0, 0), Found(0)).Heading, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(999, "999")]
+    [InlineData(1000, "1K")]
+    [InlineData(1999, "1.9K")]
+    [InlineData(36_537, "36K")]
+    [InlineData(999_999, "999K")]
+    [InlineData(1_260_000, "1.2M")]
+    public void A_marker_never_says_more_than_there_are(int count, string said) =>
+        Assert.Equal(said.Replace(".", System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator, StringComparison.Ordinal), MapText.Short(count));
+
+    [Fact]
+    public void A_marker_has_a_name_that_can_be_read_out() =>
+        Assert.Equal("3 photos near 33.86° south, 151.21° east", MapText.Marker(new MapGroup("1.0.0", 3, -33.861, 151.209, MapArea.World, 1, null)));
 }

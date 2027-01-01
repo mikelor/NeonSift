@@ -412,7 +412,12 @@ internal sealed partial class MapTiles : IDisposable
 
         lock (_gate)
         {
-            _problem = null;
+            // An answer ends the wait after none: the one that failed was alone in that. It does not end the
+            // wait after a refusal, which holds for all that come after it, and is then still what is the matter.
+            if (_problem == MapProblem.Unreachable || _pausedUntil <= _time.GetUtcNow())
+            {
+                (_problem, _pausedUntil) = (null, default);
+            }
         }
 
         Keep(key, tile, on);

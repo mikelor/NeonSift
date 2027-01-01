@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
@@ -54,6 +55,19 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
     public Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default) => server is null
         ? ChangeMapAsync(HttpMethod.Delete, "api/v1/map/server", body: null, cancellationToken)
         : ChangeMapAsync(HttpMethod.Put, "api/v1/map/server", JsonContent.Create(server, NeonSiftJsonContext.Default.MapServerChoice), cancellationToken);
+
+    public async Task<byte[]?> GetMapTileAsync(int zoom, int x, int y, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync(
+            string.Create(CultureInfo.InvariantCulture, $"api/v1/map/tiles/{zoom}/{x}/{y}"), cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable or HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task<MapSetup> ChangeMapAsync(HttpMethod method, string path, HttpContent? body, CancellationToken cancellationToken)
     {

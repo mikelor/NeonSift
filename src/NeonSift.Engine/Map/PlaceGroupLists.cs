@@ -16,7 +16,7 @@ internal sealed class PlaceGroupLists(CatalogDatabase database, FilteredLists fi
     /// The most cells in one view. A screen of 3840 by 2160 has 1,500 of them at three to a tile. Without
     /// a limit, the world at the closest zoom would be an answer with a group for nearly every photo.
     /// </summary>
-    internal const int MaxCells = 20_000;
+    internal const int MaxCells = MapView.MaxCells;
 
     /// <summary>One for each of two maps open at once. In the worst case, where no two photos are near each other, 100,000 photos are some 10 MB each.</summary>
     internal const int Kept = 2;

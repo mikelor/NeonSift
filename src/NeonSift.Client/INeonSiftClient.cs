@@ -60,6 +60,12 @@ public interface INeonSiftClient
     Task<MapSetup> UseMapServerAsync(MapServerChoice? server, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// One picture of the map, or null when there is none to be had for now: the map is off, or its
+    /// server gives none. <see cref="GetMapAsync"/> then says which, and why.
+    /// </summary>
+    Task<byte[]?> GetMapTileAsync(int zoom, int x, int y, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The photos of a view of the map, in groups. To open a group of the library, ask for its photos with
     /// <see cref="PhotoFilter.Group"/>; one of a search says itself which of the hits it holds.
     /// </summary>

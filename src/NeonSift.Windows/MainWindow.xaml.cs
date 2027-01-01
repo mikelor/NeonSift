@@ -23,6 +23,8 @@ public sealed partial class MainWindow : Window
     private readonly Backend _backend;
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
+    private object? _on;                                // what of the menu was on the screen until now
+    private SearchQuery _search = SearchQuery.None;     // the one last seen in Photos or on the map: each takes it up from the other
     private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
     private UpdateFinding? _found;                      // what the app's own look for a newer version found
     private bool _offersKnown;                          // the engine has said whether the model or the NPU is to be offered
@@ -143,7 +145,7 @@ public sealed partial class MainWindow : Window
     }
 
     // The button that had the keyboard is gone with its bar: the screen under it takes it.
-    private void KeyboardToScreen() => ((InAlbums ? Albums.Content : Screens.Content) as Control)?.Focus(FocusState.Programmatic);
+    private void KeyboardToScreen() => ((InAlbums ? Albums.Content : InMap ? Map.Content : Screens.Content) as Control)?.Focus(FocusState.Programmatic);
 
     /// <summary>
     /// Writes an answer down and takes its bar away. An answer that could not be kept is in the
@@ -221,6 +223,9 @@ public sealed partial class MainWindow : Window
             // The albums ask again too. An album that was open is closed: the list is where the person is put.
             Albums.Content = InAlbums ? NewAlbums() : null;
 
+            // The map too, with its search, and where it was. One that is not on the screen is made when it is next asked for.
+            Map.Content = InMap ? NewMap(Map.Content as MapPage) : null;
+
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
             _offersKnown = false;
             _ = OfferAsync(_session.Generation);
@@ -229,7 +234,8 @@ public sealed partial class MainWindow : Window
 
         var screens = _session.View is EngineView.Screens or EngineView.ScreensWhileRestarting;
         Strip.Visibility = Menu.Visibility = Show(screens);
-        Screens.Visibility = Show(screens && !InSettings && !InAlbums);
+        Screens.Visibility = Show(screens && InPhotos);
+        Map.Visibility = Show(screens && InMap);
         Albums.Visibility = Show(screens && InAlbums);
         Settings.Visibility = Show(screens && InSettings);
         Offers.Visibility = Show(screens && !InSettings);
@@ -263,6 +269,22 @@ public sealed partial class MainWindow : Window
 
     private bool InAlbums => ReferenceEquals(Menu.SelectedItem, MenuAlbums);
 
+    private bool InMap => ReferenceEquals(Menu.SelectedItem, MenuMap);
+
+    private bool InPhotos => !InSettings && !InAlbums && !InMap;
+
+    private MapPage NewMap(MapPage? before)
+    {
+        var map = new MapPage(_backend, before);
+        map.SettingsAsked += GoToSettings;
+        map.FolderAsked += () =>
+        {
+            Menu.SelectedItem = MenuPhotos;
+            (Screens.Content as LibraryPage)?.FocusFolders();
+        };
+        return map;
+    }
+
     private AlbumsPage NewAlbums()
     {
         var albums = new AlbumsPage(_backend);
@@ -270,7 +292,7 @@ public sealed partial class MainWindow : Window
         return albums;
     }
 
-    // Photos, Albums or Settings. The library is hidden, not let go of: it is as it was left on the way back.
+    // Photos, Albums, Map or Settings. The library is hidden, not let go of: it is as it was left on the way back.
     private void OnMenu(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (_closing || Screens.Content is null)
@@ -278,6 +300,7 @@ public sealed partial class MainWindow : Window
             return;     // before the engine has answered there are no screens to choose between
         }
 
+        Carry();
         if (InSettings)
         {
             if (Settings.Content is SettingsPage there)
@@ -307,7 +330,8 @@ public sealed partial class MainWindow : Window
         }
 
         Offers.Visibility = Show(!InSettings);
-        Screens.Visibility = Show(!InSettings && !InAlbums);
+        Screens.Visibility = Show(InPhotos);
+        Map.Visibility = Show(InMap);
         Albums.Visibility = Show(InAlbums);
         Settings.Visibility = Show(InSettings);
 
@@ -319,6 +343,37 @@ public sealed partial class MainWindow : Window
             _offersKnown = false;
             _ = OfferAsync(_session.Generation);
             ShowUpdate();
+        }
+    }
+
+    // Photos and the map are two looks at one search: whichever is gone to takes up what was searched for in the other.
+    private void Carry()
+    {
+        var (library, map) = (Screens.Content as LibraryPage, Map.Content as MapPage);
+        if (ReferenceEquals(_on, MenuMap) && map is not null)
+        {
+            _search = map.History.Current;
+            map.Hidden();
+        }
+        else if ((_on is null || ReferenceEquals(_on, MenuPhotos)) && library is not null)
+        {
+            _search = library.History.Current;
+        }
+
+        _on = Menu.SelectedItem;
+        if (InMap)
+        {
+            if (map is null)
+            {
+                Map.Content = map = NewMap(null);
+            }
+
+            map.Take(_search);
+            map.Shown();
+        }
+        else if (InPhotos)
+        {
+            library?.Take(_search);
         }
     }
 

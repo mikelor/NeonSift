@@ -40,6 +40,7 @@
                 <SelectorBar x:Name="Menu" Visibility="Collapsed" AutomationProperties.Name="NeonSift" SelectionChanged="OnMenu">
                     <SelectorBarItem x:Name="MenuPhotos" Text="Photos" IsSelected="True" />
                     <SelectorBarItem x:Name="MenuAlbums" Text="Albums" />
+                    <SelectorBarItem x:Name="MenuMap" Text="Map" />
                     <SelectorBarItem x:Name="MenuSettings" Text="Settings" />
                 </SelectorBar>
             </TitleBar.Content>
@@ -90,6 +91,10 @@
 
         <!-- The albums, in place of the library, which stays as it was left. Made when first asked for. -->
         <ContentControl x:Name="Albums" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+
+        <!-- The photos on a map, likewise. -->
+        <ContentControl x:Name="Map" Grid.Row="2" IsTabStop="False" Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
 
         <!-- Settings, in place of the library, which stays as it was left. Made when first asked for. -->

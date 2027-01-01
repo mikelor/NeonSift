@@ -360,6 +360,8 @@ again is settled in 8.5, before the first album is stored.
   catalog (F1.3). Photos with no position are counted, not hidden without a word.
 * *In the engine* (#240): areas and groups as parts of a filter, groups for a view, covers and the
   count of photos with no position; 8.5, "Photos by place", has the rules and what was measured.
+* *In the Windows app* (#250, #251): the map and its screen, with numbers as markers until the
+  photos themselves are on it (#252, #253); section 9, "The map in the Windows app".
 * Trips (photos close in time and place) follow the map, or come before it if the map's
   source takes longer to settle: they need no network.
 * **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
@@ -1675,6 +1677,9 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   after a refusal or as long as `Retry-After` says, up to an hour. `GET /map` names the trouble. An
   answer that is neither a PNG nor a JPEG, such as a hotel's sign-in page, counts as a refusal and is not kept. A
   404 is about the one tile, which is not asked for again for an hour, and holds up no other.
+  An answer that was already on its way when another request failed ends the wait, as the server is
+  there; it does not end the wait after a refusal. Before, it took back the message and not the
+  wait, which left gaps in the map and no word about them.
 * **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted.
 * *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
   after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
@@ -2835,6 +2840,31 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   down as Settings goes behind the photos, and each part asks again on the way back.
   Settings made anew for an engine that started again opens on the part that was open
   (`SettingsParts`).
+* **The map in the Windows app** (v0.3, #250, #251). *Map* is in the title bar, between *Albums*
+  and *Settings*.
+  * *The control* is `PhotoMap`. What it does with a drag, a wheel, a pinch, a key and time is worked out
+    in `NeonSift.Presentation` and tested there: `MapViewport` (what is in view), `MapMotion` (how it
+    moves), `MapTileLine` (which picture to ask for next, six at a time). The control draws and passes on
+    what the hand did. Only groups in view have a button.
+  * *It rests at whole zooms.* In between, the pictures are stretched and their text is soft. A notch of the
+    wheel is one zoom, and a pinch goes on to the nearest once the fingers are off. Levels a zoom only passes
+    through are not asked for.
+  * *It opens on the world*: as far out as leaves no empty band, and in a wide and low window one zoom closer
+    than that, or every photo would be there three times side by side.
+  * *The screen* is `MapPage`, and `MapPhotos` decides what is on it. It says how many photos are on the map,
+    how many have no position, and that a search shows at most 120. **Photos and Map share one search**: what is
+    searched or filtered in one is so in the other. A folder is chosen in the tree, so on the map that filter
+    is there only while it is in use, and choosing it goes to the tree. *Identical files* is not offered there.
+  * *The question* comes the first time and holds the words of `MapText`. *Not now* lasts until the app is
+    started again; then, and while pictures are off or missing, a line over the map says which it is,
+    and it goes by itself when the pictures come. The credit is in the corner whenever the map's pictures are on, with nothing over it.
+  * *Choosing a group* goes closer until all of it is in view. When that takes it no further apart, its
+    photos being at one spot, they open in the viewer one after the other, until #253 gives them a web or a strip.
+  * *Checked* in the published ARM64 app with 245 made-up photos and a tile server on the same computer: the
+    question, both answers, a refused address, a server that stops giving pictures, drag and
+    pinch by made-up touches, the arrow keys, Tab to the groups, the viewer and back to the group it was opened
+    from, and a camera chosen on the map giving the same 77 photos in Photos. *Not tried:* a real touch
+    screen or touchpad, a mouse's wheel in the published app, OpenStreetMap's own server, Narrator, high contrast, x64.
 * **Settings, Folders** lists the watched folders with their photos and whether their drive is
   connected, following the engine; takes one out of the catalog in two steps, the second
   saying that the files stay; scans for changes; and adds a folder with Windows' own folder
@@ -3303,7 +3333,8 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      loaded from the network. Not MAUI: the Windows app left it (11.14), and a MAUI map would
      serve Android alone. Not XAML Map Control: its author does not intend to support Native AOT.
    * *With no pictures* (off, offline, blocked) the markers stay where they are on plain ground,
-     and the screen says why.
+     and the screen says why. Built so in the Windows app (section 9). Still open (#257): whether
+     plain ground gets an outline of the world.
    * *Why not a map file downloaded once.* It reveals nothing, but one with streets is about
      120 GB for the world, one with less detail still has to be hosted by somebody, and drawing
      it on Windows was the unproven part. It stays possible, as above.

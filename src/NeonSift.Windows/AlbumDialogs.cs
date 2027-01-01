@@ -21,6 +21,51 @@ internal static class AlbumDialogs
     internal static bool IsOpen => s_open;
 
     /// <summary>
+    /// Asks which album, an existing one or a new one, and puts the photos in it. What is
+    /// selected stays so: the person may want to do something else with the same photos.
+    /// Nothing leaves this: what goes wrong is said, and is in the log.
+    /// </summary>
+    /// <param name="pages">The list the photos are in, for when all of it is meant.</param>
+    /// <param name="not">The album the photos are shown in, which is not offered.</param>
+    public static async Task AddAsync(XamlRoot root, Backend backend, PhotoPages? pages, PhotoTargets targets, long? not, Action<string> say)
+    {
+        if (targets.Asked == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await PickAsync(root, backend, targets.Asked, not) is not { } album)
+            {
+                return;
+            }
+
+            say(AlbumsText.Adding);
+            var ids = await AlbumPhotos.IdsAsync(pages, targets, backend.Closing);
+            say(ids.Count == 0 ? "" : AlbumsText.Added(await AlbumPhotos.AddAsync(backend.Client, album.AlbumId, ids, backend.Closing), album.Name));
+        }
+        catch (OperationCanceledException)
+        {
+            // The window is closing.
+        }
+        catch (ListChangedException)
+        {
+            say(LibraryText.StretchListChanged);
+        }
+        catch (Exception ex) when (ex is NeonSiftApiException || Retries.IsPassing(ex))
+        {
+            backend.Note("Photos could not be added to an album", ex);
+            say(AlbumsText.Failure(AlbumsText.AddFailed, null));
+        }
+        catch (Exception ex)
+        {
+            backend.Report("Photos could not be added to an album", ex);
+            say(AlbumsText.Failure(AlbumsText.AddFailed, Backend.SeeLog));
+        }
+    }
+
+    /// <summary>
     /// Asks which album photos go in: one there is, or a new one, which is made before this
     /// returns. Null when the person thought better of it.
     /// </summary>

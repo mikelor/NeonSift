@@ -202,6 +202,19 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
     }
 
+    /// <summary>The search made on the map meanwhile, which this screen takes up: it is one search, looked at in two ways.</summary>
+    internal void Take(SearchQuery query)
+    {
+        if (!query.IsSameAs(_history.Current))
+        {
+            Viewer.Close();
+            Duplicates.Close();
+            Go(new SearchChange(query));
+        }
+    }
+
+    internal void FocusFolders() => Folders.Focus(FocusState.Programmatic);
+
     internal void TakeKeyboard() => (LeaveAlbum.Visibility == Visibility.Visible ? LeaveAlbum : (Control)Photos).Focus(FocusState.Programmatic);
 
     private string HeadingOf(SearchQuery query) =>
@@ -1154,49 +1167,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private void OnMenuTakeOut(object sender, RoutedEventArgs e) =>
         _ = TakeOutAsync(AllTargets(_menuAt), AlbumPhotos.WasTheSelection(Selection, PhotoAt(_menuAt)));
 
-    /// <summary>
-    /// Asks which album, an existing one or a new one, and puts the photos in it. The
-    /// selection stays: the person may want to do something else with the same photos.
-    /// Nothing may leave this: it is not awaited.
-    /// </summary>
-    private async Task AddToAlbumAsync(PhotoTargets targets, Action<string> say)
-    {
-        if (targets.Asked == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var list = _list;
-            if (await AlbumDialogs.PickAsync(XamlRoot, _backend, targets.Asked, not: _album?.AlbumId) is not { } album)
-            {
-                return;
-            }
-
-            say(AlbumsText.Adding);
-            var ids = await AlbumPhotos.IdsAsync(list?.Pages, targets, _backend.Closing);
-            say(ids.Count == 0 ? "" : AlbumsText.Added(await AlbumPhotos.AddAsync(_backend.Client, album.AlbumId, ids, _backend.Closing), album.Name));
-        }
-        catch (OperationCanceledException)
-        {
-            // The window is closing.
-        }
-        catch (ListChangedException)
-        {
-            say(LibraryText.StretchListChanged);
-        }
-        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
-        {
-            _backend.Note("Photos could not be added to an album", ex);
-            say(AlbumsText.Failure(AlbumsText.AddFailed, null));
-        }
-        catch (Exception ex)
-        {
-            _backend.Report("Photos could not be added to an album", ex);
-            say(AlbumsText.Failure(AlbumsText.AddFailed, Backend.SeeLog));
-        }
-    }
+    private Task AddToAlbumAsync(PhotoTargets targets, Action<string> say) =>
+        AlbumDialogs.AddAsync(XamlRoot, _backend, _list?.Pages, targets, not: _album?.AlbumId, say);
 
     // ---- tags ----
 
@@ -1210,44 +1182,10 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// lost the tag it is shown for. Nothing may leave this: it is not awaited.
     /// </summary>
     /// <param name="viewed">The photo open in the viewer, when it was asked there: its facts are shown anew.</param>
-    private async Task EditTagsAsync(PhotoTargets targets, Action<string> say, AssetInfo? viewed = null)
+    private Task EditTagsAsync(PhotoTargets targets, Action<string> say, AssetInfo? viewed = null)
     {
-        if (targets.Asked == 0 || AlbumDialogs.IsOpen)
-        {
-            return;
-        }
-
-        try
-        {
-            var list = _list;
-            say(targets.FromTheStart ? TagsText.Working : "");
-            var ids = await AlbumPhotos.IdsAsync(list?.Pages, targets, _backend.Closing);
-            say("");
-            if (ids.Count == 0 || !await TagDialogs.EditAsync(XamlRoot, _backend, ids))
-            {
-                return;
-            }
-
-            await AfterTagsAsync(list, viewed);
-        }
-        catch (OperationCanceledException)
-        {
-            // The window is closing.
-        }
-        catch (ListChangedException)
-        {
-            say(LibraryText.StretchListChanged);
-        }
-        catch (Exception ex) when (ex is NeonSift.Client.NeonSiftApiException || Retries.IsPassing(ex))
-        {
-            _backend.Note("The photos' tags could not be shown", ex);
-            say(AlbumsText.Failure(TagsText.ListFailed, null));
-        }
-        catch (Exception ex)
-        {
-            _backend.Report("The photos' tags could not be shown", ex);
-            say(AlbumsText.Failure(TagsText.ListFailed, Backend.SeeLog));
-        }
+        var list = _list;
+        return TagDialogs.AskAsync(XamlRoot, _backend, list?.Pages, targets, say, () => AfterTagsAsync(list, viewed));
     }
 
     /// <summary>Every tag, to rename one or remove it everywhere. A tag removed is taken out of the filters too.</summary>

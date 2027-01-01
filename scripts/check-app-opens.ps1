@@ -35,6 +35,10 @@
      12. Albums: with none it says so; an album is made, is refused a name that is taken, is
          given an open photo with "Add to album", opens with that photo, and is deleted in two
          steps that say the photo stays, which it does.
+     13. a RAW and its JPEG are one photo that says so, and its details list both files.
+     14. Map: it asks before anything is fetched, and says what is sent and to whom; after "Not
+         now" the map is there without pictures, and says that these photos have no position. It
+         is never turned on here, so nothing is asked of OpenStreetMap's server.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -625,6 +629,23 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '13. A RAW and its JPEG: one photo of two that says RAW and JPEG, its details list both files, each with its own Show in Explorer, and a photo that is one file has the one button'
+
+    # The map asks first. Never answered with yes here: that would be requests to somebody else's server.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '2 photos')
+    Select-Named $app 'Map'
+    Wait-Named $app 'Show your photos on a map?', 'Turn on the map', 'Not now', 'Map options', 'Zoom in', 'Zoom out'
+    if (-not ((Get-Names $app) -like "The map's pictures come from OpenStreetMap's server*")) { throw 'The map asks to be turned on and does not say where its pictures come from.' }
+    Invoke-Named $app 'Not now'
+    Wait-Named $app "The map's pictures are off. Your photos are in their places.", 'None of these photos is on the map', '2 photos, none with a position.'
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app 'All photos', '2 photos' -seconds 20)
+    Close-App $app
+    Assert-NoErrors $data
+    foreach ($left in 'map-turned-on.txt', 'map-tiles') {
+        if (Test-Path (Join-Path $data $left)) { throw "The map was never turned on, and '$left' is in the data folder." }
+    }
+    '14. Map: it asks first and says what is sent and to whom, and after "Not now" is there without pictures, with nothing fetched'
 }
 finally {
     foreach ($process in $started) {
