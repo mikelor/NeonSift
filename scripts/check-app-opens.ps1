@@ -269,14 +269,25 @@ function Wait-Named([System.Diagnostics.Process] $app, [string[]] $wanted, [int]
     throw "The window has nothing named '$($wanted -join "' and '")' within $seconds s. It has: $($have -join ' | ')"
 }
 
-# Chooses an entry of a menu or a list, which is selected and not pressed.
+# Chooses an entry of a menu or a list, which is selected and not pressed. While another screen is coming up
+# the window can be read with the menu not in it, so it is looked for until it is there.
 function Select-Named([System.Diagnostics.Process] $app, [string] $name) {
-    $app.Refresh()
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    $found = $all | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
-    if (-not $found) { throw "The window has no entry named '$name'." }
-    $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            $found = $all | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] { $found = $null }     # it changed while being read
+        if ($found) {
+            $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            return
+        }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt 10)
+    throw "The window has no entry named '$name'."
 }
 
 # Waits for something whose name only begins in a known way: a folder with its drive's name.
