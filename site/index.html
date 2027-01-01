@@ -179,7 +179,7 @@
 
   <div class="ask">
     <p class="query" id="query"><span class="sr-only">Examples of what you can type: dog on a beach, red car at night.</span><span id="typed" aria-hidden="true">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
-    <p class="ask-note">The kind of thing you type. NeonSift answers from the pictures themselves, not from file names or tags.</p>
+    <p class="ask-note">The kind of thing you type. NeonSift answers from the pictures themselves: no captions or tags are needed.</p>
   </div>
 
   <figure class="found">
@@ -215,17 +215,23 @@
     <h3>Finds by description, or by a photo</h3>
     <p>Type what is in the picture and the closest matches come back, closest first. Or open
     a photo and ask for others that look like it.</p>
+    <h3>Keeps them in order without touching a file</h3>
+    <p>Narrow what you see by date, drive, folder, camera or kind of file. Put photos in
+    albums and give them tags of your own; both live in NeonSift's catalog, can be written
+    to one file to back up, and change nothing on your disk. A RAW file and the JPEG beside
+    it count as one photo, and identical files are listed with where each one is.</p>
     <h3>Remembers drives that are unplugged</h3>
     <p>Photos on a drive in a drawer stay in the grid, with their previews, and say which
     drive holds the original. Plug it in and NeonSift picks up where it left off.</p>
     <h3>Lets your phone look too</h3>
     <p>Turn it on, pair a phone on your own Wi-Fi with a code, and browse and search from
-    the sofa. A paired phone sees small copies, never your original files.</p>
+    the sofa. A paired phone sees small copies, never your original files. The phone app is
+    for Android and, for now, is built from the source.</p>
   </div>
 </section>
 
 <figure class="shot">
-  <img src="assets/photos-grid.jpg" width="1280" height="900" alt="The NeonSift window: a grid of photos under the tabs Photos, Folders, Devices and Engine and a search box, with a strip at the bottom that reads 100,000 photos, 99,900 with previews, 99,900 ready to search.">
+  <img src="assets/photos-grid.jpg" width="1280" height="855" alt="The NeonSift window: Photos, Albums and Settings in the title bar, a search box, a row of filters, the library's folders down the left and a grid of photos, with a strip at the bottom that reads 100,000 photos, 99,900 with previews, 99,900 ready to search.">
   <figcaption>The Windows app holding 100,000 photos. These are generated pictures, not anyone's photographs.</figcaption>
 </figure>
 
@@ -234,11 +240,12 @@
   <div class="body">
     <p class="plain">Everything.</p>
     <ul>
-      <li>No account, no sign-in, no telemetry, no update check.</li>
+      <li>No account, no sign-in, no telemetry. It looks for a newer version of itself only
+      if you say it may, and installs nothing.</li>
       <li>The catalog, the previews and the search index are files on your own disk, in one
       folder you can delete.</li>
-      <li>The search runs on your own processor. On a Snapdragon PC it runs on the NPU;
-      on other PCs it runs on the CPU, which is slower.</li>
+      <li>The search runs on your own processor. On a Snapdragon PC it can run on the NPU,
+      once you set that up; otherwise it runs on the CPU, which is slower.</li>
       <li>Other devices reach it only if you turn that on, only on your own network, and
       only after you pair them.</li>
       <li>It is open source, so none of this has to be taken on trust.</li>
@@ -251,12 +258,14 @@
   <div class="body">
     <table>
       <caption>One machine, one library: a Snapdragon X2 Elite PC and 100,000 generated
-      photos of 1.2 megapixels. Camera files are larger and will take longer to read.</caption>
+      photos of 1.2 megapixels. Camera files are larger and will take longer to read. The
+      first row was measured with version 0.1, the others with version 0.2 on battery, all on
+      the NPU.</caption>
       <tbody>
         <tr><th scope="row">From an empty catalog to every photo searchable</th><td>13 min 9 s</td></tr>
-        <tr><th scope="row">A search by description, 95 in 100 answered within</th><td>7.7 ms</td></tr>
-        <tr><th scope="row">A page of 100 photos, anywhere in the catalog, 95 in 100 within</th><td>4.4 ms</td></tr>
-        <tr><th scope="row">From starting to showing your photos</th><td>1.1 s</td></tr>
+        <tr><th scope="row">A search by description, 95 in 100 answered within</th><td>10.9 ms</td></tr>
+        <tr><th scope="row">A page of 100 photos, anywhere in the catalog, 95 in 100 within</th><td>13.1 ms</td></tr>
+        <tr><th scope="row">From starting to showing your photos</th><td>1.9 s</td></tr>
       </tbody>
     </table>
     <p class="small">The method and the rest of the numbers are in section 5.2 of the
@@ -267,11 +276,11 @@
 <section class="row">
   <h2>Get it</h2>
   <div class="body">
-    <p>Version 0.1 is out, for Windows 11. Download the installer for your PC:
-    <a href="https://github.com/mikelor/NeonSift/releases/download/v0.1/NeonSift-0.1.0-arm64.msi">Snapdragon</a>
+    <p>Version 0.2.0 is out, for Windows 11. Download the installer for your PC:
+    <a href="https://github.com/mikelor/NeonSift/releases/download/v0.2.0/NeonSift-0.2.0-arm64.msi">Snapdragon</a>
     or
-    <a href="https://github.com/mikelor/NeonSift/releases/download/v0.1/NeonSift-0.1.0-x64.msi">Intel and AMD</a>.
-    The <a href="https://github.com/mikelor/NeonSift/releases/tag/v0.1">release page</a>
+    <a href="https://github.com/mikelor/NeonSift/releases/download/v0.2.0/NeonSift-0.2.0-x64.msi">Intel and AMD</a>.
+    The <a href="https://github.com/mikelor/NeonSift/releases/tag/v0.2.0">release page</a>
     has the notes and the files' SHA-256 sums, and the
     <a href="https://github.com/mikelor/NeonSift">source</a> is there to build it yourself.</p>
     <p>Two things to know first. The installers are not signed yet, so Windows will warn
