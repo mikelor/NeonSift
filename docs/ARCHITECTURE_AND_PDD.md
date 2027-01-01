@@ -225,6 +225,7 @@ come first.
 | F2.2 | **RAW+JPEG stacking** | A RAW and the JPEG beside it with the same name are one tile in the grid, in results and in albums; the viewer's details list both files. **Built** (8.5; #175, #176): one photo in lists, counts, search, albums and tags; the tile says **RAW+JPEG**, and the details list each file with its kind and size. In the Windows app each file has its own **Show in Explorer** |
 | F2.15 | **Folders kept up to date** | A photo added to a watched folder while NeonSift is open appears without pressing **Scan for changes**. The scan stays as the backstop, since a network share may not report changes. **Built** (#153): disks fixed in the machine are watched, and every connected folder is scanned every 15 minutes. See 8.1, "Folders kept up to date". |
 | F2.19 | **A native Windows app** | NeonSift for Windows is a WinUI 3 app compiled ahead of time (11.14). It does everything the v0.1 app does, and v0.1 upgrades to it with nothing lost. F2.11 to F2.13 are built in it: photos are organized on Windows, and phones and browsers view albums and tags. |
+| F2.20 | **Update check** | NeonSift says when a newer version of itself exists, and leads the person to it. It installs nothing, and looks only if the person said it may (6.5). The shared part is **built** (#210); the screens are #211 and #212. |
 | F2.16 | **Settings** | The menu is Photos, Albums and Settings; Folders, Devices, Engine and About move under Settings (section 9). **Built**, Albums with F2.12 |
 
 Order of work:
@@ -239,7 +240,9 @@ Order of work:
 4. **Names and duplicates** (F2.1, F2.11).
 5. **Albums and tags** (F2.12, F2.13, F2.14).
 6. **Stacking and live folders** (F2.2, F2.15).
-7. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
+7. **The update check** (F2.20), after the features and before the release: the release is
+   what the check will find.
+8. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
    which face model (11.13).
 
 F2.14 comes early because it changes what the catalog is. Until now everything in it could
@@ -590,6 +593,61 @@ As built in sprint 9 (`NeonSift.EngineHost`, used by the app):
   `NeonSift.EngineHost`), and only when WebView2's own `EBWebView` folder is inside it. It
   held the embedded browser's cache and settings and nothing of the person's.
 
+#### 6.5 The update check
+
+F2.20, #208. The guide promises that only three things cross a network, each only when the
+person turns it on. This is a fourth, so each part of it was the owner's to decide
+(#209, decided 2026-12-31):
+
+* **Where it asks.** The project's public releases on GitHub: one request for the newest
+  release (`https://api.github.com/repos/mikelor/NeonSift/releases/latest`), with no
+  account and no token. Nothing is sent but the request: no version, no identifier, no
+  count of photos; the client names itself `NeonSift` and nothing more. GitHub sees the
+  computer's internet address, as any website does. From the answer three things are read
+  and nothing else: the tag, whether it is a draft or a pre-release, and the release's
+  page, which is used only if it is a page of this project's releases.
+* **Off until answered.** The person is asked once, the way the search model and the NPU
+  are offered. Until they answer, and whenever the switch is off, no request is made, not
+  by **Look now** either: the button is not offered while the switch is off.
+* **How often.** At most once a day, when the app starts, and when **Look now** is
+  pressed. A look that failed is not counted, so a computer that started with no network
+  looks at its next start. A clock set back does not hold the check off.
+* **On finding one.** The app says the version and opens the release's page in the
+  browser. It downloads and installs nothing (the MSI is not signed, so a silent install
+  is not on the table). **Not this version** stops the app from mentioning that version by
+  itself; **Look now** still says it.
+* **What a version is.** The build's `NeonSiftVersion` against the release's tag, by the
+  rules of Semantic Versioning 2.0 (semver.org): three numbers, a pre-release after a
+  hyphen, and build details after a plus sign that are not compared. The Semver package
+  (MIT) reads and compares them; *asked for by the owner (2026-12-31)* in place of a
+  comparison written here. *Decided by the owner (2026-12-31):* a version is always
+  written with its three numbers, in the app (`0.2.0`) and in a release's tag (`v0.2.0`,
+  from v0.2.0 on; the release workflow finds `v0.2.md` for it). Two things are read that
+  the rules leave out: the "v" in front of a tag, and a missing patch number, because the
+  first release is tagged `v0.1`. A pre-release (`v0.3.0-rc.1`) or a draft is not offered; an older, equal or
+  unreadable answer says nothing.
+* **Failure.** No network, a refused request, a rate limit, an answer that is not what
+  was expected: logged, and nothing on screen unless the person pressed **Look now**,
+  which then says that it could not look.
+* **The Android app** does not ask GitHub. It is not on the releases (no signing key), and
+  the phone already talks to the paired computer, which tells it which version of the
+  phone app goes with it; the phone needs no internet access for this. The phone already
+  says when the computer's NeonSift is older than it; the two notices are #212's to
+  reconcile.
+* **Not part of this:** the engine, which ships inside the app, and the search model,
+  which has its own offer.
+
+The shared part lives in `NeonSift.Presentation` (`Updates.cs`, #210): `ReleaseVersion`
+(parsing and comparing), `UpdateFeed` (the address, reading the answer, the request),
+`UpdateSchedule` (when a look is due), `UpdateChoices` with `UpdateSettingsFile` (the
+switch, the last look and a skipped version, in `update-check.json` in the app's data
+folder, written whole or not at all; an unreadable file means not asked yet; a change is made
+to the file as it is at that moment, so a switch turned off or a version skipped while a look
+is under way is kept), `UpdateChecker`
+(one look, with the clock, the store and the request passed in) and `UpdateText` (the
+words). No test opens a network connection. The user guide's "What stays on your machine"
+gains its fourth entry with the switch itself (#211).
+
 ### 7. Solution layout
 
 ```text
@@ -741,8 +799,10 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
     `D:\Photos\2024` watched, `D:\Photos` cannot be renamed while the engine runs. The
     watched folder itself and what is in it can. Nothing short of not watching avoids
     this (a watch on the whole volume would, and would be told of every change on the
-    disk). It is accepted, and said in the user guide and the release notes; whether it
-    stays so is the owner's to decide.
+    disk). It is accepted, and said in the user guide and the release notes. *Decided by
+    the owner (2026-12-31):* watching stays on by default; a switch in **Settings** to
+    turn it off is planned after v0.2 (#218). Until then `Engine:LiveFolders=false` is
+    the way.
   * *A file still being copied* is read as it is, and may fail or be read short. When the
     copy ends its size or date changes, which is a change, and the scan that follows reads
     it again because size or date differ from what was stored.
