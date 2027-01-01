@@ -213,6 +213,9 @@ public sealed record UpdateChoices(bool? Enabled = null, DateTimeOffset? LastLoo
         }
     }
 
+    /// <summary>Whether the person said not to mention this version.</summary>
+    public bool Skips(ReleaseVersion version) => ReleaseVersion.Parse(Skipped) is { } skipped && skipped.Equals(version);
+
     public byte[] ToJson()
     {
         using var kept = new MemoryStream();
@@ -426,7 +429,7 @@ public sealed partial class UpdateChecker(
         }
 
         return release is not null && release.Version.CompareTo(mine) > 0
-            ? new UpdateFinding.Newer(release, IsSkipped(choices, release.Version))
+            ? new UpdateFinding.Newer(release, choices.Skips(release.Version))
             : new UpdateFinding.Newest();
     }
 
@@ -442,9 +445,6 @@ public sealed partial class UpdateChecker(
         var skipped = version.ToString();
         store.Change(choices => choices with { Skipped = skipped });
     }
-
-    private static bool IsSkipped(UpdateChoices choices, ReleaseVersion version) =>
-        ReleaseVersion.Parse(choices.Skipped) is { } skipped && skipped.Equals(version);
 
     // A draft or a pre-release as the newest is an answer, and means there is nothing to offer;
     // anything else that could not be read is not.
@@ -493,6 +493,39 @@ public sealed partial class UpdateChecker(
     private partial void LogNotRemembered(Exception exception);
 }
 
+/// <summary>What the screens of the update check show, and when (design 6.5).</summary>
+public static class UpdateScreen
+{
+    /// <summary>The question "may NeonSift look?" is put until the person has answered it, and never after.</summary>
+    public static bool Offers(UpdateChoices choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        return choices.Enabled is null;
+    }
+
+    /// <summary>"Look now" is there only with the switch on: with it off there is nothing it may do.</summary>
+    public static bool ShowsLookNow(UpdateChoices choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        return choices.Enabled == true;
+    }
+
+    /// <summary>
+    /// What is said over the photos, unasked, after the look the app made by itself: only a newer
+    /// version, and only while the switch is still on and the person has not said "not this
+    /// version" since, here or in Settings. Null for everything else.
+    /// </summary>
+    /// <param name="finding">What the look found; null when there has been none.</param>
+    /// <param name="choices">The choices as they are now, not as they were when the look was made.</param>
+    public static UpdateNotice? OverPhotos(UpdateFinding? finding, UpdateChoices choices, string current)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        return finding is UpdateFinding.Newer newer && choices.Enabled == true && !choices.Skips(newer.Release.Version)
+            ? UpdateText.For(newer with { Skipped = false }, current, asked: false)
+            : null;
+    }
+}
+
 /// <summary>The words of the update check, for every screen that shows it.</summary>
 public static class UpdateText
 {
@@ -514,6 +547,15 @@ public static class UpdateText
     public const string Yes = "Yes, look";
 
     public const string No = "Not now";
+
+    /// <summary>"Not now" has two neighbors over the photos that say the same: what a screen reader is told.</summary>
+    public const string NoAloud = "Not now, for looking for a newer version";
+
+    /// <summary>Beside the switch while it is off.</summary>
+    public const string WhileOff = "NeonSift does not look, and asks nothing of GitHub.";
+
+    /// <summary>When the switch or "Not this version" could not be written down.</summary>
+    public const string NotKept = "That could not be saved, so it is as it was.";
 
     /// <summary>Said beside the switch and in the offer: exactly what crosses the network.</summary>
     public const string WhatIsSent =

@@ -437,6 +437,43 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
+    public void The_question_is_put_until_it_is_answered_and_look_now_is_there_only_with_the_switch_on()
+    {
+        Assert.True(UpdateScreen.Offers(new()));
+        Assert.False(UpdateScreen.Offers(new(Enabled: false)));
+        Assert.False(UpdateScreen.Offers(new(Enabled: true)));
+
+        Assert.False(UpdateScreen.ShowsLookNow(new()));
+        Assert.False(UpdateScreen.ShowsLookNow(new(Enabled: false)));
+        Assert.True(UpdateScreen.ShowsLookNow(new(Enabled: true)));
+    }
+
+    [Fact]
+    public void Over_the_photos_only_a_newer_version_is_said_and_not_one_turned_down_since()
+    {
+        var release = UpdateFeed.Read(Answer("v0.3"))!;
+        var newer = new UpdateFinding.Newer(release, Skipped: false);
+        var on = new UpdateChoices(Enabled: true);
+
+        var notice = UpdateScreen.OverPhotos(newer, on, "0.2.0")!;
+        Assert.Equal("NeonSift 0.3.0 is available", notice.Headline);
+        Assert.Equal(release, notice.Release);
+
+        Assert.Null(UpdateScreen.OverPhotos(newer, on with { Skipped = "v0.3" }, "0.2.0"));          // "Not this version", in Settings
+        Assert.NotNull(UpdateScreen.OverPhotos(newer, on with { Skipped = "0.2.5" }, "0.2.0"));      // another version was
+        Assert.Null(UpdateScreen.OverPhotos(newer, new(Enabled: false), "0.2.0"));                   // turned off since
+        Assert.Null(UpdateScreen.OverPhotos(newer, new(), "0.2.0"));
+
+        // What the look said of skipping is old; the choices as they are now decide.
+        Assert.NotNull(UpdateScreen.OverPhotos(newer with { Skipped = true }, on, "0.2.0"));
+
+        Assert.Null(UpdateScreen.OverPhotos(null, on, "0.2.0"));
+        Assert.Null(UpdateScreen.OverPhotos(new UpdateFinding.Newest(), on, "0.2.0"));
+        Assert.Null(UpdateScreen.OverPhotos(new UpdateFinding.CouldNotLook(), on, "0.2.0"));
+        Assert.Null(UpdateScreen.OverPhotos(new UpdateFinding.NotDue(), on, "0.2.0"));
+    }
+
+    [Fact]
     public void Beside_the_switch_it_says_when_it_last_looked()
     {
         Assert.Equal("NeonSift has not looked yet.", UpdateText.LastLooked(new(), s_noon));

@@ -14,7 +14,7 @@ Everything. NeonSift never uploads a photo, a thumbnail, a search or a statistic
 has no account and no telemetry. The catalog, the small copies it makes for browsing and
 the search data are files in a folder on your computer (see [Where things are kept](#where-things-are-kept)).
 
-Three things can cross a network, each only when you turn it on:
+Four things can cross a network, each only when you turn it on:
 
 * **Access from other devices** lets a phone or another computer *on your own network*
   look through the library. It is off until you turn it on, and each device has to be
@@ -25,6 +25,12 @@ Three things can cross a network, each only when you turn it on:
 * **Setting up the Snapdragon NPU** has Windows download Qualcomm's software for it from
   Microsoft, and then keep it up to date as it does its own parts (see [The Snapdragon NPU](#the-snapdragon-npu)).
   No photo, search or catalog data is part of that.
+* **Looking for a newer version** of NeonSift itself (see [Newer versions](#newer-versions)).
+  The Windows app asks once whether it may; until you say yes it asks nobody. With it on,
+  at most once a day it asks GitHub, where NeonSift's releases are published, which
+  version is the newest. Nothing about you or your photos is sent, and not the version
+  you have either; GitHub sees your computer's internet address, as any website does.
+  Nothing is downloaded or installed.
 
 NeonSift is built on two pieces of Microsoft's software that it carries with it, the
 Windows App SDK and the Windows ML runtime. They are under Microsoft's license terms, and
@@ -512,7 +518,30 @@ Advanced Security**, under **Inbound Rules**.
 source code, this guide and the place to report a problem. It names NeonSift's own license
 (MIT) and the license of its artwork, which is separate: Creative Commons
 Attribution-NonCommercial 4.0, with a link to that license's page. Those four links open in
-your browser; nothing else on the screen uses the network.
+your browser. Nothing else on the screen uses the network but **Look for a newer
+version**, and that only while you have it turned on.
+
+### Newer versions
+
+The first time the Windows app opens it asks, over your photos, **May NeonSift look for a
+newer version of itself?** It says what looking sends. Nothing is asked of the internet
+until you answer, and the question is not put again: **Yes, look** turns looking on, **Not
+now** leaves it off.
+
+The switch is under **Settings**, **About**, as **Look for a newer version**, and can be
+changed at any time. With it on:
+
+* NeonSift looks when it starts, at most once a day. **Look now** looks when you ask, and
+  always says what it found.
+* When there is a newer version, a line over your photos says which. **See what is new**
+  opens that release's page in your browser, where the installer is. NeonSift downloads
+  and installs nothing itself: you install the newer version over the old one, as before.
+* **Not this version** stops NeonSift from mentioning that version by itself. **Look now**
+  still says it, and the next version after it is mentioned again.
+* If it cannot look, for want of a connection or because GitHub refused, nothing is said
+  unless you pressed **Look now**; the reason is in the app's log.
+
+With the switch off nothing is asked of GitHub, and **Look now** is not there.
 
 It also lists every piece of software NeonSift is built from, with who published it and
 under what license. Choose one to read its license there; **Find a package** narrows the

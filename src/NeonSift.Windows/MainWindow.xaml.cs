@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using NeonSift.EngineHost;
@@ -23,6 +24,7 @@ public sealed partial class MainWindow : Window
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
     private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
+    private UpdateFinding? _found;                      // what the app's own look for a newer version found
 
     // How long WinUI gets to end the process by itself once everything of ours is closed.
     private static readonly TimeSpan LongestExit = TimeSpan.FromSeconds(3);
@@ -51,6 +53,118 @@ public sealed partial class MainWindow : Window
         DebugHooks.Start(this, () => InAlbums ? (Albums.Content as AlbumsPage)?.OpenAlbum : Screens.Content as LibraryPage);
 #endif
         Follow();
+
+        UpdateOffer.Title = UpdateText.Offer;
+        UpdateOffer.Message = UpdateText.WhatIsSent;
+        UpdateYes.Content = UpdateText.Yes;
+        UpdateNo.Content = UpdateText.No;
+        AutomationProperties.SetName(UpdateNo, UpdateText.NoAloud);
+        UpdatePage.Content = UpdateText.OpenPage;
+        UpdateSkip.Content = UpdateText.NotThisVersion;
+        _ = LookForUpdateAsync();
+    }
+
+    /// <summary>
+    /// The look the app makes by itself, once as it starts and once when the person says it may.
+    /// With the switch off or the day not over it asks nobody. It does not wait for the engine
+    /// and the engine knows nothing of it; what it finds is shown once there are screens.
+    /// </summary>
+    private async Task LookForUpdateAsync()
+    {
+        ShowUpdate();
+        try
+        {
+            _found = await _backend.Updates.LookAsync(asked: false, _backend.Closing);
+        }
+        catch (OperationCanceledException)
+        {
+            return;     // the window is closing
+        }
+        catch (Exception ex)
+        {
+            _backend.Report("Looking for a newer version failed", ex);
+            return;
+        }
+
+        if (!_closing)
+        {
+            ShowUpdate();
+        }
+    }
+
+    // By the choices as they are now: they may have been changed in Settings since the look.
+    private void ShowUpdate()
+    {
+        var choices = _backend.Updates.Choices;
+        UpdateOffer.IsOpen = UpdateScreen.Offers(choices);
+
+        var notice = UpdateScreen.OverPhotos(_found, choices, LicenseInventory.Version);
+        if (notice is { Release: { } release })
+        {
+            UpdateFound.Title = notice.Headline;
+            UpdateFound.Message = notice.Detail;
+            UpdatePage.NavigateUri = release.Page;
+        }
+
+        UpdateFound.IsOpen = notice is not null;
+    }
+
+    private void OnUpdateYes(object sender, RoutedEventArgs e)
+    {
+        if (AnswerUpdate(() => _backend.Updates.SetEnabled(true), "\"Yes, look\" for a newer version"))
+        {
+            _ = LookForUpdateAsync();
+        }
+    }
+
+    private void OnUpdateNo(object sender, RoutedEventArgs e) =>
+        AnswerUpdate(() => _backend.Updates.SetEnabled(false), "\"Not now\" for looking for a newer version");
+
+    private void OnUpdateSkip(object sender, RoutedEventArgs e)
+    {
+        if (_found is UpdateFinding.Newer newer)
+        {
+            AnswerUpdate(() => _backend.Updates.Skip(newer.Release.Version), "\"Not this version\"");
+        }
+
+        _found = null;      // gone for as long as the window is open, whether or not it could be written down
+        ShowUpdate();
+    }
+
+    // Closed with its own button: not said again until the app starts again and it is a day later.
+    private void OnUpdateClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton)
+        {
+            _found = null;
+        }
+    }
+
+    /// <summary>
+    /// Writes an answer down and takes its bar away. An answer that could not be kept is in the
+    /// log, and the question comes again at the next start, which is the harmless way to be wrong.
+    /// </summary>
+    private bool AnswerUpdate(Action keep, string what)
+    {
+        var kept = true;
+        try
+        {
+            keep();
+        }
+        catch (IOException ex)
+        {
+            _backend.Report($"{what} was not remembered", ex);
+            kept = false;
+        }
+
+        UpdateOffer.IsOpen = false;
+        if (kept)
+        {
+            ShowUpdate();
+        }
+
+        (Screens.Content as Control)?.Focus(FocusState.Programmatic);      // the button that had the keyboard is gone
+        return kept;
     }
 
     private void Place()
@@ -195,6 +309,7 @@ public sealed partial class MainWindow : Window
         {
             ModelOffer.IsOpen = NpuOffer.IsOpen = false;
             _ = OfferAsync(_session.Generation);
+            ShowUpdate();
         }
     }
 

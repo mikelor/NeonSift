@@ -65,6 +65,22 @@
                         <Button x:Name="NpuNotNow" Content="Not now" Click="OnNpuNotNow" AutomationProperties.Name="Not now, for the Snapdragon NPU" />
                     </StackPanel>
                 </InfoBar>
+
+                <!-- Looking for a newer NeonSift (design 6.5). The question is put once, and nothing is
+                     asked of the network until it is answered. A newer version is said here, where it is
+                     seen and is not in the way; it opens nothing by itself. -->
+                <InfoBar x:Name="UpdateOffer" Severity="Informational" IsClosable="False" IsOpen="False">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                        <Button x:Name="UpdateYes" Style="{ThemeResource AccentButtonStyle}" Click="OnUpdateYes" />
+                        <Button x:Name="UpdateNo" Click="OnUpdateNo" />
+                    </StackPanel>
+                </InfoBar>
+                <InfoBar x:Name="UpdateFound" Severity="Informational" IsClosable="True" IsOpen="False" Closed="OnUpdateClosed">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                        <HyperlinkButton x:Name="UpdatePage" />
+                        <Button x:Name="UpdateSkip" Click="OnUpdateSkip" />
+                    </StackPanel>
+                </InfoBar>
             </StackPanel>
         </StackPanel>
 

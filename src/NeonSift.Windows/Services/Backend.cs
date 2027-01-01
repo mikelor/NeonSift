@@ -29,6 +29,9 @@ internal sealed partial class Backend
     private readonly DriveNotifier _drives;
     private readonly HostSettings? _settings;
 
+    // For the one request the app makes of anybody but its own engine (design 6.5).
+    private readonly HttpClient _updatesHttp = new();
+
     private Backend()
     {
         _logger = new FileLogger<Backend>(_appLog);
@@ -71,7 +74,18 @@ internal sealed partial class Backend
         Pictures = new Pictures(new EnginePictures(http, Client));
         Library = new LibraryWatcher(Client, TimeProvider.System, new FileLogger<LibraryWatcher>(_appLog));
         _drives = new DriveNotifier(Client, TimeProvider.System, new FileLogger<DriveNotifier>(_appLog));
+
+        // The app's own request, never the engine's, and made only once the person has said it may be.
+        Updates = new UpdateChecker(
+            LicenseInventory.Version,
+            new UpdateSettingsFile(AppPaths.DataDirectory),
+            token => UpdateFeed.FetchAsync(_updatesHttp, token),
+            TimeProvider.System,
+            new FileLogger<UpdateChecker>(_appLog));
     }
+
+    /// <summary>Looking for a newer NeonSift: the person's choices about it, and the look itself.</summary>
+    public UpdateChecker Updates { get; }
 
     public IEngineWatch Engine { get; }
 
