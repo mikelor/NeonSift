@@ -362,6 +362,8 @@ again is settled in 8.5, before the first album is stored.
   count of photos with no position; 8.5, "Photos by place", has the rules and what was measured.
 * *In the Windows app* (#250 to #253): the map, its screen, and the photos on it; section 9, "The map
   in the Windows app".
+* *In browsers and the Android app* (#236, #260 to #263): the same map, drawn by Leaflet; section 9, "The map in
+  browsers and on the phone". Not there: *Photos near here*, *Photos in view* and *Show in a grid*.
 * Trips (photos close in time and place) follow the map, or come before it if the map's
   source takes longer to settle: they need no network.
 * **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
@@ -1634,7 +1636,9 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   fetches from the engine, passing through only the status, the body and the caching
   headers. `INeonSiftClient.GetThumbnailUrl` hides the difference: the web host answers with
   its own path, a client that can reach the engine directly (the Windows app, sprint 9)
-  answers with the engine's address.
+  answers with the engine's address. The map's pictures go the same way, as `GET /map/tiles/{z}/{x}/{y}` and
+  `GetMapTileUrls`, with the paired device's token when it is a device that asks; only three numbers that are a place
+  on the map reach the engine's address (`MapTileAddress`), and 409 is passed on too. On Android `ThumbnailBridge` does both.
 * A possible speed-up, not done: WIC's JPEG decoder can decode at 1/2, 1/4 or 1/8 scale
   (`IWICBitmapSourceTransform`), which would cut most of the 49 ms decode.
 
@@ -1680,7 +1684,8 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   An answer that was already on its way when another request failed ends the wait, as the server is
   there; it does not end the wait after a refusal. Before, it took back the message and not the
   wait, which left gaps in the map and no word about them.
-* **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted.
+* **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted. The web host,
+  which passes tiles on, writes nothing of its requests to the engine for pictures (`AddressLogTests`).
 * *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
   after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
   same computer. *Not tried:* a real answer from
@@ -2922,6 +2927,31 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
     and closed again, the ring, a group across the date line, a search, a low window, and a photo added while its group was open. *Not tried:* keys and touch in
     a web and the strip, a strip of more than 100 photos, a real touch
     screen or touchpad, a mouse's wheel in the published app, OpenStreetMap's own server, Narrator, high contrast, x64.
+* **The map in browsers and on the phone** (#236, #260 to #263), `Map.razor` in `NeonSift.UI`.
+  * *What is shared* with the Windows app is everything that decides: `MapPhotos`, `MapViewport`, `MapWeb`, `MapChoice` and the
+    words of `MapText`. `map.js` has Leaflet move the map and lay out its pictures, draws what it is told, and reports where
+    the map came to rest and what was chosen. Only markers that are new, gone or changed are sent to it.
+  * *Leaflet* 1.9.4 is three files in `NeonSift.UI/wwwroot/leaflet`, as they are in the package. `eng/licenses/config.json` has the version, where
+    they came from and their hashes, and `scripts/license-inventory.ps1 -Check` fails in CI when one is another file.
+  * *The address* holds the search as on Photos, and where the map is: `map?q=dog&at=47.60621,-122.33207,12`. Moving the map
+    replaces the newest step in the browser's history and adds none, so Back goes to what was there before. A bookmark of a place opens
+    there; with no place in it, it is the whole world, as on Windows.
+  * *The pictures.* A browser at the computer is asked the question and can turn them off. A paired device is told that they are turned on in NeonSift on the computer, under
+    Map, and has the photos in their places meanwhile. While they are off or missing it looks every five seconds, and otherwise every thirty, so it has them
+    soon after the yes. A picture that did not come is tried again after 5 s, then less and less often, up to once a minute.
+  * *Nobody looks, nothing is asked.* While the page is hidden or a photo is open over the map, no picture is asked for, also not because the map
+    was turned on meanwhile, and those on their way are given up; they are asked for when the map is seen again. One that leaves the view is let go of at once.
+    A browser ends such a request by itself. Android's web view does not say that a page gave one up, so there the page numbers its requests and says
+    which it has left (`MapTileRequests`), and `ThumbnailBridge` ends those.
+  * *Whether the map is on* can fail to be had while the photos come. The page then says so and asks again every five seconds.
+  * *The keyboard.* Markers are drawn half a window past the edges, for dragging; those out of view are `inert`, so neither Tab nor a screen reader comes to them.
+    After an answer about the pictures the keyboard goes to what took the place of the button, and to the question itself, not to its yes.
+  * *A small screen.* A web that does not fit is a strip, for any number of photos: on a phone held upright up to 8 are a web. When the strip
+    takes its room from the map, the group it is of is brought back into view.
+  * *Checked* in Chromium at 1024 by 768 and, as a phone, 360 by 740, with 247 made-up photos and a tile server on the same computer: the question, both answers, a
+    web, a strip, a photo opened from each and Back, a server that refused and gave pictures out again, the map turned off and on
+    elsewhere with the page open, also behind an open photo, a hidden page, and drag and pinch by made-up touches. The page asked nobody but its own host. *Not tried:* a real phone,
+    the Android app's web view, Firefox, Safari, a screen reader, OpenStreetMap's own server.
 * **Settings, Folders** lists the watched folders with their photos and whether their drive is
   connected, following the engine; takes one out of the catalog in two steps, the second
   saying that the files stay; scans for changes; and adds a folder with Windows' own folder
@@ -3417,7 +3447,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    screens for duplicates, albums and tags.
    * *Who gets what.* Windows is the full app, and the only place where photos are organized.
      Phones and browsers keep `NeonSift.UI` as it is, filters included, and gain only viewing
-     albums and tags. MAUI stays for Android (iOS later).
+     albums and tags, and the map (v0.3). MAUI stays for Android (iOS later).
    * *Why.* On the X2 Elite, on battery, with 100,000 **synthetic** photos and the same engine:
      photos on screen 24 to 30 ms after a jump, against 78 to 99 in today's app; 2 to 3% of the
      view blank in a fast scroll, against 54 to 56%; about 110 MB of private memory after

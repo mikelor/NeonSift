@@ -1,0 +1,1048 @@
+@page "/map"
+@using Microsoft.Extensions.DependencyInjection
+@implements IAsyncDisposable
+@inject INeonSiftClient Client
+@inject NavigationManager Navigation
+@inject LibraryWatcher Watcher
+@inject MapAnswer Answer
+@inject IServiceProvider Services
+@inject TimeProvider Time
+@inject IJSRuntime Js
+
+<PageTitle>@(_query.IsActive ? $"{_query.Describe()} · Map · NeonSift" : "Map · NeonSift")</PageTitle>
+
+@* The same map as in the Windows app, for browsers and the phone: what is on it and what choosing it does comes from the
+   same code (MapPhotos, MapViewport, MapWeb). What draws it here is Leaflet, by way of wwwroot/map.js. *@
+<main class="ns-main ns-main-wide ns-map-page">
+    <h1 class="ns-visually-hidden">Map</h1>
+    <SearchBar @ref="_bar" Query="_query" QueryChanged="ChangeAsync" />
+    <div class="ns-map-line">
+        <p role="status">@Line</p>
+        @if (_setup is { IsOn: true } && AtTheComputer)
+        {
+            <button type="button" class="ns-button ns-button-quiet" disabled="@_answering" @ref="_turnOff" @onclick="() => AnswerAsync(on: false)">@MapText.TurnOffCommand</button>
+        }
+    </div>
+    @if (Word is { } word)
+    {
+        <div class="ns-map-word" role="status">
+            <p>@word</p>
+            @if (_setup is { IsOn: false } && AtTheComputer && !Asks)
+            {
+                <button type="button" class="ns-button" @ref="_turnOn" @onclick="() => AskLater(notNow: false)">@MapText.TurnOnCommand</button>
+            }
+        </div>
+    }
+    <div class="ns-map-frame">
+        <div class="ns-map" role="region" aria-label="@MapText.Aloud" @ref="_host"></div>
+        @if (_setup is { IsOn: true } map)
+        {
+            <p class="ns-map-credit">
+                @if (map.CreditUrl is { } link)
+                {
+                    <a href="@link" target="_blank" rel="noopener">@map.Credit</a>
+                }
+                else
+                {
+                    @map.Credit
+                }
+            </p>
+        }
+        @if (Asks && _setup is { } asked)
+        {
+            <section class="ns-map-panel" aria-labelledby="ns-map-question" tabindex="-1" @ref="_question">
+                <h2 id="ns-map-question">@MapText.Question</h2>
+                <p>@MapText.WhatIsSent(asked)</p>
+                <p>@MapText.Devices</p>
+                <p>@MapText.TurnOff</p>
+                <div class="ns-offer-actions">
+                    <button type="button" class="ns-button ns-button-primary" disabled="@_answering" @onclick="() => AnswerAsync(on: true)">@MapText.Yes</button>
+                    <button type="button" class="ns-button" disabled="@_answering" @onclick="() => AskLater(notNow: true)">@MapText.No</button>
+                </div>
+                @if (_answerProblem is not null)
+                {
+                    <p class="ns-error" role="alert">@_answerProblem</p>
+                }
+            </section>
+        }
+        else if (_problem is not null || _photos?.Refusal is not null || Nothing?.Heading is not null)
+        {
+            var (heading, text) = _problem ?? (_photos?.Refusal is { } refusal ? (SearchText.RefusalHeading(refusal), refusal.Message) : (Nothing!.Heading!, Nothing.Text ?? ""));
+            <section class="ns-map-panel ns-map-panel-small">
+                <h2>@heading</h2>
+                <p class="ns-muted">@text</p>
+                @if (_canRetry)
+                {
+                    <button type="button" class="ns-button" @onclick="SearchAsync">Try again</button>
+                }
+                else if (_problem is null && _photos?.Refusal is null && Nothing is { OffersClearing: true })
+                {
+                    <button type="button" class="ns-button" @onclick="ClearFiltersAsync">Clear the filters</button>
+                }
+            </section>
+        }
+    </div>
+    @if (_open is { AsWeb: false } strip)
+    {
+        <MapStrip @ref="_strip" @key="strip.List" Photos="strip.List" Chosen="_pointed" OnChoose="ChooseInStripAsync" OnClose="() => CloseGroupAsync(keyboard: true)"
+                  OnCloser="@(_view is { } now && now.Zoom < now.MaxZoom ? EventCallback.Factory.Create(this, CloserAsync) : default)" />
+    }
+</main>
+
+@if (_viewed is { } viewed && viewed.List.Count > 0)
+{
+    <PhotoViewer Filter="viewed.List.Filter" Items="viewed.Items" Index="Math.Min(viewed.Index, viewed.List.Count - 1)" Total="viewed.List.Count"
+                 IndexChanged="i => _viewed = viewed with { Index = i }" OnClose="CloseViewerAsync" OnFindSimilar="FindSimilarAsync" />
+}
+
+@code {
+    // Over the map's lower edge: the credit, and the buttons that zoom.
+    private static readonly MapEdges s_edges = new(4, 4, 4, 28);
+
+    // How often the engine is asked whether the pictures are on: while they are off or missing, and otherwise.
+    private static readonly TimeSpan s_look = TimeSpan.FromSeconds(5);
+    private const int CalmLooks = 6;
+
+    private sealed record OpenGroup(MapGroup Group, MapPoint At, double Zoom, string Key, PhotoPages List, bool AsWeb);
+
+    private sealed record Viewed(PhotoPages List, IReadOnlyList<AssetInfo>? Items, int Index, string Key);
+
+    private sealed record Drawn(MapGroup Group, int Turn);
+
+    private readonly CancellationTokenSource _closing = new();
+    private readonly Dictionary<string, Drawn> _drawn = [];
+    private SearchQuery _query = SearchQuery.None;
+    private string? _at;                // where the map is, as the address has it; null for the whole world
+    private bool _typing;
+    private SearchBar? _bar;
+    private MapStrip? _strip;
+    private ElementReference _host;
+    private DotNetObjectReference<Map>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _map;
+    private MapPhotos? _photos;
+    private MapChoice? _choice;
+    private MapSetup? _setup;
+    private MapViewport? _view;
+    private (string Address, int MaxZoom)? _pictures;
+    private CancellationTokenSource? _running;
+    private bool _searching;
+    private (string Heading, string Text)? _problem;
+    private bool _canRetry;
+    private bool _missing;
+    private bool _answering;
+    private int _answers;
+    private bool _setupUnknown;
+    private bool _keyboardWent;         // what was pressed about the pictures is gone, so the keyboard goes to what took its place
+    private ElementReference _question;
+    private ElementReference _turnOn;
+    private ElementReference _turnOff;
+    private bool _begun;
+    private MapTileRequests? _tiles;    // where the browser cannot give up a picture by itself: on Android
+    private string? _answerProblem;
+    private string? _said;              // about a group that could not be opened; until the next choice
+    private OpenGroup? _open;
+    private int _opening;
+    private bool _stripCame;            // it takes room from the map, which can leave the group it is of out of view
+    private int? _pointed;
+    private Viewed? _viewed;
+
+    /// <summary>Supplied by the host. The pictures are turned on only at the engine's machine.</summary>
+    [CascadingParameter]
+    public HostContext? HostContext { get; set; }
+
+    private bool AtTheComputer => HostContext is { IsOnEngineMachine: true };
+
+    private bool Asks => _setup is { IsOn: false } && AtTheComputer && !Answer.NotNow;
+
+    private GridNote? Nothing => !_searching && _photos?.Groups is { } groups ? MapText.Note(_photos.Query, groups, _photos.Found) : null;
+
+    private string Line => _searching ? SearchText.Searching(_query) : _problem is null ? Nothing?.Count ?? "" : "";
+
+    // One at a time, the one that matters most.
+    private string? Word =>
+        _said
+        ?? (_photos is { IsUnanswered: true } ? $"{MapText.NoAnswerHeading}. {MapText.NoAnswerText}"
+            : _setupUnknown && (_setup is null || _missing) ? MapText.SetupUnknown
+            : _setup is null or { IsOn: false } && Asks ? null
+            : _setup is { IsOn: false } ? AtTheComputer ? MapText.Off : MapText.OffElsewhere
+            : _setup is { } map ? MapText.Trouble(map, _missing) : null);
+
+    // ---- The address --------------------------------------------------------------------
+
+    // As on the Photos screen, the address is where the search is kept, and here also where the map is.
+    protected override async Task OnInitializedAsync()
+    {
+        (_query, _at) = Read(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+        await NamePhotoAsync();
+    }
+
+    private static (SearchQuery Query, string? At) Read(string uri) =>
+        (SearchAddress.Read(uri), MapAddress.Place(uri) is var (north, east, zoom) ? MapAddress.At(new MapViewport(MapPoint.From(north, east), zoom, 1, 1)) : null);
+
+    private Task ChangeAsync(SearchChange change)
+    {
+        var sameStep = change.Typing && _typing;
+        _typing = change.Typing;
+        return ShowAsync(change.Query, replace: sameStep);
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        await ChangeAsync(new SearchChange(_query with { Filter = PhotoFilter.None }));
+        if (_bar is not null)
+        {
+            await _bar.FocusAsync();       // the button that was pressed goes with the message it was in
+        }
+    }
+
+    // Look-alikes, on the map. The open photo's own step in the history is taken by it, as on the Photos screen.
+    private Task FindSimilarAsync(AssetInfo photo)
+    {
+        _typing = false;
+        return ShowAsync(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }, replace: true);
+    }
+
+    private Task ShowAsync(SearchQuery query, bool replace)
+    {
+        if (SearchAddress.Of(query) == SearchAddress.Of(_query))
+        {
+            return Task.CompletedTask;
+        }
+
+        _query = query;
+        GoTo(replace);
+        return SearchAsync();
+    }
+
+    private void GoTo(bool replace) =>
+        Navigation.NavigateTo(Navigation.BaseUri + MapAddress.Of(_query, _at), new NavigationOptions { ReplaceHistoryEntry = replace });
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () =>
+    {
+        if (_closing.IsCancellationRequested || !MapAddress.IsMap(Navigation.ToBaseRelativePath(e.Location)))
+        {
+            return;
+        }
+
+        var (query, at) = Read(e.Location);
+        var otherSearch = SearchAddress.Of(query) != SearchAddress.Of(_query);
+        var otherPlace = at != _at;
+        if (!otherSearch && !otherPlace)
+        {
+            return;     // what this screen wrote itself, or a photo closed by Back
+        }
+
+        if (otherPlace)
+        {
+            _at = at;
+            await LookAtAddressAsync();
+        }
+
+        if (otherSearch)
+        {
+            _query = query;
+            _typing = false;
+            StateHasChanged();
+            await NamePhotoAsync();
+            await SearchAndShowAsync();
+        }
+    });
+
+    private async Task NamePhotoAsync()
+    {
+        if (_query.SimilarTo is not { FileName: null, AssetId: var assetId })
+        {
+            return;
+        }
+
+        try
+        {
+            if (await Client.GetAssetAsync(assetId) is { } detail && _query.SimilarTo?.AssetId == assetId)
+            {
+                _query = _query with { SimilarTo = LikePhoto.Of(detail.Asset) };
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Shown without its name; the search itself says when the engine is away.
+        }
+    }
+
+    // ---- Coming and going ---------------------------------------------------------------
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            await MoveKeyboardAsync();
+            return;
+        }
+
+        _tiles = Services.GetService<MapTileRequests>();
+        _photos = new MapPhotos(Client, Time, _closing.Token, Report);
+        _photos.Changed += OnPhotosChanged;
+        _choice = new MapChoice(Time);
+        Watcher.ContentChanged += OnContentChanged;
+        Watcher.Start();
+        _ = LookAtSetupAsync();
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/NeonSift.UI/map.js");
+            _map = await _module.InvokeAsync<IJSObjectReference>("create", _host, _self);
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            return;
+        }
+
+        if (_closing.IsCancellationRequested)
+        {
+            await LetGoAsync();
+            return;
+        }
+
+        await ShowPicturesAsync();
+        await LookAtAddressAsync();
+        await SearchAndShowAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        Watcher.ContentChanged -= OnContentChanged;
+        if (_photos is not null)
+        {
+            _photos.Changed -= OnPhotosChanged;
+        }
+
+        if (_open is { } open)
+        {
+            open.List.CountChanged -= OnCountChanged;
+        }
+
+        await _closing.CancelAsync();
+        _running?.Dispose();
+        await LetGoAsync();
+        _tiles?.LeaveAll();
+        _self?.Dispose();
+        _closing.Dispose();
+    }
+
+    private async Task LetGoAsync()
+    {
+        try
+        {
+            if (_map is { } map)
+            {
+                _map = null;
+                await map.InvokeVoidAsync("dispose");
+                await map.DisposeAsync();
+            }
+
+            if (_module is { } module)
+            {
+                _module = null;
+                await module.DisposeAsync();
+            }
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            // The browser is already gone; there is nothing left to release there.
+        }
+    }
+
+    private static bool IsGone(Exception ex) => ex is JSDisconnectedException or OperationCanceledException or ObjectDisposedException;
+
+    private async Task DrawAsync(string what, params object?[] with)
+    {
+        if (_map is not { } map)
+        {
+            return;
+        }
+
+        try
+        {
+            await map.InvokeVoidAsync(what, with);
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            // The page went away.
+        }
+    }
+
+    // ---- The pictures: whether they are on, and the question ------------------------------
+
+    // For as long as the screen is there, so that a phone has the map as soon as it is turned on at the computer.
+    private async Task LookAtSetupAsync()
+    {
+        using var timer = new PeriodicTimer(s_look, Time);
+        try
+        {
+            for (var looks = 0; ; looks++)
+            {
+                if (_setup is not { IsOn: true } || _missing || looks % CalmLooks == 0)
+                {
+                    await AskSetupAsync();
+                }
+
+                await timer.WaitForNextTickAsync(_closing.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The screen went away.
+        }
+    }
+
+    private async Task AskSetupAsync()
+    {
+        var answers = _answers;
+        try
+        {
+            var setup = await Client.GetMapAsync(_closing.Token);
+            if (_setupUnknown)
+            {
+                _setupUnknown = false;
+                StateHasChanged();
+            }
+
+            // What was asked before a yes or a no is from before it, whenever it comes.
+            if (!_answering && answers == _answers)
+            {
+                await UseAsync(setup);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException or InvalidOperationException && !_closing.IsCancellationRequested)
+        {
+            // Asked again at the next look, in seconds. That the engine is away is said by the photos; this can also fail alone.
+            if (!_setupUnknown && !_closing.IsCancellationRequested)
+            {
+                _setupUnknown = true;
+                Report("Whether the map's pictures are on could not be asked for", ex);
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task UseAsync(MapSetup setup)
+    {
+        if (setup == _setup)
+        {
+            return;
+        }
+
+        _setup = setup;
+        StateHasChanged();
+        await ShowPicturesAsync();
+    }
+
+    private async Task ShowPicturesAsync()
+    {
+        if (_map is null || _setup is not { } setup)
+        {
+            return;
+        }
+
+        // Another server's pictures have the same address here: that it is another one makes them be asked for anew.
+        var now = (setup.IsOn ? $"{setup.Server} {setup.Credit}" : "", setup.MaxZoom);
+        if (now == _pictures)
+        {
+            return;
+        }
+
+        _pictures = now;
+        _missing = false;
+        _view = _view is { } view ? view with { MaxZoom = setup.MaxZoom } : null;
+        await DrawAsync("pictures", setup.IsOn ? Client.GetMapTileUrls() : null, setup.MaxZoom, _tiles is not null);
+    }
+
+    /// <summary>Called by the browser, where it was told to number its requests, for those whose picture it no longer wants.</summary>
+    [JSInvokable]
+    public void OnPicturesLeft(long[] numbers) => _tiles?.Leave(numbers);
+
+    private void AskLater(bool notNow)
+    {
+        Answer.NotNow = notNow;
+        _keyboardWent = true;
+    }
+
+    // To the question itself and not to its yes, so that Enter pressed twice turns nothing on.
+    private async Task MoveKeyboardAsync()
+    {
+        if (!_keyboardWent || _answering)
+        {
+            return;
+        }
+
+        _keyboardWent = false;
+        ElementReference? to = _setup switch
+        {
+            { IsOn: false } when Asks => _question,
+            { IsOn: false } when AtTheComputer && Word is not null => _turnOn,
+            { IsOn: true } when _said is not null && AtTheComputer => _turnOff,      // it could not be turned off
+            { IsOn: true } => _host,
+            _ => null,
+        };
+        try
+        {
+            if (to is { } there)
+            {
+                await there.FocusAsync(preventScroll: true);
+            }
+        }
+        catch (Exception ex) when (IsGone(ex) || ex is JSException)
+        {
+            // The page went away, or what was to have it did.
+        }
+    }
+
+    private async Task AnswerAsync(bool on)
+    {
+        _answering = true;
+        _answers++;
+        _answerProblem = null;
+        _said = null;
+        try
+        {
+            var setup = on ? await Client.TurnMapOnAsync(_closing.Token) : await Client.TurnMapOffAsync(_closing.Token);
+            Answer.NotNow = !on;        // turned off on purpose: not asked at once whether to turn it on
+            await UseAsync(setup);
+        }
+        catch (NeonSiftApiException ex)
+        {
+            Say(ex.Error.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Say(MapText.NotAnswering);
+        }
+        finally
+        {
+            _answering = false;
+            _answers++;
+            _keyboardWent = true;
+        }
+
+        void Say(string problem) => (_answerProblem, _said) = on ? (problem, _said) : (_answerProblem, problem);
+    }
+
+    /// <summary>Called by the browser when pictures in view are missing, and when none are any longer.</summary>
+    [JSInvokable]
+    public async Task OnPictures(bool missing)
+    {
+        _missing = missing;
+        if (missing)
+        {
+            await AskSetupAsync();      // why, or that the map was turned off
+        }
+
+        StateHasChanged();
+    }
+
+    // ---- The photos ---------------------------------------------------------------------
+
+    // Where nothing was pressed, nothing but this has the screen drawn again: on coming here, and for Back.
+    private async Task SearchAndShowAsync()
+    {
+        var searching = SearchAsync();
+        StateHasChanged();
+        await searching;
+        StateHasChanged();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (_photos is null)
+        {
+            return;     // the screen is not up yet; it searches once it is
+        }
+
+        _running?.Cancel();
+        _running?.Dispose();
+        var running = _running = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _opening++;
+        _viewed = null;
+        _problem = null;
+        _canRetry = false;
+        _said = null;
+        _searching = _query.IsActive;
+        await CloseGroupAsync(keyboard: false);
+        await DrawAsync("cover", false);
+        try
+        {
+            await _photos.ShowAsync(_query, running.Token);
+            if (!running.IsCancellationRequested)
+            {
+                if (!_begun)
+                {
+                    _begun = true;
+                    await (_view is { } view ? _photos.LookAsync(view) : Task.CompletedTask);
+                }
+
+                await DrawGroupsAsync();
+            }
+        }
+        catch (OperationCanceledException) when (running.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (NeonSiftApiException ex) when (!running.IsCancellationRequested)
+        {
+            await SayAsync((SearchText.RefusalHeading(ex.Error), ex.Error.Message), canRetry: false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NeonSiftApiException)
+        {
+            if (running.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await SayAsync((MapText.NoAnswerHeading, ex.Message), canRetry: true);
+        }
+
+        if (!running.IsCancellationRequested)
+        {
+            _searching = false;
+        }
+
+        Task SayAsync((string, string) problem, bool canRetry)
+        {
+            (_problem, _canRetry) = (problem, canRetry);
+            return DrawGroupsAsync();       // those of the search before are not what was asked for
+        }
+    }
+
+    private void OnPhotosChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_photos is { Groups: not null } photos && SearchAddress.Of(photos.Query) == SearchAddress.Of(_query))
+        {
+            _searching = false;
+        }
+
+        StateHasChanged();
+        await DrawGroupsAsync();
+    });
+
+    private void OnContentChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_photos is null || _closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (_open is { List.IsFound: false } open)
+        {
+            await Task.WhenAll(_photos.RenewAsync(), open.List.RefreshAsync());
+            if (ReferenceEquals(open, _open) && open.AsWeb)
+            {
+                await OpenWebAsync(open, keyboard: false);      // a photo in it may have a picture now, or be another one
+            }
+        }
+        else
+        {
+            await _photos.RenewAsync();
+        }
+    });
+
+    // Only what is other than before is sent: moving the map about changes few of them.
+    private async Task DrawGroupsAsync()
+    {
+        if (_map is null || _view is not { } view)
+        {
+            return;
+        }
+
+        var wanted = new Dictionary<string, Drawn>();
+        if (_problem is null && _photos?.Groups is { } groups)
+        {
+            // As far out as half a window, so that a drag does not come to empty ground at once.
+            var room = Math.Max(view.Width, view.Height) / 2;
+            foreach (var group in groups.Groups)
+            {
+                foreach (var turn in view.Turns(MapPoint.From(group.Latitude, group.Longitude), room))
+                {
+                    wanted[Key(group.Id, turn)] = new(group, turn);
+                }
+            }
+        }
+
+        string[] removed = [.. _drawn.Keys.Where(key => !wanted.ContainsKey(key))];
+        var changed = new List<object?[]>();
+        foreach (var (key, one) in wanted)
+        {
+            if (!_drawn.TryGetValue(key, out var before) || !LooksTheSame(before.Group, one.Group))
+            {
+                var group = one.Group;
+                changed.Add(
+                [
+                    key, group.Id, one.Turn, group.Latitude, group.Longitude + (360 * one.Turn), group.Count > 1 ? MapText.Short(group.Count) : "", MapText.Marker(group),
+                    group.CoverKey is { } cover ? Client.GetThumbnailUrl(cover) : null,
+                ]);
+            }
+
+            _drawn[key] = one;
+        }
+
+        foreach (var key in removed)
+        {
+            _drawn.Remove(key);
+        }
+
+        if (changed.Count > 0 || removed.Length > 0)
+        {
+            await DrawAsync("groups", changed.ToArray(), removed);
+        }
+    }
+
+    private static string Key(string group, int turn) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{group}@{turn}");
+
+    private static bool LooksTheSame(MapGroup a, MapGroup b) =>
+        (a.Count, a.Latitude, a.Longitude, a.CoverKey) == (b.Count, b.Latitude, b.Longitude, b.CoverKey);
+
+    // ---- Moving -------------------------------------------------------------------------
+
+    private async Task LookAtAddressAsync()
+    {
+        if (_map is not { } map)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await map.InvokeAsync<double[]>("size") is not [var width, var height])
+            {
+                return;
+            }
+
+            // The whole world, and not where the photos are: the pictures asked for would say where those were taken.
+            var view = MapAddress.Place("?at=" + _at) is var (north, east, zoom)
+                ? new MapViewport(MapPoint.From(north, east), zoom, width, height)
+                : MapViewport.World(width, height);
+            await LookAsync(view);
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            // The page went away.
+        }
+    }
+
+    private Task LookAsync(MapViewport view) => DrawAsync("look", view.Center.Latitude, view.Center.Longitude, Math.Round(view.Zoom));
+
+    /// <summary>Called by the browser when the map has come to rest, or its size is another one.</summary>
+    [JSInvokable]
+    public async Task OnMoved(double north, double east, double zoom, double width, double height)
+    {
+        if (_photos is null || _closing.IsCancellationRequested || !(width > 0 && height > 0))
+        {
+            return;
+        }
+
+        var shorter = height < _view?.Height;
+        var view = _view = new MapViewport(MapPoint.From(north, east), zoom, width, height) { MaxZoom = _setup?.MaxZoom ?? 19 };
+        if (_stripCame && shorter && _open is { AsWeb: false } strip)
+        {
+            _stripCame = false;
+            if (!view.Has(strip.At, MapWeb.PhotoSide / 2, s_edges))
+            {
+                await LookAsync(view.Brought(strip.At, MapWeb.PhotoSide / 2, s_edges));
+            }
+        }
+
+        WriteAddress(view);
+        if (_begun)
+        {
+            _ = _photos.LookAsync(view);        // before, it would be the whole library, and not what the address asks for
+        }
+
+        if (_open is { AsWeb: true } open && (!MapWeb.Stays(view, open.At, open.Zoom) || !HasRoom(view, open.List.Count)))
+        {
+            await CloseGroupAsync(keyboard: false);
+        }
+
+        await DrawGroupsAsync();
+    }
+
+    // Not a step in the history for each move: Back goes to what was there before the map.
+    private void WriteAddress(MapViewport view)
+    {
+        // The browser puts the map on whole pixels, so the whole world is within one of where it was asked for.
+        var world = MapViewport.World(view.Width, view.Height);
+        var (x, y) = world.ToScreen(view.Center);
+        var isWorld = Math.Abs(view.Zoom - world.Zoom) < 0.01 && Math.Abs(x - (view.Width / 2)) < 2 && Math.Abs(y - (view.Height / 2)) < 2;
+        var at = isWorld ? null : MapAddress.At(view);
+
+        // With a photo open the newest step in the history is the photo's. And the screen may have been left just now.
+        if (at == _at || _viewed is not null || !MapAddress.IsMap(Navigation.ToBaseRelativePath(Navigation.Uri)))
+        {
+            return;
+        }
+
+        _at = at;
+        GoTo(replace: true);
+    }
+
+    private static bool HasRoom(MapViewport view, int count) =>
+        view.Width >= (2 * MapWeb.Reach(count)) + s_edges.Left + s_edges.Right && view.Height >= (2 * MapWeb.Reach(count)) + s_edges.Top + s_edges.Bottom;
+
+    private Task CloserAsync() => _open is { } open && _view is { } view ? LookAsync(view.Fitted(open.Group.Area)) : Task.CompletedTask;
+
+    // ---- Choosing -----------------------------------------------------------------------
+
+    /// <summary>Called by the browser when a photo or a group on the map was chosen.</summary>
+    /// <param name="turn">Which copy of the world it is in.</param>
+    [JSInvokable]
+    public async Task OnGroup(string id, int turn, bool keyboard)
+    {
+        var key = Key(id, turn);
+        if (_photos is not { } photos || _choice is null || !_drawn.TryGetValue(key, out var drawn))
+        {
+            return;
+        }
+
+        if (_said is not null)
+        {
+            _said = null;
+            StateHasChanged();      // a call from the browser does not draw the screen by itself
+        }
+
+        switch (_choice.Choose(key, _open?.Key))
+        {
+            case MapChosen.Nothing:
+                return;
+            case MapChosen.Close:
+                await CloseGroupAsync(keyboard);
+                return;
+        }
+
+        var opening = ++_opening;
+        PhotoPages list;
+        try
+        {
+            list = await photos.OpenAsync(drawn.Group, _closing.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException or InvalidOperationException)
+        {
+            if (!_closing.IsCancellationRequested)
+            {
+                Report("The photos of a group on the map could not be opened", ex);
+            }
+
+            if (opening == _opening)
+            {
+                _said = MapText.GroupNotOpened;
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        if (opening != _opening || _closing.IsCancellationRequested)
+        {
+            return;     // something else was chosen meanwhile
+        }
+
+        await CloseGroupAsync(keyboard: false);
+        switch (MapWeb.Opening(list.Count))
+        {
+            case MapOpening.Gone:
+                _said = MapText.GroupGone;
+                StateHasChanged();
+                await photos.RenewAsync();
+                break;
+            case MapOpening.Photo:
+                await OpenViewerAsync(list, 0, key);
+                break;
+            default:
+                var place = MapPoint.From(drawn.Group.Latitude, drawn.Group.Longitude);
+                await PlaceAsync(new(drawn.Group, place with { X = place.X + turn }, _view?.Zoom ?? 0, key, list, AsWeb: false), keyboard);
+                break;
+        }
+    }
+
+    // As a web where it is small enough and fits, and else in the strip, which takes any number in any window.
+    private async Task PlaceAsync(OpenGroup open, bool keyboard)
+    {
+        open.List.CountChanged -= OnCountChanged;
+        open.List.CountChanged += OnCountChanged;
+        if (MapWeb.Opening(open.List.Count) == MapOpening.Web && _view is { } view && HasRoom(view, open.List.Count))
+        {
+            var reach = MapWeb.Reach(open.List.Count);
+            var brought = view.Brought(open.At, reach, s_edges);
+            if (brought.Has(open.At, reach, s_edges))
+            {
+                var web = _open = open with { AsWeb = true, Zoom = view.Zoom };
+                if (brought != view)
+                {
+                    await LookAsync(brought);
+                    if (!ReferenceEquals(web, _open))
+                    {
+                        return;     // closed meanwhile, or something else was opened
+                    }
+                }
+
+                await OpenWebAsync(web, keyboard);
+                StateHasChanged();
+                return;
+            }
+        }
+
+        _stripCame = _open is not { AsWeb: false };
+        _open = open with { AsWeb = false };
+        StateHasChanged();
+        if (keyboard)
+        {
+            await Task.Yield();     // the strip is there after this
+            _strip?.Focus(_pointed ?? 0);
+        }
+    }
+
+    private Task OpenWebAsync(OpenGroup open, bool keyboard)
+    {
+        var photos = MapWeb.Places(open.List.Count).Select((place, index) =>
+        {
+            var asset = open.List.At(index).Asset;
+            return new object?[]
+            {
+                place.X, place.Y, asset is null ? "Loading" : PhotoText.Label(asset), asset?.ThumbnailKey is { } key ? Client.GetThumbnailUrl(key) : null, asset?.FileName ?? "",
+            };
+        }).ToArray();
+        return DrawAsync("openWeb", open.At.Latitude, open.At.Longitude, MapText.Marker(open.Group), photos, keyboard);
+    }
+
+    // Photos came into the group that is open, or left it.
+    private void OnCountChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_open is not { } open)
+        {
+            return;
+        }
+
+        if (open.List.Count == 0)
+        {
+            await CloseGroupAsync(keyboard: false);
+            _said = MapText.GroupGone;
+            StateHasChanged();
+            return;
+        }
+
+        if (open.AsWeb != (MapWeb.Opening(open.List.Count) is not MapOpening.Strip))
+        {
+            await DrawAsync("closeWeb");
+            await PlaceAsync(open, keyboard: false);
+        }
+        else if (open.AsWeb)
+        {
+            await OpenWebAsync(open, keyboard: false);
+        }
+
+        StateHasChanged();
+    });
+
+    private async Task CloseGroupAsync(bool keyboard)
+    {
+        if (_open is not { } open)
+        {
+            return;
+        }
+
+        open.List.CountChanged -= OnCountChanged;
+        (_open, _pointed) = (null, null);
+        StateHasChanged();
+        await DrawAsync("closeWeb");
+        await DrawAsync("ring");
+        if (keyboard)
+        {
+            await DrawAsync("focusGroup", open.Key);
+        }
+    }
+
+    /// <summary>Called by the browser for a click on the map itself: it closes a web, and not the strip, which is beside the map.</summary>
+    [JSInvokable]
+    public Task OnMapClick() => _open is { AsWeb: true } ? CloseGroupAsync(keyboard: false) : Task.CompletedTask;
+
+    /// <summary>Called by the browser when Esc was pressed on the map.</summary>
+    [JSInvokable]
+    public Task OnEscape() => CloseGroupAsync(keyboard: true);
+
+    /// <summary>Called by the browser when a photo of the web was chosen.</summary>
+    [JSInvokable]
+    public Task OnWebPhoto(int index) =>
+        _open is { AsWeb: true } open && index >= 0 && index < open.List.Count ? OpenViewerAsync(open.List, index, open.Key) : Task.CompletedTask;
+
+    private async Task ChooseInStripAsync(int index)
+    {
+        if (_open is not { AsWeb: false } open)
+        {
+            return;
+        }
+
+        _said = null;
+        if (MapChoice.Opens(index, _pointed))
+        {
+            await OpenViewerAsync(open.List, index, open.Key);
+            return;
+        }
+
+        _pointed = index;
+        await PointOutAsync(open, index);
+    }
+
+    private async Task PointOutAsync(OpenGroup open, int index)
+    {
+        if (_view is not { } view || open.List.At(index).Asset is not { Latitude: { } north, Longitude: { } east })
+        {
+            await DrawAsync("ring");
+            return;
+        }
+
+        var at = MapPoint.From(north, east);
+        at = at with { X = at.X + Math.Round(view.Center.X - at.X) };      // in the copy of the world nearest to what is shown
+        await DrawAsync("ring", at.Latitude, at.Longitude);
+        const double around = 40;
+        if (!view.Has(at, around, s_edges))
+        {
+            await LookAsync(view.Brought(at, around, s_edges));
+        }
+    }
+
+    // ---- A photo, opened ----------------------------------------------------------------
+
+    private Task OpenViewerAsync(PhotoPages list, int index, string key)
+    {
+        AssetInfo[]? found = list.IsFound ? [.. Enumerable.Range(0, list.Count).Select(at => list.At(at).Asset!)] : null;
+        _viewed = new(list, found, index, key);
+        StateHasChanged();
+        return DrawAsync("cover", true);        // pictures of a map nobody sees are not asked for
+    }
+
+    // Back to where it was opened from: the photo's own marker, or the web or the strip with the photo last looked at.
+    private async Task CloseViewerAsync()
+    {
+        if (_viewed is not { } viewed)
+        {
+            return;
+        }
+
+        _viewed = null;
+        await DrawAsync("cover", false);
+        if (_open is not { } open || !ReferenceEquals(open.List, viewed.List))
+        {
+            await DrawAsync("focusGroup", viewed.Key);
+        }
+        else if (open.AsWeb)
+        {
+            await DrawAsync("focusWeb", viewed.Index);
+        }
+        else
+        {
+            _pointed = viewed.Index;
+            await open.List.NeedAsync(viewed.Index);
+            await PointOutAsync(open, viewed.Index);
+            _strip?.Focus(viewed.Index);
+        }
+    }
+}

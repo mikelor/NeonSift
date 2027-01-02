@@ -96,6 +96,7 @@ public sealed class DeviceGateTests : IDisposable
 
     [Theory]
     [InlineData("GET", "/thumbs/" + Key)]
+    [InlineData("GET", "/map/tiles/1/0/0")]
     [InlineData("POST", "/_blazor/negotiate")]
     [InlineData("GET", "/_blazor")]
     [InlineData("GET", "/health")]
@@ -186,6 +187,9 @@ public sealed class DeviceGateTests : IDisposable
         using var thumbnailRequest = new HttpRequestMessage(HttpMethod.Get, "/thumbs/" + Key);
         thumbnailRequest.Headers.Add("Cookie", cookie);
         using var thumbnail = await browser.SendAsync(thumbnailRequest, Token);
+        using var tileRequest = new HttpRequestMessage(HttpMethod.Get, "/map/tiles/3/1/2");
+        tileRequest.Headers.Add("Cookie", cookie);
+        using var tile = await browser.SendAsync(tileRequest, Token);
 
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.Contains("Open NeonSift there to add one", html, StringComparison.Ordinal);     // not the engine's machine
@@ -195,6 +199,7 @@ public sealed class DeviceGateTests : IDisposable
         Assert.Contains(_engine.Seen, seen => seen.Path == "/api/v1/devices/me");
         Assert.Contains(_engine.Seen, seen => seen.Path == "/api/v1/roots");
         Assert.Contains(_engine.Seen, seen => seen.Path == "/api/v1/thumbs/" + Key);
+        Assert.Contains(_engine.Seen, seen => seen.Path == "/api/v1/map/tiles/3/1/2");
         Assert.All(_engine.Seen, seen => Assert.Equal("Bearer " + DeviceToken, seen.Authorization));
 
         // The token is not in the page the browser is sent.
@@ -399,6 +404,10 @@ public sealed class DeviceGateTests : IDisposable
     [InlineData("/thumbs/abc", false, false, GateAnswer.Refuse)]
     [InlineData("/_blazor", false, false, GateAnswer.Refuse)]
     [InlineData("/thumbs/abc", true, false, GateAnswer.Allow)]
+    [InlineData("/map/tiles/1/0/0", false, false, GateAnswer.Refuse)]
+    [InlineData("/map/tiles/1/0/0", true, false, GateAnswer.Allow)]
+    [InlineData("/map", false, true, GateAnswer.Pair)]
+    [InlineData("/map", true, true, GateAnswer.AllowIfStillPaired)]
     [InlineData("/_blazor/negotiate", true, false, GateAnswer.Allow)]
     [InlineData("/", true, true, GateAnswer.AllowIfStillPaired)]
     [InlineData("/folders", true, true, GateAnswer.AllowIfStillPaired)]

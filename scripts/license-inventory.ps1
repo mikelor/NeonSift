@@ -227,8 +227,27 @@ foreach ($item in $config.carried) {
         }
     }
 
-    $text = Get-StandardText $item.standardText $item.copyright
-    if (-not $text) { $problems.Add("'$($item.name)': eng/licenses/$($item.standardText).txt is missing.") }
+    # What is in the repository as files of somebody else's is exactly what was taken from them.
+    if ($item.PSObject.Properties['files']) {
+        foreach ($file in $item.files.PSObject.Properties) {
+            $path = Join-Path $root $file.Name
+            if (-not (Test-Path $path)) {
+                $problems.Add("'$($item.name)': $($file.Name) is missing.")
+            }
+            elseif ((Get-FileHash $path -Algorithm SHA256).Hash -ne $file.Value) {
+                $problems.Add("'$($item.name)': $($file.Name) is not the file eng/licenses/config.json has the hash of. A new version needs its version, source and hashes there; the file itself is never edited.")
+            }
+        }
+    }
+
+    if ($item.PSObject.Properties['licenseFile']) {
+        $path = Join-Path $root $item.licenseFile
+        if (Test-Path $path) { $text = Get-Content $path -Raw }
+    }
+    else {
+        $text = Get-StandardText $item.standardText $item.copyright
+        if (-not $text) { $problems.Add("'$($item.name)': eng/licenses/$($item.standardText).txt is missing.") }
+    }
 
     $carried.Add([ordered]@{
         name       = $item.name

@@ -48,6 +48,22 @@
       "standardText": "MIT",
       "copyright": "Copyright (c) Microsoft Corporation",
       "fromPackage": { "id": "Microsoft.Windows.AI.MachineLearning", "version": "2.6.93" }
+    },
+    {
+      "name": "Leaflet",
+      "version": "1.9.4",
+      "publisher": "Volodymyr Agafonkin and contributors",
+      "license": "BSD-2-Clause",
+      "carriedBy": "the web host and the Android app",
+      "projectUrl": "https://leafletjs.com",
+      "licenseFile": "src/NeonSift.UI/wwwroot/leaflet/LICENSE",
+      "source": "https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz",
+      "sourceSha512": "nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==",
+      "files": {
+        "src/NeonSift.UI/wwwroot/leaflet/LICENSE": "53e8dc25862014e4324741ca18fbe3611e11d42ef69f59f86ea8c5389647d4cb",
+        "src/NeonSift.UI/wwwroot/leaflet/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
+        "src/NeonSift.UI/wwwroot/leaflet/leaflet.js": "db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"
+      }
     }
   ],
 

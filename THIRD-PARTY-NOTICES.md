@@ -76,6 +76,7 @@ with every license text, on its About page.
 |---|---|---|---|---|
 | .NET runtime and ASP.NET Core |  | Microsoft and the .NET Foundation | MIT | The engine, the web host and both apps |
 | ONNX Runtime | 1.30.1 | Microsoft | MIT | Microsoft.Windows.AI.MachineLearning |
+| Leaflet | 1.9.4 | Volodymyr Agafonkin and contributors | BSD-2-Clause | the web host and the Android app |
 
 ### In the Android app only
 

@@ -15,7 +15,8 @@ namespace NeonSift.Client;
 /// reach the engine itself; a host that forwards thumbnails passes its own path, for example
 /// <c>thumbs/</c>.
 /// </param>
-public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = null) : INeonSiftClient
+/// <param name="mapTileBase">The same for the map's pictures, for example <c>map/tiles/</c>.</param>
+public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = null, string? mapTileBase = null) : INeonSiftClient
 {
     private static readonly TimeSpan s_firstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_maxRetryDelay = TimeSpan.FromSeconds(15);
@@ -484,6 +485,9 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             ? thumbnailBase + escaped
             : new Uri(http.BaseAddress ?? throw new InvalidOperationException("The engine address is not set."), $"api/v1/thumbs/{escaped}").ToString();
     }
+
+    public string GetMapTileUrls() =>
+        (mapTileBase ?? new Uri(http.BaseAddress ?? throw new InvalidOperationException("The engine address is not set."), "api/v1/map/tiles/").ToString()) + MapTileAddress.Pattern;
 
     public async Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default) =>
         await http.GetFromJsonAsync("api/v1/ingestion/status", NeonSiftJsonContext.Default.IngestionStatus, cancellationToken)

@@ -20,6 +20,15 @@ public sealed class LicenseInventoryTests
     }
 
     [Fact]
+    public void Leaflet_is_named_with_its_version_and_its_own_license()
+    {
+        var leaflet = Assert.Single(s_inventory.Carried, carried => carried.Name == "Leaflet");
+
+        Assert.Equal(("1.9.4", "BSD-2-Clause"), (leaflet.Version, leaflet.License));
+        Assert.Contains("Volodymyr Agafonkin", s_inventory.TextOf(leaflet.Text), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Nothing_of_qualcomms_is_in_the_inventory_of_what_is_shipped()
     {
         Assert.DoesNotContain(s_inventory.Packages, p => p.Id.Contains("QNN", StringComparison.OrdinalIgnoreCase) || p.Id.Contains("Qualcomm", StringComparison.OrdinalIgnoreCase));

@@ -26,8 +26,8 @@ var token = builder.Configuration[EngineToken.ConfigurationKey];
 // machine, or one paired device (EngineIdentity). The session's token is put on each call
 // by a handler of its own, over the shared connection handling of the named client.
 //
-// The browser cannot reach the engine, so thumbnails are addressed on this host ("thumbs/",
-// relative to the page's base) and forwarded.
+// The browser cannot reach the engine, so thumbnails and the map's pictures are addressed on
+// this host ("thumbs/" and "map/tiles/", relative to the page's base) and forwarded.
 builder.Services.AddHttpClient(nameof(INeonSiftClient), http => http.BaseAddress = engine);
 builder.Services.AddScoped<EngineIdentity>();
 builder.Services.AddScoped<INeonSiftClient>(services =>
@@ -37,7 +37,7 @@ builder.Services.AddScoped<INeonSiftClient>(services =>
     {
         BaseAddress = engine,
     };
-    return new NeonSiftHttpClient(http, thumbnailBase: "thumbs/");
+    return new NeonSiftHttpClient(http, thumbnailBase: "thumbs/", mapTileBase: "map/tiles/");
 });
 builder.Services.AddSingleton(new LaunchToken(token));
 // No retries on this one. The engine answers "not made yet, come back in five seconds" for a
@@ -52,7 +52,9 @@ builder.Services.AddHttpClient(ThumbnailForwarder.EngineClient, http =>
         http.BaseAddress = engine;
         EngineToken.Apply(http, token);
     })
-    .RemoveAllResilienceHandlers();
+    .RemoveAllResilienceHandlers()
+    // It would write each address, and that of a picture of the map is where somebody looks.
+    .RemoveAllLoggers();
 #pragma warning restore EXTEXP0001
 
 // For the pairing claim, which is made on behalf of a browser that is nobody yet: it must

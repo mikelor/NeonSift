@@ -35,6 +35,10 @@ public sealed class PhotoPagesTests : IDisposable
             _ => TimeSpan.FromMilliseconds(20),
             TestContext.Current.CancellationToken);
 
+    /// <summary>As in the apps, where the list is used from one thread: two pages on their way at once do not come in at the same time.</summary>
+    private static Task OneAtATime(Func<Task> test) =>
+        Task.Factory.StartNew(test, TestContext.Current.CancellationToken, TaskCreationOptions.None, new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler).Unwrap();
+
     private static async Task UntilAsync(Func<bool> condition)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -46,7 +50,7 @@ public sealed class PhotoPagesTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_the_pages_looked_at_are_fetched_and_each_once()
+    public Task Only_the_pages_looked_at_are_fetched_and_each_once() => OneAtATime(async () =>
     {
         var client = Library(1000);
         var pages = await OpenAsync(client);
@@ -60,10 +64,10 @@ public sealed class PhotoPagesTests : IDisposable
         Assert.Equal(500, pages.At(499).Asset!.AssetId);
         Assert.Equal([(0, 100), (399, 101)], client.Pages);     // one photo earlier, for the month
         Assert.Same(pages.At(450), pages.At(450));
-    }
+    });
 
     [Fact]
-    public async Task The_first_photo_of_each_month_is_labeled_across_pages_too()
+    public Task The_first_photo_of_each_month_is_labeled_across_pages_too() => OneAtATime(async () =>
     {
         var client = Library(400, perMonth: 150);
         client.Assets.Add(LibraryClient.Photo(401));            // no date
@@ -76,7 +80,7 @@ public sealed class PhotoPagesTests : IDisposable
         Assert.Equal("November 2026", pages.At(150).Month);
         Assert.Equal("October 2026", pages.At(300).Month);      // a month begins with a page
         Assert.Equal("No date", pages.At(400).Month);
-    }
+    });
 
     [Fact]
     public async Task Opening_fails_for_the_caller_to_show()
@@ -147,7 +151,7 @@ public sealed class PhotoPagesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_refresh_asks_again_for_what_is_on_screen_and_says_when_the_count_changed()
+    public Task A_refresh_asks_again_for_what_is_on_screen_and_says_when_the_count_changed() => OneAtATime(async () =>
     {
         var client = Library(300);
         var pages = await OpenAsync(client);
@@ -178,10 +182,10 @@ public sealed class PhotoPagesTests : IDisposable
         await pages.NeedAsync(150);
         Assert.Equal([(99, 101)], client.Pages);
         Assert.Equal(149, pages.At(150).Asset!.AssetId);
-    }
+    });
 
     [Fact]
-    public async Task A_place_nobody_looks_at_does_not_keep_a_photo_from_before_a_refresh()
+    public Task A_place_nobody_looks_at_does_not_keep_a_photo_from_before_a_refresh() => OneAtATime(async () =>
     {
         var client = Library(300);
         var pages = await OpenAsync(client);
@@ -198,7 +202,7 @@ public sealed class PhotoPagesTests : IDisposable
         await pages.NeedAsync(150);
         Assert.Equal([(99, 101)], client.Pages);
         Assert.Equal(150, pages.At(150).Asset!.AssetId);
-    }
+    });
 
     [Fact]
     public async Task The_photos_from_one_photo_to_another_come_from_what_is_fetched_or_else_from_the_engine_in_one_piece()
@@ -291,7 +295,7 @@ public sealed class PhotoPagesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_selection_is_the_same_photos_after_the_library_moves_them_without_changing_how_many_there_are()
+    public Task A_selection_is_the_same_photos_after_the_library_moves_them_without_changing_how_many_there_are() => OneAtATime(async () =>
     {
         // The case a selection of places got wrong: a photo's date is read, it moves, and
         // the number of photos is what it was, so nothing said that the places changed.
@@ -315,10 +319,10 @@ public sealed class PhotoPagesTests : IDisposable
         Assert.True(selection.IsSelected(pages.At(2).Asset));       // the photo that was chosen still is, where it is now
         Assert.Equal(chosen.AssetId, pages.At(2).Asset!.AssetId);
         Assert.Equal(1, selection.Count);
-    }
+    });
 
     [Fact]
-    public async Task Photos_leaving_shorten_the_list()
+    public Task Photos_leaving_shorten_the_list() => OneAtATime(async () =>
     {
         var client = Library(250);
         var pages = await OpenAsync(client);
@@ -329,10 +333,10 @@ public sealed class PhotoPagesTests : IDisposable
         await pages.RefreshAsync();
         Assert.Equal(100, pages.Count);
         Assert.NotSame(last, pages.At(240));                    // that place is no more
-    }
+    });
 
     [Fact]
-    public async Task What_a_search_found_is_a_list_that_is_whole_and_asks_for_nothing()
+    public Task What_a_search_found_is_a_list_that_is_whole_and_asks_for_nothing() => OneAtATime(async () =>
     {
         var found = Enumerable.Range(1, 3).Select(i => LibraryClient.Photo(i * 10, new DateTime(2026, 12 - i, 15))).ToList();
         var jpeg = new PhotoFilter(FileTypes: ["image/jpeg"]);
@@ -352,5 +356,5 @@ public sealed class PhotoPagesTests : IDisposable
 
         Assert.Equal(0, PhotoPages.Found([]).Count);
         Assert.False((await OpenAsync(Library(5))).IsFound);
-    }
+    });
 }

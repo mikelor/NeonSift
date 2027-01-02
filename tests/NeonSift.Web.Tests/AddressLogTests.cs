@@ -41,6 +41,32 @@ public sealed class AddressLogTests
         Assert.DoesNotContain(lines.Written, line => line.Contains("secret", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Which_part_of_the_map_is_looked_at_reaches_no_log()
+    {
+        using var lines = new Lines();
+        using var engine = new Engine();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("services:engine:http:0", "http://engine.test:5310");
+            builder.UseSetting("Logging:LogLevel:Default", "Information");
+            builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Information");
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<ILoggerProvider>(lines);
+                services.AddHttpClient(ThumbnailForwarder.EngineClient).ConfigurePrimaryHttpMessageHandler(() => engine);
+                services.AddSingleton<IStartupFilter>(ComesFrom.Address("127.0.0.1"));
+            });
+        });
+        using var browser = factory.CreateClient();
+
+        using var tile = await browser.GetAsync("/map/tiles/12/655/1430", TestContext.Current.CancellationToken);
+
+        Assert.Contains(engine.Asked, address => address.EndsWith("/map/tiles/12/655/1430", StringComparison.Ordinal));
+        Assert.NotEmpty(lines.Written);
+        Assert.DoesNotContain(lines.Written, line => line.Contains("655/1430", StringComparison.Ordinal));
+    }
+
     private sealed class Engine : HttpMessageHandler
     {
         public ConcurrentQueue<string> Asked { get; } = [];
