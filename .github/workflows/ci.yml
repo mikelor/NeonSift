@@ -1,9 +1,26 @@
 name: CI
 
+# A change to documents alone builds nothing: neither the build nor a test reads these files.
+# A change that touches anything else besides them runs as ever. Not in the list on purpose:
+# THIRD-PARTY-NOTICES.md, which the license inventory below checks, and anything under
+# .github, src, tests, scripts or installer. The web page under site is published by pages.yml.
+# The same list is in both places, as a workflow cannot say it once.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'site/**'
+      - 'README.md'
+      - 'REVIEW.md'
+      - 'spikes/**/*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'site/**'
+      - 'README.md'
+      - 'REVIEW.md'
+      - 'spikes/**/*.md'
 
 concurrency:
   group: ci-${{ github.ref }}
