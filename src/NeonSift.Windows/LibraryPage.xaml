@@ -23,7 +23,7 @@
         <local:Divider x:Name="Split" Grid.Row="1" Grid.Column="1" />
 
         <Grid x:Name="Shown" Grid.Row="1" Grid.Column="2" RowDefinitions="Auto,*">
-            <Grid x:Name="Header" Padding="4,8,16,8" MinHeight="48" ColumnSpacing="10" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
+            <Grid x:Name="Header" Padding="4,8,16,8" MinHeight="48" ColumnSpacing="10" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto">
                 <!-- Only over an open album: the way back to the albums, and what is done with the album itself. -->
                 <Button x:Name="LeaveAlbum" Padding="8,5" Visibility="Collapsed" Click="OnLeaveAlbum" AutomationProperties.Name="Back to the albums"
                         ToolTipService.ToolTip="Back to the albums">
@@ -43,10 +43,15 @@
                            AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Name="Count" Grid.Column="3" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center"
                            AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="Said" Grid.Column="4" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                <!-- In this row, which is there already, so that no photo moves when it is offered. -->
+                <StackPanel x:Name="More" Grid.Column="4" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                    <TextBlock x:Name="MoreText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <HyperlinkButton x:Name="MoreAgain" Padding="6,3" Click="OnSearchAgain" />
+                </StackPanel>
+                <TextBlock x:Name="Said" Grid.Column="5" Foreground="{ThemeResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right"
                            TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="Chosen" Grid.Column="5" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
-                <StackPanel x:Name="ForChosen" Grid.Column="6" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+                <TextBlock x:Name="Chosen" Grid.Column="6" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel x:Name="ForChosen" Grid.Column="7" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
                     <Button x:Name="AddChosen" Content="Add to album" Padding="10,3" Style="{ThemeResource AccentButtonStyle}" Click="OnAddChosen"
                             ToolTipService.ToolTip="Put the selected photos in an album. Their files stay where they are" />
                     <Button x:Name="TakeOutChosen" Content="Take out" Padding="10,3" Visibility="Collapsed" Click="OnTakeOutChosen"

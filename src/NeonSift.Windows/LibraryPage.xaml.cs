@@ -36,6 +36,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private readonly Dictionary<TreeViewNode, PhotoFilter> _folders = [];
     private readonly Dictionary<long, TreeViewNode> _roots = [];
     private readonly Action _onContent;
+    private readonly Action _onStatus;
+    private readonly SearchCatchUp _catchUp = new();
     private PhotoList? _list;
     private readonly SearchHistory _history;
     private readonly Latest _placing = new();
@@ -149,14 +151,18 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         // Raised on another thread, and for as long as the app runs: this screen listens only while it is shown.
         _onContent = () => DispatcherQueue.TryEnqueue(OnContent);
+        _onStatus = () => DispatcherQueue.TryEnqueue(OnStatus);
+        (MoreText.Text, MoreAgain.Content) = (SearchText.MoreReady, SearchText.SearchAgain);
         Loaded += (_, _) =>
         {
             backend.Library.ContentChanged += _onContent;
+            backend.Library.StatusChanged += _onStatus;
             backend.Library.Start();
         };
         Unloaded += (_, _) =>
         {
             backend.Library.ContentChanged -= _onContent;
+            backend.Library.StatusChanged -= _onStatus;
             _showing.End();
             _placing.End();
             _stretcher.End();
@@ -812,6 +818,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             Place.Text = heading;
             var list = _list = new PhotoList(pages, heading);
             (_shown, _found, _searching) = (query, found, null);
+            Answered(found);
             _byName = found is null ? [] : [.. found.Hits.Where(hit => hit.ByName).Select(hit => hit.Asset.AssetId)];
             pages.CountChanged += () => OnCount(list);
             _stretcher.End();
@@ -859,6 +866,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         void Empty()
         {
             (_list, _found, _searching, _shown) = (null, null, null, query);
+            Answered(null);
             _byName = [];
             (_current, _from, _menuAt) = (null, null, null);
             Place.Text = heading;
@@ -904,6 +912,31 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     }
 
     private void OnAgain(object sender, RoutedEventArgs e) => _ = ShowAsync(_query);
+
+    // What a search found stays as it is while more photos become searchable: it is offered again, and not made again by itself.
+    private void Answered(SearchResponse? found)
+    {
+        _catchUp.Answered(found, _backend.Library.Status);
+        More.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnStatus()
+    {
+        if (_catchUp.Take(_backend.Library.Status))
+        {
+            More.Visibility = Visibility.Visible;
+            Live.Say(MoreText, SearchText.MoreReady);
+        }
+    }
+
+    private async void OnSearchAgain(object sender, RoutedEventArgs e)
+    {
+        await ShowAsync(_query);
+        if (More.Visibility == Visibility.Collapsed && Photos.Visibility == Visibility.Visible)
+        {
+            _ = FocusAsync(0);      // the button that had the keyboard is gone
+        }
+    }
 
     private void OnLead(object sender, RoutedEventArgs e)
     {

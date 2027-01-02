@@ -128,6 +128,9 @@ public sealed class DeviceTests : IAsyncDisposable
     {
         { "POST", "/api/v1/roots" },
         { "DELETE", "/api/v1/roots/1" },
+        { "GET", "/api/v1/roots/watching" },
+        { "POST", "/api/v1/roots/watching" },
+        { "DELETE", "/api/v1/roots/watching" },
         { "POST", "/api/v1/ingestion/scan" },
         { "POST", "/api/v1/ingestion/cancel" },
         { "POST", "/api/v1/pairing/codes" },
@@ -429,6 +432,8 @@ public sealed class PairingLogicTests
     [InlineData("GET", "/api/v1/assets/ids", true)]         // of the photos a device may list already
     [InlineData("GET", "/api/v1/assets/folders", true)]
     [InlineData("GET", "/api/v1/duplicates", false)]
+    [InlineData("GET", "/api/v1/roots", true)]
+    [InlineData("GET", "/api/v1/roots/watching", false)]
     [InlineData("GET", "/api/v1/albums", true)]
     [InlineData("POST", "/api/v1/albums", false)]
     [InlineData("PUT", "/api/v1/albums/3", false)]

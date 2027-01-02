@@ -34,6 +34,24 @@ public static class FoldersText
             : $"{photos}, not connected";
     }
 
+    public const string WatchHeading = "Keep folders up to date";
+
+    /// <summary>What the switch does.</summary>
+    public const string WatchAbout = "NeonSift watches your folders on disks built into this computer, and a photo you copy into one appears within seconds.";
+
+    /// <summary>What it costs, and what is done without it: what the person weighs.</summary>
+    /// <param name="watching">What the engine said, or null before it did.</param>
+    public static string WatchNote(FolderWatching? watching) => watching switch
+    {
+        null => "",
+        { IsOffBySetting: true } => "This is off because the engine was started with the setting Engine:LiveFolders=false. Folders are looked through when NeonSift starts, when a drive returns and when you choose Scan for changes.",
+        { IsOn: true } => "While NeonSift is open, Windows will not rename or move a folder that holds one of these folders. Turn this off to do that without closing NeonSift.",
+        _ => "Folders are still looked through when NeonSift starts, when a drive returns, every 15 minutes and when you choose Scan for changes.",
+    };
+
+    /// <summary>Whether the switch can be used: not before the engine has answered, nor where whoever started the engine decided it.</summary>
+    public static bool CanSwitchWatch(FolderWatching? watching) => watching is { IsOffBySetting: false };
+
     /// <summary>What removing a folder does, said before the second step that does it.</summary>
     public static string BeforeRemoving(RootInfo root)
     {

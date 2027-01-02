@@ -89,6 +89,13 @@ public interface INeonSiftClient
     /// <returns>False when there is no such root.</returns>
     Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether the engine keeps watch on those folders. Only the owner's own apps may ask.</summary>
+    Task<FolderWatching> GetFolderWatchingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Turns that on or off, at once and for later starts. Off, the folders are still scanned: at start, every few minutes and when asked.</summary>
+    /// <exception cref="NeonSiftApiException">Not asked from the engine's own computer, or the choice could not be kept.</exception>
+    Task<FolderWatching> TurnFolderWatchingAsync(bool on, CancellationToken cancellationToken = default);
+
     /// <summary>Asks for a scan of every watched folder. Returns once the request is accepted.</summary>
     Task StartScanAsync(CancellationToken cancellationToken = default);
 

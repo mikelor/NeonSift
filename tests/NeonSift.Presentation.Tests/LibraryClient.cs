@@ -25,6 +25,21 @@ internal sealed class LibraryClient : FakeNeonSiftClient
             : base.GetSystemInfoAsync(cancellationToken);
     }
 
+    public FolderWatching Watching { get; set; } = new(IsOn: true);
+
+    public int WatchingAsked { get; private set; }
+
+    public override Task<FolderWatching> GetFolderWatchingAsync(CancellationToken cancellationToken = default)
+    {
+        WatchingAsked++;
+        return Task.FromResult(Watching);
+    }
+
+    public override Task<FolderWatching> TurnFolderWatchingAsync(bool on, CancellationToken cancellationToken = default) =>
+        WatchingRefused is { } error ? throw new NeonSiftApiException(error) : Task.FromResult(Watching = new FolderWatching(on));
+
+    public ApiError? WatchingRefused { get; set; }
+
     public List<RootInfo> Roots { get; } = [];
 
     public List<VolumeInfo> Volumes { get; } = [];

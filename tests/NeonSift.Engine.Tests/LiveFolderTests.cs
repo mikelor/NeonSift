@@ -3,6 +3,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NeonSift.Client;
+using NeonSift.Contracts;
+using NeonSift.Engine.Data;
 using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Tests.Support;
 using NeonSift.Engine.Volumes;
@@ -299,6 +301,94 @@ public sealed class LiveFolderTests
     }
 
     [Fact]
+    public async Task Turned_off_every_folder_is_let_go_of_at_once_and_turned_on_it_is_watched_again()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var (live, watching, _) = Live(harness);
+        await live.LookAsync(Token);
+        Assert.Equal(new FolderWatching(IsOn: true), live.State);
+
+        Assert.Equal(new FolderWatching(IsOn: false), await live.TurnAsync(on: false, Token));
+        Assert.Equal(0, watching.Open);
+        await live.LookAsync(Token);        // the next look does not take it up again
+        Assert.Equal(0, watching.Open);
+
+        Assert.Equal(new FolderWatching(IsOn: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(1, watching.Open);
+    }
+
+    [Fact]
+    public async Task The_choice_is_kept_for_the_next_start()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        await Live(harness).Live.TurnAsync(on: false, Token);
+
+        var (next, watching, _) = Live(harness);
+        await next.LookAsync(Token);
+        Assert.False(next.State.IsOn);
+        Assert.Equal(0, watching.Open);
+
+        await next.TurnAsync(on: true, Token);
+        Assert.True(Live(harness).Live.State.IsOn);
+    }
+
+    [Fact]
+    public async Task With_watching_off_the_folders_are_still_scanned_every_few_minutes()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var (live, _, clock) = Live(harness, minutes: "15");
+        await live.TurnAsync(on: false, Token);
+        await live.LookAsync(Token);
+        live.Act();
+        Assert.False(harness.Service.IsBusy);
+
+        clock.Advance(TimeSpan.FromMinutes(15));
+        live.Act();
+        Assert.True(harness.Service.IsBusy);
+    }
+
+    [Fact]
+    public async Task Where_the_setting_turned_it_off_it_says_so_and_a_choice_waits_until_that_is_gone()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var (live, watching, _) = Live(harness, enabled: "false");
+
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), live.State);
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(0, watching.Open);
+    }
+
+    [Fact]
+    public async Task A_folder_above_a_watched_one_can_be_renamed_once_watching_is_off_and_on_again_a_new_photo_appears_by_itself()
+    {
+        using var around = new TempFolder("neonsift-around");
+        var above = Directory.CreateDirectory(around.Combine("Photos")).FullName;
+        var year = Directory.CreateDirectory(Path.Combine(above, "2024")).FullName;
+        TestImages.WriteJpeg(Path.Combine(year, "one.jpg"), TestImages.Quadrants(64, 48), null);
+        await using var factory = new EngineFactory { Settings = { [LiveFolders.EnabledKey] = "true" } };
+        factory.Watching = new AnyDisk(factory.DataDirectory);
+        var client = factory.CreateNeonSiftClient();
+        await client.AddRootAsync(year, Token);
+        await ListedAsync(client, "one.jpg");
+        var live = factory.Services.GetRequiredService<LiveFolders>();
+        await UntilAsync(() => live.Watched.Count == 1);
+
+        Assert.False((await client.TurnFolderWatchingAsync(on: false, Token)).IsOn);
+        Assert.Empty(live.Watched);
+        Assert.False((await client.GetFolderWatchingAsync(Token)).IsOn);
+        var renamed = around.Combine("Pictures");
+        await RenamedAsync(above, renamed);
+        await RenamedAsync(renamed, above);
+
+        Assert.True((await client.TurnFolderWatchingAsync(on: true, Token)).IsOn);
+        Assert.Single(live.Watched);
+        TestImages.WriteJpeg(Path.Combine(year, "two.jpg"), TestImages.Quadrants(72, 48), null);
+        await ListedAsync(client, "one.jpg", "two.jpg");
+        await factory.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+    }
+
+    [Fact]
     public async Task A_photo_copied_into_a_watched_folder_appears_by_itself_and_nothing_is_written_there()
     {
         using var photos = new TempFolder("neonsift-live");
@@ -421,13 +511,13 @@ public sealed class LiveFolderTests
         await IdleAsync(harness);
     }
 
-    private static (LiveFolders Live, FakeWatching Watching, ManualClock Clock) Live(IngestionHarness harness, string minutes = "0")
+    private static (LiveFolders Live, FakeWatching Watching, ManualClock Clock) Live(IngestionHarness harness, string minutes = "0", string? enabled = null)
     {
         var watching = new FakeWatching();
         var clock = new ManualClock();
-        var settings = new Dictionary<string, string?> { [LiveFolders.ScanEveryMinutesKey] = minutes };
+        var settings = new Dictionary<string, string?> { [LiveFolders.ScanEveryMinutesKey] = minutes, [LiveFolders.EnabledKey] = enabled };
         var live = new LiveFolders(
-            harness.Volumes, harness.Database, harness.Service, watching, clock,
+            harness.Volumes, harness.Database, harness.Service, watching, new FolderWatchingChoice(new CatalogOptions(harness.DataDirectory)), clock,
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), NullLogger<LiveFolders>.Instance);
         return (live, watching, clock);
     }

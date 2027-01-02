@@ -117,6 +117,19 @@ public sealed class NeonSiftHttpClient(HttpClient http, string? thumbnailBase = 
             ?? throw new InvalidOperationException("The engine returned an empty root.");
     }
 
+    public async Task<FolderWatching> GetFolderWatchingAsync(CancellationToken cancellationToken = default) =>
+        await http.GetFromJsonAsync("api/v1/roots/watching", NeonSiftJsonContext.Default.FolderWatching, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The engine did not say whether it watches the folders.");
+
+    public async Task<FolderWatching> TurnFolderWatchingAsync(bool on, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(on ? HttpMethod.Post : HttpMethod.Delete, "api/v1/roots/watching");
+        using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await ThrowIfRefusedAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(NeonSiftJsonContext.Default.FolderWatching, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The engine did not say whether it watches the folders.");
+    }
+
     public async Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default)
     {
         using var response = await http.DeleteAsync(

@@ -21,12 +21,16 @@ public sealed partial class FoldersPage : UserControl
     private readonly Action _onContent;
     private readonly Action _onStatus;
     private bool _busy;         // adding or removing: one thing at a time
+    private FolderWatching? _watching;
+    private bool _showing;      // the switch is set to what the engine said, and not by the person
 
     internal FoldersPage(Backend backend)
     {
         _backend = backend;
         InitializeComponent();
         About.Text = FoldersText.About;
+        (WatchHeading.Text, WatchAbout.Text) = (FoldersText.WatchHeading, FoldersText.WatchAbout);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(WatchSwitch, FoldersText.WatchHeading);
         Note.Text = "Loading…";
 
         // Raised on other threads, and for as long as the app runs: this screen listens only while it is shown.
@@ -61,6 +65,12 @@ public sealed partial class FoldersPage : UserControl
             if (turn.IsLatest)
             {
                 Show(roots);
+            }
+
+            var watching = await _backend.Client.GetFolderWatchingAsync(turn.Token);
+            if (turn.IsLatest && !_busy)
+            {
+                ShowWatch(watching);
             }
         }
         catch (OperationCanceledException)
@@ -116,6 +126,31 @@ public sealed partial class FoldersPage : UserControl
 
         Scan.Visibility = roots.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ShowScan();
+    }
+
+    private void ShowWatch(FolderWatching? watching)
+    {
+        _watching = watching;
+        Watch.Visibility = watching is null ? Visibility.Collapsed : Visibility.Visible;
+        _showing = true;
+        WatchSwitch.IsOn = watching is { IsOn: true };
+        _showing = false;
+        WatchSwitch.IsEnabled = FoldersText.CanSwitchWatch(watching);
+        WatchNote.Text = FoldersText.WatchNote(watching);
+    }
+
+    private async void OnWatchSwitch(object sender, RoutedEventArgs e)
+    {
+        if (_showing || WatchSwitch.IsOn == _watching?.IsOn)
+        {
+            return;
+        }
+
+        var on = WatchSwitch.IsOn;
+        WatchSwitch.IsEnabled = false;
+        var now = _watching;
+        await DoAsync(async () => now = await _backend.Client.TurnFolderWatchingAsync(on, _backend.Closing), "Folder watching could not be changed", WatchSaid);
+        ShowWatch(now);     // as it was when that did not work
     }
 
     private void ShowScan()
@@ -184,8 +219,10 @@ public sealed partial class FoldersPage : UserControl
     }
 
     /// <summary>Asks the engine for a change, one at a time, and says what came of it when it did not work. True when it worked.</summary>
-    private async Task<bool> DoAsync(Func<Task> change, string what)
+    /// <param name="said">Where it is said: beside what was pressed.</param>
+    private async Task<bool> DoAsync(Func<Task> change, string what, TextBlock? said = null)
     {
+        said ??= Said;
         if (_busy)
         {
             return false;
@@ -193,7 +230,7 @@ public sealed partial class FoldersPage : UserControl
 
         _busy = true;
         Choose.IsEnabled = false;
-        Said.Text = "";
+        said.Text = "";
         try
         {
             await change();
@@ -210,17 +247,17 @@ public sealed partial class FoldersPage : UserControl
         }
         catch (NeonSiftApiException ex)
         {
-            Said.Text = FoldersText.Explain(ex.Error);      // the engine answered, and said why not
+            said.Text = FoldersText.Explain(ex.Error);      // the engine answered, and said why not
         }
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
             _backend.Note(what, ex);
-            Said.Text = "The engine is not answering. It may be starting; try again in a moment.";
+            said.Text = "The engine is not answering. It may be starting; try again in a moment.";
         }
         catch (Exception ex)
         {
             _backend.Report(what, ex);
-            Said.Text = $"That did not work. {Backend.SeeLog}";
+            said.Text = $"That did not work. {Backend.SeeLog}";
         }
         finally
         {

@@ -31,6 +31,11 @@ public static class SearchText
         return Described(response) + ByName(response);
     }
 
+    /// <summary>Beside what was found, once <see cref="SearchCatchUp"/> offers to look again.</summary>
+    public const string MoreReady = "More photos can be searched now.";
+
+    public const string SearchAgain = "Search again";
+
     /// <summary>The photo a name found, as the grid marks it.</summary>
     public static PhotoMark FoundByName { get; } = new(
         "named", "By name", "Found by a name: the file's or its folder's, the camera's or the lens's, a tag on it or an album it is in.");

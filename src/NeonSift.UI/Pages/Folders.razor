@@ -94,6 +94,22 @@
             <p>Folders are added from the computer NeonSift runs on, because a folder is named by its path on that computer. Open NeonSift there to add one.</p>
         }
     </section>
+
+    @if (Host.IsOnEngineMachine && _watching is not null)
+    {
+        @* Not on a paired device: it changes no settings, and the engine would refuse it. *@
+        <section class="ns-section" aria-labelledby="ns-watch-heading">
+            <h2 id="ns-watch-heading">@FoldersText.WatchHeading</h2>
+            <p>
+                <label>
+                    <input id="ns-watch" @key="_notTurned" type="checkbox" checked="@_watching.IsOn" disabled="@(_turning || !FoldersText.CanSwitchWatch(_watching))" aria-describedby="ns-watch-note" @onchange="TurnWatchAsync" />
+                    @FoldersText.WatchAbout
+                </label>
+            </p>
+            <p id="ns-watch-note" class="ns-muted" role="status">@FoldersText.WatchNote(_watching)</p>
+            <p class="ns-error" role="alert">@_watchError</p>
+        </section>
+    }
 </main>
 
 @code {
@@ -103,6 +119,10 @@
     private string? _addError;
     private bool _adding;
     private long? _confirming;
+    private FolderWatching? _watching;
+    private bool _turning;
+    private int _notTurned;     // another number makes the box anew: one that was refused would stay as the person set it
+    private string? _watchError;
 
     /// <summary>Supplied by the host; without it the form is not offered.</summary>
     [CascadingParameter]
@@ -140,6 +160,10 @@
         {
             _roots = await Client.GetRootsAsync();
             _loadError = null;
+            if (Host.IsOnEngineMachine && !_turning)
+            {
+                _watching = await Client.GetFolderWatchingAsync();
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -174,6 +198,35 @@
         finally
         {
             _adding = false;
+        }
+    }
+
+    private async Task TurnWatchAsync(ChangeEventArgs e)
+    {
+        if (!Host.IsOnEngineMachine || _turning || !FoldersText.CanSwitchWatch(_watching))
+        {
+            return;
+        }
+
+        _turning = true;
+        _watchError = null;
+        try
+        {
+            _watching = await Client.TurnFolderWatchingAsync(e.Value is true);
+        }
+        catch (NeonSiftApiException ex)
+        {
+            _watchError = Explain(ex.Error);
+            _notTurned++;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _watchError = $"The engine is not answering: {ex.Message}";
+            _notTurned++;
+        }
+        finally
+        {
+            _turning = false;
         }
     }
 

@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 @inject INeonSiftClient Client
 @inject IJSRuntime Js
+@inject LibraryWatcher Watcher
 
 <section class="ns-found" aria-label="Search results" @ref="_host">
     @if (_error is not null)
@@ -35,13 +36,24 @@
             {
                 <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
             }
+            @if (_catchUp.IsOffered)
+            {
+                <p role="status">@SearchText.MoreReady</p>
+                <button type="button" class="ns-button ns-search-again" @onclick="SearchAsync">@SearchText.SearchAgain</button>
+            }
         </div>
     }
     else
     {
-        <p class="ns-found-count @(_searching ? "ns-found-stale" : null)" role="status">
-            @(_searching ? SearchText.Searching(Query) : SearchText.Summary(_response))
-        </p>
+        <div class="ns-found-line @(_searching ? "ns-found-stale" : null)">
+            <p class="ns-found-count" role="status">@(_searching ? SearchText.Searching(Query) : SearchText.Summary(_response))</p>
+            @* In this line, which has the room for it already, so that no photo moves when it is offered. *@
+            <p class="ns-found-more" role="status">@(_catchUp.IsOffered && !_searching ? SearchText.MoreReady : null)</p>
+            @if (_catchUp.IsOffered && !_searching)
+            {
+                <button type="button" class="ns-button ns-search-again" @onclick="SearchAsync">@SearchText.SearchAgain</button>
+            }
+        </div>
         <div class="ns-found-grid" role="list" aria-label="Photos found, closest first">
             @for (var i = 0; i < _response.Hits.Count; i++)
             {
@@ -98,6 +110,7 @@
     private string? _error;
     private bool _searching;
     private int? _open;
+    private readonly SearchCatchUp _catchUp = new();
 
     /// <summary>What to search for. A new value starts a new search and abandons the one in flight.</summary>
     [Parameter, EditorRequired]
@@ -110,6 +123,24 @@
     /// <summary>Raised when nothing was found within the filters and the person would rather look without them.</summary>
     [Parameter]
     public EventCallback OnClearFilters { get; set; }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Watcher.StatusChanged += OnStatus;
+            Watcher.Start();
+        }
+    }
+
+    // What was found stays as it is: a search that was made again by itself would move photos from under the pointer.
+    private void OnStatus() => _ = InvokeAsync(() =>
+    {
+        if (_catchUp.Take(Watcher.Status))
+        {
+            StateHasChanged();
+        }
+    });
 
     protected override async Task OnParametersSetAsync()
     {
@@ -142,6 +173,7 @@
             }
 
             _response = response;
+            _catchUp.Answered(response, Watcher.Status);
             _assets = [.. response.Hits.Select(hit => hit.Asset)];
         }
         catch (OperationCanceledException) when (running.IsCancellationRequested)
@@ -206,6 +238,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Watcher.StatusChanged -= OnStatus;
         _running?.Cancel();
         _running?.Dispose();
         try
