@@ -431,7 +431,8 @@ what is in the pictures was not searched.
 
 A search looks through the photos that are searchable when you make it. If NeonSift is still
 working through your photos, the line above the results says **More photos can be searched
-now** once there are enough new ones, and **Search again** includes them. What you are looking at does
+now** once there are enough new ones, and **Search again** includes them. On a phone or in a
+narrow browser window only the button appears, near the bottom of the screen. What you are looking at does
 not change until you choose it.
 
 From an open photo, **Find similar photos** searches by the picture itself.

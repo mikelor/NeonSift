@@ -89,31 +89,31 @@ packages above that are not specific to Windows.
 | `Microsoft.AspNetCore.Authorization` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components.Forms` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components.Web` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.WebView.Maui` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.AspNetCore.Components.WebView` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.WebView.Maui` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.AspNetCore.Components.WebView` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Components` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.AspNetCore.Metadata` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Configuration.Binder` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.Configuration.Json` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.Configuration.Json` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Configuration` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.DependencyInjection` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Diagnostics` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Composite` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Embedded` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileProviders.Physical` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Composite` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Embedded` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.FileProviders.Physical` | 11.0.1 | Microsoft | MIT |
+| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Localization.Abstractions` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Extensions.Logging` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Extensions.Logging` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.Extensions.Validation` | 11.0.1 | Microsoft | MIT |
 | `Microsoft.JSInterop` | 11.0.1 | Microsoft | MIT |
-| `Microsoft.Maui.Controls.Core` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Controls.Xaml` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Controls` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Core` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Essentials` | 11.0.0 | Microsoft | MIT |
-| `Microsoft.Maui.Graphics` | 11.0.0 | Microsoft | MIT |
+| `Microsoft.Maui.Controls.Core` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.Maui.Controls.Xaml` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.Maui.Controls` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.Maui.Core` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.Maui.Essentials` | 11.0.20 | Microsoft | MIT |
+| `Microsoft.Maui.Graphics` | 11.0.20 | Microsoft | MIT |
 | `Xamarin.Android.Glide.Annotations` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
 | `Xamarin.Android.Glide.DiskLruCache` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
 | `Xamarin.Android.Glide.GifDecoder` | 5.0.7.1 | Microsoft | MIT AND BSD-2-Clause AND Apache-2.0 |
@@ -198,6 +198,7 @@ packages above that are not specific to Windows.
 | `Xamarin.AndroidX.VersionedParcelable` | 1.2.1.6 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.AndroidX.ViewPager` | 1.1.0.7 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.AndroidX.ViewPager2` | 1.1.0.11 | Microsoft | MIT AND Apache-2.0 |
+| `Xamarin.AndroidX.WebKit` | 1.14.0.1 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.AndroidX.Window.WindowCore.Jvm` | 1.5.1.3 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.AndroidX.Window.WindowCore` | 1.5.1.3 | Microsoft | MIT AND Apache-2.0 |
 | `Xamarin.AndroidX.Window` | 1.5.1.3 | Microsoft | MIT AND Apache-2.0 |
@@ -274,8 +275,8 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.Configuration.CommandLine` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Configuration.EnvironmentVariables` | 11.0.0 | MIT |
-| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.1 | MIT |
-| `Microsoft.Extensions.Configuration.Json` | 11.0.1 | MIT |
+| `Microsoft.Extensions.Configuration.FileExtensions` | 11.0.0 | MIT |
+| `Microsoft.Extensions.Configuration.Json` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Configuration.UserSecrets` | 11.0.1 | MIT |
 | `Microsoft.Extensions.DependencyInjection` | 11.0.0 | MIT |
@@ -284,13 +285,13 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.Diagnostics.HealthChecks` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Features` | 11.0.1 | MIT |
-| `Microsoft.Extensions.FileProviders.Physical` | 11.0.1 | MIT |
-| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.1 | MIT |
+| `Microsoft.Extensions.FileProviders.Physical` | 11.0.0 | MIT |
+| `Microsoft.Extensions.FileSystemGlobbing` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Hosting` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Hosting` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Http` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Http` | 11.0.1 | MIT |
-| `Microsoft.Extensions.Logging` | 11.0.1 | MIT |
+| `Microsoft.Extensions.Logging` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Logging.Configuration` | 11.0.0 | MIT |
 | `Microsoft.Extensions.Logging.Configuration` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Logging.Console` | 11.0.0 | MIT |
@@ -304,8 +305,8 @@ None of these is part of what is installed.
 | `Microsoft.Extensions.ObjectPool` | 11.0.1 | MIT |
 | `Microsoft.Extensions.Options.ConfigurationExtensions` | 11.0.0 | MIT |
 | `Microsoft.JSInterop.WebAssembly` | 11.0.1 | MIT |
-| `Microsoft.Maui.Controls.Build.Tasks` | 11.0.0 | MIT |
-| `Microsoft.Maui.Resizetizer` | 11.0.0 | MIT |
+| `Microsoft.Maui.Controls.Build.Tasks` | 11.0.20 | MIT |
+| `Microsoft.Maui.Resizetizer` | 11.0.20 | MIT |
 | `Microsoft.NET.ILLink.Tasks` | 11.0.1 | MIT |
 | `Microsoft.NET.StringTools` | 18.4.0 | MIT |
 | `Microsoft.Testing.Extensions.Telemetry` | 2.5.3 | MIT |
