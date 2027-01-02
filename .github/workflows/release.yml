@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The tag of an existing release to add the Android app to (v0.2.0)
+        description: The tag of an existing release to add the Android app to (v0.3.0)
         required: true
         type: string
 

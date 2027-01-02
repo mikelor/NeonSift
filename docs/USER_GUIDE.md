@@ -221,6 +221,84 @@ your photos the list is not complete, and the screen says so. If the identical f
 while the list is open, **Show more groups** adds nothing and the screen offers **Show the
 list again**, so that no group is shown twice or left out.
 
+## The map
+
+*From version 0.3.* **Map**, in the title bar, shows your photos where they were taken, if the
+camera or phone wrote that down. Phones do unless you turned it off; most cameras do not.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/map-web.jpg">
+  <img src="images/map-tour.webp" width="960" alt="A tour of the map. A group of 99 photos on a map of the world is chosen and opens as a strip under the map. Zooming in on them twice takes the map to the Alps, where they come apart into seven places. A photo chosen in the strip gets a ring on the map where it was taken. A group of 13 opens as a web of photos around its place, and one of them is opened.">
+</picture>
+
+*The Windows app. Generated pictures, not anyone's photos. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.*
+
+### Turning it on
+
+The first time you open the map it asks **Show your photos on a map?** and says what the map's
+server gets to see, which is also under [What stays on your machine](#what-stays-on-your-machine).
+**Turn on the map** fetches the pictures of the map from then on. With **Not now** nothing is
+fetched, and your photos are in their places on an empty background; everything below works
+there too.
+
+You can change your mind with **Turn on the map's pictures** and **Turn off the map's pictures**,
+which are under **Map options** in the Windows app and above the map in a browser on the computer itself. Turning them off deletes the ones kept on your computer. The map is turned on and
+off at the computer itself, for your paired devices too.
+
+### Looking around
+
+Drag the map to move it. The mouse's wheel, a double-click or the **+** and **−** buttons zoom.
+On a touchpad two fingers move the map and a pinch zooms; by touch, one finger moves it and a
+pinch zooms. With the keyboard the arrow keys move the map, plus and minus zoom, and Tab goes
+to the photos on it.
+
+One photo in a place is shown as itself; choose it to open it. Photos close together are a
+group: one of them, with how many there are. Zoom in and a group comes apart into smaller ones.
+Choose a group to see its photos:
+
+* **Up to 22 photos open as a web**, around their place on the map. Choose one to open it. Choose
+  the map beside them, or press Escape, to close the web. In a window too small for the web they open as a
+  strip.
+
+  ![Thirteen photos spread out around their place on the map, joined to it by lines](images/map-web.jpg)
+
+* **More than that open as a strip** under the map. Choose a photo in the strip and a ring on the map
+  shows where it was taken; choose it again to open it. **Zoom in on these** takes the map to
+  where the group's photos are. **Close**, or Escape, puts the strip away.
+
+  ![A strip of 36 photos under the map. One is chosen, and a ring on the map shows where it was taken](images/map-strip.jpg)
+
+The line above the map says how many photos are on it, and how many more have no position. Those
+are only in **Photos**.
+
+### Searching on the map
+
+The search box and the filters work on the map as they do in Photos, and it is one search: go from one
+to the other and it goes with you. A search by description puts at most 500 photos on the map, the closest
+ones. In the Windows app the folders are chosen in Photos, and the map then shows that folder.
+
+### Only in the Windows app
+
+* **Photos near here**, beside an open photo that has a position, goes to the map around the place
+  it was taken. A ring marks the place, and all your photos around it are shown, not only those
+  you had searched for. Go back to Photos and the photo is still open.
+* **Photos in view** keeps a strip under the map with every photo in the part you are looking at, and
+  the strip follows as you move. It stays on, also the next time you start NeonSift, until you turn it off.
+* **Show in a grid** shows an open group, or the photos in view, as the grid you know from Photos, where
+  you can select them, add them to an album and tag them. **Back to the map** returns to where you
+  were.
+
+### When the map has gaps
+
+If the map's server does not answer, or you are offline, the map says so. Parts you looked at
+before are shown from your computer where it still has them, and your photos stay in their places. NeonSift tries again
+by itself. It keeps at most 500 MB of the map's pictures and lets go of the ones you looked at longest ago.
+
+OpenStreetMap is run by volunteers, for everybody, and may turn a program away. For that case, or if you run
+a map server of your own, **Map options**, **Choose another map server** takes another address in the
+Windows app. The map is turned off when you change it, and you are asked again about the
+new server.
+
 ## Albums
 
 An album keeps photos together under a name: a trip, a person, the ones to print. A photo can
@@ -481,8 +559,7 @@ it pairs.
 The phone app says, over your photos, when it and NeonSift on the computer are different
 versions. If the app is the older one it says **A newer version of this app goes with your
 computer**, and **How to get it** opens this guide in the phone's browser; the app is
-built from the source for now (the README says how), and it downloads and installs
-nothing itself. If the computer is the older one it says so, and the thing to do is to
+on the release page, and it downloads and installs nothing itself. If the computer is the older one it says so, and the thing to do is to
 update NeonSift on the computer; **Filters** on the phone says the same when it cannot
 filter for that reason. **Not this version** puts the line away until the computer's
 version or the app's changes.
@@ -491,7 +568,7 @@ The app asks nothing of the internet for this: it compares its own version with 
 your computer gives it. To stop it saying anything, open **Settings**, then **About** on
 the phone, and turn off **Say when this app and the computer are different versions**.
 
-A paired device can browse and search. It cannot add or remove folders, and it never
+A paired device can browse, search and look at [the map](#the-map). It cannot add or remove folders, and it never
 receives your original files, only the small copies.
 
 To stop a device, open **Settings**, then **Devices** on the computer and remove it. It loses access at once.
@@ -632,6 +709,10 @@ finds your catalog as it was. To remove everything, uninstall and then delete
   searchable.
 * **The NPU is set up but Engine shows the CPU:** **Engine** says why beside the backend.
   If Windows no longer has Qualcomm's software, **Set up again** asks for it once more.
+* **A photo is not on the map:** its details show a **Location** if the camera or phone recorded
+  one. NeonSift does not guess where a photo was taken.
+* **The map is empty behind the photos:** its pictures are off (**Map options** turns them on), or the
+  map's server is not answering, which the line over the map says.
 * **A folder shows fewer photos than it holds:** files NeonSift could not read are listed
   with the reason; a format may need a codec from the Microsoft Store.
 * **The app says the engine is not answering:** it restarts its engine by itself. If it

@@ -10,7 +10,7 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** version 0.2.0, the second release; installers are on the
+> **Status:** version 0.3.0, which adds the map; the newest installers are on the
 > [releases page](https://github.com/mikelor/NeonSift/releases/latest). You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
 > followed, photos on unplugged drives stay browsable, and folders on built-in disks are kept up
@@ -20,6 +20,7 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > open. The same box finds photos by part of a file, folder, camera, tag or album name. Photos
 > can be filtered, selected, put in albums and tagged; albums and tags can be written to a file
 > to back up; identical files are listed; and a RAW file and its JPEG are one photo.
+> A map shows where photos were taken, once you turn it on.
 > To install and use it without building anything, read the [user guide](docs/USER_GUIDE.md).
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
@@ -27,7 +28,12 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 ![A search by description: the closest 120 of 99,900 photos](docs/images/photo-search.jpg)
 
-*Generated pictures, not anyone's photos.*
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/map-web.jpg">
+  <img src="docs/images/map-tour.webp" alt="A tour of the map: a group of photos opens as a strip under it, zooming in takes it apart into the places of a journey through the Alps, and a smaller group opens as a web of photos around its place">
+</picture>
+
+*Generated pictures, not anyone's photos. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.*
 
 ## What stays on your machine
 

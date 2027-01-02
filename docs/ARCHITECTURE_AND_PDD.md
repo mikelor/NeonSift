@@ -1688,8 +1688,9 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   which passes tiles on, writes nothing of its requests to the engine for pictures (`AddressLogTests`).
 * *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
   after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
-  same computer. *Not tried:* a real answer from
-  OpenStreetMap's server with this code; `spikes/Map` had those.
+  same computer. With the owner's yes it was
+  then turned on against OpenStreetMap's own server, in the Windows app, to make the documents' pictures (#267): the world
+  and the Alps at two zooms came, and a second look came from the kept tiles.
 
 #### 8.5 Persistence
 

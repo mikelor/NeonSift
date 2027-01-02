@@ -78,7 +78,7 @@ public sealed class TokenGateTests : IAsyncDisposable
     {
         INeonSiftClient client = new NeonSiftHttpClient(Client(s_token));
 
-        Assert.Equal("0.2.0", (await client.GetSystemInfoAsync(Token)).Version);
+        Assert.Equal("0.3.0", (await client.GetSystemInfoAsync(Token)).Version);
         Assert.Empty(await client.GetRootsAsync(Token));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
