@@ -58,6 +58,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private bool _listAgain;
     private readonly Dictionary<TreeViewNode, Task> _opening = [];
     private AlbumInfo? _album;      // the album this screen shows the photos of, when it is one's
+    private readonly PlacePhotos? _place;       // the photos of the map it shows, when it is opened over that
 
     /// <param name="resume">
     /// The searches of the screen this one takes the place of, when the engine started again:
@@ -69,12 +70,17 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// asked within it (<see cref="AlbumPhotos.In"/>), the folders are not shown, and there is
     /// a way back to the albums.
     /// </param>
-    internal LibraryPage(Backend backend, SearchHistory? resume = null, AlbumInfo? album = null)
+    /// <param name="place">
+    /// Photos of the map, when this screen shows those: these and no others, so there is no search and no
+    /// filter here, and there is a way back to the map.
+    /// </param>
+    internal LibraryPage(Backend backend, SearchHistory? resume = null, AlbumInfo? album = null, PlacePhotos? place = null)
     {
         _backend = backend;
         _album = album;
+        _place = place;
         _history = resume ?? new SearchHistory();
-        _query = _history.Current;
+        _query = place?.Query ?? _history.Current;
         _files = new PhotoFiles(backend);
         InitializeComponent();
 
@@ -105,20 +111,32 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
         // Look-alikes of a photo, within whatever filters are already chosen.
         Viewer.SimilarAsked += FindSimilar;
+        Viewer.NearAsked += photo => NearAsked?.Invoke(photo);
         Viewer.AlbumAsked += photo => _ = AddToAlbumAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said));
         Viewer.TagsAsked += photo => _ = EditTagsAsync(new PhotoTargets(new (long, AssetInfo?)[] { (photo.AssetId, photo) }, FromTheStart: false, Asked: 1), said => Viewer.SayOf(photo, said), photo);
         Bar.ManageTagsAsked += () => _ = ManageTagsAsync();
-        if (album is not null)
+        if (album is not null || place is not null)
         {
             // The folders an album's photos are in are not a way through it, and are not a filter in it.
             (Folders.Visibility, Split.Visibility) = (Visibility.Collapsed, Visibility.Collapsed);
             (TreeColumn.MinWidth, TreeColumn.Width) = (0, new GridLength(0));
-            (LeaveAlbum.Visibility, AlbumMenu.Visibility, TakeOutChosen.Visibility, MenuTakeOut.Visibility) =
-                (Visibility.Visible, Visibility.Visible, Visibility.Visible, Visibility.Visible);
+            LeaveAlbum.Visibility = Visibility.Visible;
             Header.Padding = new Thickness(8, 8, 16, 8);
             Photos.Margin = new Thickness(8, 0, 0, 0);
+        }
+
+        if (album is not null)
+        {
+            (AlbumMenu.Visibility, TakeOutChosen.Visibility, MenuTakeOut.Visibility) = (Visibility.Visible, Visibility.Visible, Visibility.Visible);
             Bar.ForAlbum();
         }
+        else if (place is not null)
+        {
+            Bar.Visibility = Visibility.Collapsed;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LeaveAlbum, MapText.BackToMap);
+            ToolTipService.SetToolTip(LeaveAlbum, MapText.BackToMap);
+        }
+
         Bar.Start(backend);
         Bar.Changed += Go;
         Bar.BackAsked += Back;
@@ -169,7 +187,16 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// <summary>The album shown, when this screen is one's.</summary>
     internal AlbumInfo? Album => _album;
 
-    /// <summary>The person asked to go back to the albums.</summary>
+    /// <summary>The person asked for the map around a photo.</summary>
+    internal event Action<AssetInfo>? NearAsked;
+
+    /// <summary>The person asked for look-alikes of a photo of the map: a search, which is the map's to make.</summary>
+    internal event Action<AssetInfo>? SimilarAsked;
+
+    /// <summary>The tags of photos of the map changed.</summary>
+    internal event Action? TagsEdited;
+
+    /// <summary>The person asked to go back to the albums, or to the map.</summary>
     internal event Action? LeaveAsked;
 
     /// <summary>The person asked to rename the album shown, or to delete it.</summary>
@@ -218,7 +245,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     internal void TakeKeyboard() => (LeaveAlbum.Visibility == Visibility.Visible ? LeaveAlbum : (Control)Photos).Focus(FocusState.Programmatic);
 
     private string HeadingOf(SearchQuery query) =>
-        _album is { } album ? AlbumsText.Heading(album.Name, query, _rootInfos) : LibraryText.Heading(query, _rootInfos);
+        _place is { } place ? place.Heading : _album is { } album ? AlbumsText.Heading(album.Name, query, _rootInfos) : LibraryText.Heading(query, _rootInfos);
 
     public PhotoSelection Selection { get; } = new();
 
@@ -551,7 +578,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     // A folder chosen in the tree is the search's place: its words and its other filters stay.
     private void OnFolderChosen(TreeView sender, TreeViewSelectionChangedEventArgs args)
     {
-        if (sender.SelectedNode is { } node && _folders.TryGetValue(node, out var folder) && SearchBox.InFolder(_query, folder) is { } there)
+        if (_place is null && sender.SelectedNode is { } node && _folders.TryGetValue(node, out var folder) && SearchBox.InFolder(_query, folder) is { } there)
         {
             Go(new SearchChange(there));
         }
@@ -633,9 +660,9 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             return;
         }
 
-        if (AlbumPhotos.BackLeaves(_album is not null, Viewer.IsOpen, _history.CanGoBack))
+        if (AlbumPhotos.BackLeaves(_album is not null || _place is not null, Viewer.IsOpen, _history.CanGoBack))
         {
-            LeaveAsked?.Invoke();       // nothing before this in the album: back is back to the albums
+            LeaveAsked?.Invoke();       // nothing before this in the album: back is back to the albums, or to the map
             return;
         }
 
@@ -675,6 +702,12 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private void FindSimilar(AssetInfo photo)
     {
         Viewer.Close();
+        if (_place is not null)
+        {
+            SimilarAsked?.Invoke(photo);
+            return;
+        }
+
         Go(new SearchChange(_query with { Text = string.Empty, SimilarTo = LikePhoto.Of(photo) }));
     }
 
@@ -687,7 +720,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     /// <summary>Ctrl+F, which the window hears for whichever screen is shown.</summary>
     internal void FocusSearch()
     {
-        if (!Viewer.IsOpen && !Duplicates.IsOpen)
+        if (!Viewer.IsOpen && !Duplicates.IsOpen && _place is null)
         {
             Bar.FocusBox();
         }
@@ -718,7 +751,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     // typed. By the character and not the key, which is another key on other keyboards.
     private void OnAnyCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (e.Character == '/' && !Viewer.IsOpen && !Duplicates.IsOpen
+        if (e.Character == '/' && !Viewer.IsOpen && !Duplicates.IsOpen && _place is null
             && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or CalendarDatePicker or CalendarView))
         {
             Bar.FocusBox();
@@ -754,7 +787,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         {
             PhotoPages pages;
             SearchResponse? found = null;
-            if (query.IsActive)
+            if (_place is { } place)
+            {
+                pages = await place.OpenAsync(turn.Token);
+            }
+            else if (query.IsActive)
             {
                 // What is on screen stays until the answer is in, heading and all, and says
                 // that it is being replaced, whatever the library does meanwhile.
@@ -781,7 +818,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             Selection.Clear();       // another list: what was selected may not be in it, and "all" was all of that one
             (_current, _from, _menuAt) = (null, null, null);       // places in the list before, and a photo of it
             Photos.ItemsSource = list;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Photos, found is null ? "Photos, newest first" : "Photos found, closest first");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Photos, !pages.IsFound ? "Photos, newest first" : "Photos found, closest first");
             Photos.ScrollView?.ScrollTo(0, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
             Said.Text = "";
             ShowCount();
@@ -840,7 +877,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         var note = LibraryText.Note(_shown, list.Count, _found, _searching);
-        if (_album is not null)
+        if (_place is not null)
+        {
+            note = PlacePhotos.Note(list.Count);
+        }
+        else if (_album is not null)
         {
             note = AlbumsText.Note(note, _shown, list.Count, searched: _found is not null);
         }
@@ -1223,6 +1264,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     private async Task AfterTagsAsync(PhotoList? list, AssetInfo? viewed)
     {
         Bar.TagsChanged();
+        TagsEdited?.Invoke();
         if (viewed is not null)
         {
             await Viewer.TagsChangedAsync(viewed);
@@ -1402,8 +1444,11 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
     // What the viewer covers, the search bar too, is taken away while it is open, so neither Tab nor a screen reader
     // wanders into photos nobody can see. The grid keeps its place: it is shown again as it was.
-    private void Behind(Visibility visibility) =>
-        (Bar.Visibility, Folders.Visibility, Split.Visibility, Shown.Visibility) = (visibility, visibility, visibility, visibility);
+    private void Behind(Visibility visibility)
+    {
+        (Folders.Visibility, Split.Visibility, Shown.Visibility) = (visibility, visibility, visibility);
+        Bar.Visibility = _place is null ? visibility : Visibility.Collapsed;
+    }
 
     /// <summary>
     /// Scrolls a photo into view. The first one by going to the top: asked to bring the first photo into view

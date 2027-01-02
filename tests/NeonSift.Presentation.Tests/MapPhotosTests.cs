@@ -71,6 +71,37 @@ public sealed class MapPhotosTests
     }
 
     [Fact]
+    public async Task What_is_in_view_is_asked_for_within_the_filters_and_no_wider_than_the_view()
+    {
+        var photos = Photos();
+        await photos.LookAsync(s_view);
+        await photos.ShowAsync(new SearchQuery(Filter: s_camera), Token);
+        var open = await photos.InViewAsync(s_view, Token);
+
+        Assert.Equal(s_camera with { Area = s_view.Area }, open.Filter);
+        Assert.Equal(open.Filter, _engine.Opened);
+    }
+
+    [Fact]
+    public async Task Of_a_search_the_hits_taken_in_view_are_in_it_best_first()
+    {
+        _engine.Hits = [7, 3, 9, 4];
+        _engine.Places = new() { [7] = (47.1, 8.1), [3] = (-33, 151), [9] = (46.9, 7.9) };       // 4 has none
+        var photos = Photos();
+        await photos.LookAsync(s_view);
+        await photos.ShowAsync(new SearchQuery("beach"), Token);
+
+        var open = await photos.InViewAsync(s_view, Token);
+        Assert.Equal([7, 9], Ids(open));
+        var around = s_view with { Center = s_view.Center with { X = s_view.Center.X + 2 } };
+        open = await photos.InViewAsync(around, Token);         // dragged around the world twice
+        Assert.Equal([7, 9], Ids(open));
+        Assert.Null(_engine.Opened);
+    }
+
+    private static long[] Ids(PhotoPages pages) => [.. Enumerable.Range(0, pages.Count).Select(index => pages.At(index).Asset!.AssetId)];
+
+    [Fact]
     public async Task A_search_that_finds_nothing_has_nothing_to_ask_the_map_for()
     {
         var photos = Photos();
@@ -183,6 +214,8 @@ public sealed class MapPhotosTests
 
         public long[] Hits { get; set; } = [];
 
+        public Dictionary<long, (double Latitude, double Longitude)> Places { get; set; } = [];
+
         public PhotoFilter? Opened { get; private set; }
 
         public int Failures { get; set; }
@@ -217,7 +250,10 @@ public sealed class MapPhotosTests
         }
 
         public override Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new SearchResponse([.. Hits.Select(id => new SearchHit(LibraryClient.Photo(id), 1))], 100, 5, "test"));
+            Task.FromResult(new SearchResponse([.. Hits.Select(id => new SearchHit(At(id), 1))], 100, 5, "test"));
+
+        private AssetInfo At(long id) =>
+            Places.TryGetValue(id, out var at) ? LibraryClient.Photo(id) with { Latitude = at.Latitude, Longitude = at.Longitude } : LibraryClient.Photo(id);
 
         public override Task<AssetPage> GetAssetsAsync(int skip, int take, PhotoFilter? filter = null, CancellationToken cancellationToken = default)
         {

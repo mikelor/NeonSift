@@ -16,6 +16,9 @@ public sealed class SearchHistory
 
     public SearchQuery Current => _steps[_at];
 
+    /// <summary>How many searches were made here. Back and Forward make none.</summary>
+    public int Made { get; private set; }
+
     public bool CanGoBack => _at > 0;
 
     public bool CanGoForward => _at < _steps.Count - 1;
@@ -32,6 +35,7 @@ public sealed class SearchHistory
             return false;
         }
 
+        Made++;
         if (sameStep)
         {
             _steps[_at] = change.Query;

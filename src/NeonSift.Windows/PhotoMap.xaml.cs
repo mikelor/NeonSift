@@ -61,7 +61,6 @@ public sealed partial class PhotoMap : UserControl
     private long _lastFrame;
     private bool _framing;
     private bool _stale;
-    private bool _watched = true;
     private bool _whole;        // every picture in view was there when it was last drawn
 
     public PhotoMap()
@@ -121,6 +120,12 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>A photo of the group that is spread out was chosen: its place in the list.</summary>
     internal event Action<int>? PhotoChosen;
 
+    /// <summary>A group was spread out on the map, or taken away again, which the map also does by itself.</summary>
+    internal event Action? WebChanged;
+
+    /// <summary>The person moved the map or zoomed it, and not something beside it that was chosen.</summary>
+    internal event Action? HandMoved;
+
     /// <summary>Another part of the world is shown, or at another zoom. Said once for each frame at most.</summary>
     internal event Action<MapViewport>? Moved;
 
@@ -164,16 +169,17 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>Whether anybody can see the map. While not, no picture is asked for, and none that failed is tried again.</summary>
     internal bool IsWatched
     {
-        get => _watched;
+        get => _line.IsWatched;
         set
         {
-            _watched = value;
+            _line.IsWatched = value;
             if (value)
             {
                 Redraw();
             }
             else
             {
+                _again.Stop();
                 Leave(_ => true);
             }
         }
@@ -184,6 +190,14 @@ public sealed partial class PhotoMap : UserControl
 
     /// <summary>Opens where another map was, for the screen that takes that one's place when the engine starts again.</summary>
     internal void OpenAt(MapViewport view) => _motion.OpenAt(view.Center, view.Zoom);
+
+    /// <summary>Goes to a place at once, close enough to see what is around it.</summary>
+    internal void GoTo(double latitude, double longitude)
+    {
+        _held = null;
+        _motion.GoTo(MapPoint.From(latitude, longitude), MapMotion.Around);
+        Redraw();
+    }
 
     /// <summary>
     /// Shows the map with the pictures of this source, or with none: the markers are then on plain
@@ -273,6 +287,7 @@ public sealed partial class PhotoMap : UserControl
 
             _dims = !new AccessibilitySettings().HighContrast;      // there a color mixed with what is behind is none of the person's
             (WebOf, _webZoom, _webOpened) = (group, View.Zoom, again ? 0 : Stopwatch.GetTimestamp());
+            WebChanged?.Invoke();
             foreach (var (x, y) in MapWeb.Places(pages.Count))
             {
                 var index = _web.Count;
@@ -323,6 +338,7 @@ public sealed partial class PhotoMap : UserControl
         _web.Clear();
         Web.Children.Clear();
         Threads.Children.Clear();
+        WebChanged?.Invoke();
         Redraw();
     }
 
@@ -339,8 +355,9 @@ public sealed partial class PhotoMap : UserControl
         }
     }
 
-    /// <summary>Rings the place a photo was taken at, and moves the map so that it is in view; null takes the ring away.</summary>
-    internal void PointOut(AssetInfo? photo)
+    /// <summary>Rings the place a photo was taken at; null takes the ring away.</summary>
+    /// <param name="bring">Whether the map moves so that it is in view.</param>
+    internal void PointOut(AssetInfo? photo, bool bring = true)
     {
         (double, double)? place = photo is { Latitude: { } latitude, Longitude: { } longitude } ? (latitude, longitude) : null;
         if (place == _pointedOut)
@@ -350,8 +367,12 @@ public sealed partial class PhotoMap : UserControl
 
         _pointedOut = place;
         _ring = place is var (north, east) ? Nearest(MapPoint.From(north, east)) : null;
-        _held = _ring ?? _held;
-        Hold();
+        if (bring)
+        {
+            _held = _ring ?? _held;
+            Hold();
+        }
+
         Redraw();
     }
 
@@ -424,6 +445,7 @@ public sealed partial class PhotoMap : UserControl
     private void ByHand()
     {
         _held = null;
+        HandMoved?.Invoke();
         Redraw();
     }
 
@@ -619,7 +641,7 @@ public sealed partial class PhotoMap : UserControl
 
     private void Fetch()
     {
-        if (_source is not { } source || !_watched)
+        if (_source is not { } source)
         {
             return;
         }

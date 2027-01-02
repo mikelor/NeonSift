@@ -14,6 +14,9 @@ namespace NeonSift.Presentation;
 /// <param name="animates">Whether a zoom is a movement, or is there at once: as the person has it set in Windows.</param>
 public sealed class MapMotion(bool animates)
 {
+    /// <summary>The zoom at which the surroundings of one photo are shown: a few miles across, in most windows.</summary>
+    public const int Around = 14;
+
     /// <summary>How long a zoom by hand that does not say when it ends (two fingers on a touchpad) has to be still to have ended.</summary>
     public static readonly TimeSpan Still = TimeSpan.FromMilliseconds(250);
 
@@ -42,6 +45,22 @@ public sealed class MapMotion(bool animates)
 
     /// <summary>Opens where another map was, for a screen that takes that one's place. Said before it has a size.</summary>
     public void OpenAt(MapPoint center, double zoom) => _opens = (center, zoom);
+
+    /// <summary>
+    /// Goes to a place at once: on the way there every level in between would pass, and the places it crosses are none of
+    /// what was asked for. A map with no size yet opens there.
+    /// </summary>
+    public void GoTo(MapPoint at, double zoom)
+    {
+        if (View.IsEmpty)
+        {
+            OpenAt(at, zoom);
+            return;
+        }
+
+        (_way, _loose) = (null, null);
+        View = (View with { Center = at, Zoom = View.RestOf(zoom) }).Held();
+    }
 
     /// <summary>The map is this large now. The first time, it opens on the world.</summary>
     public void Size(double width, double height)

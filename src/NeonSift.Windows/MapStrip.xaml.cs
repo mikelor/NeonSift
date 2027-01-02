@@ -8,7 +8,7 @@ using NeonSift.WindowsApp.Services;
 namespace NeonSift.WindowsApp;
 
 /// <summary>
-/// The photos of a group of the map, for any number of them: only those in view are made and fetched.
+/// The photos of a group of the map, or those in view while it follows the map, for any number of them: only those in view are made and fetched.
 /// The first choice of a photo points out its place on the map, the second opens it.
 /// </summary>
 public sealed partial class MapStrip : UserControl
@@ -20,9 +20,7 @@ public sealed partial class MapStrip : UserControl
     public MapStrip()
     {
         InitializeComponent();
-        (Hint.Text, Closer.Content, Shut.Content) = (MapText.StripHint, MapText.StripCloser, MapText.StripClose);
-        AutomationProperties.SetName(Photos, MapText.StripName);
-        AutomationProperties.SetName(Shut, MapText.StripCloseAloud);       // the window has a Close too
+        (Hint.Text, Closer.Content, InGrid.Content, Shut.Content) = (MapText.StripHint, MapText.StripCloser, MapText.ShowInGrid, MapText.StripClose);
     }
 
     /// <summary>A photo was chosen: where it is should be seen. Null when none is any more.</summary>
@@ -33,28 +31,46 @@ public sealed partial class MapStrip : UserControl
 
     internal event Action<MapGroup>? CloserAsked;
 
+    /// <summary>All of them are to be shown as the grid.</summary>
+    internal event Action? GridAsked;
+
     internal event Action? CloseAsked;
 
     internal Backend? Backend { get; private set; }
 
-    /// <summary>The group whose photos are shown; null while it is closed.</summary>
+    internal bool IsOpen => _list is not null;
+
+    /// <summary>The group whose photos are shown; null while it is closed, or shows those in view.</summary>
     internal MapGroup? Group { get; private set; }
 
     internal PhotoSlot? Chosen => Photos.SelectedItem as PhotoSlot;
 
     /// <summary>Whether the keyboard is on something in it.</summary>
     internal bool HasKeyboard =>
-        new Control?[] { Photos, Closer, Shut }.Concat(_cells.Select(cell => cell.Container)).Any(each => each is not null && each.FocusState != FocusState.Unfocused);
+        new Control?[] { Photos, Closer, InGrid, Shut }.Concat(_cells.Select(cell => cell.Container)).Any(each => each is not null && each.FocusState != FocusState.Unfocused);
 
-    internal void Open(Backend backend, MapGroup group, PhotoList list)
+    /// <param name="group">The group they are of; null for the photos in view.</param>
+    internal void Open(Backend backend, MapGroup? group, PhotoList list)
     {
         Forget();
         (Backend, Group, _list) = (backend, group, list);
         list.Pages.CountChanged += Count;
         Visibility = Visibility.Visible;
         Photos.ItemsSource = list;
+        Closer.Visibility = group is null ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(Photos, group is null ? MapText.FollowName : MapText.StripName);
+        AutomationProperties.SetName(Shut, group is null ? MapText.FollowCloseAloud : MapText.StripCloseAloud);        // the window has a Close too
         Count();
     }
+
+    /// <summary>What is shown is no longer a group's, and none of it is chosen: it stays until the photos in view take its place.</summary>
+    internal void LetGo()
+    {
+        Group = null;
+        Photos.SelectedItem = null;
+    }
+
+    internal void FocusInGrid() => InGrid.Focus(FocusState.Programmatic);
 
     internal void Close()
     {
@@ -98,7 +114,7 @@ public sealed partial class MapStrip : UserControl
                 await slot.Pages.NeedAsync(slot.Index);     // it was scrolled to, and chosen before its page was here
             }
 
-            if (mine == _pointing && Group is not null)
+            if (mine == _pointing && _list is not null)
             {
                 Pointed?.Invoke(Chosen?.Asset);
             }
@@ -161,7 +177,13 @@ public sealed partial class MapStrip : UserControl
     {
         if (_list is { } list)
         {
-            Live.Say(Heading, MapText.Here(list.Count));
+            InGrid.IsEnabled = list.Count > 0;
+            Hint.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var said = Group is null ? MapText.InView(list.Count) : MapText.Here(list.Count);
+            if (Heading.Text != said)
+            {
+                Live.Say(Heading, said);
+            }
         }
     }
 
@@ -200,6 +222,8 @@ public sealed partial class MapStrip : UserControl
             CloserAsked?.Invoke(group);
         }
     }
+
+    private void OnInGrid(object sender, RoutedEventArgs e) => GridAsked?.Invoke();
 
     private void OnShut(object sender, RoutedEventArgs e) => CloseAsked?.Invoke();
 }

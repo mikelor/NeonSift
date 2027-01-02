@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using NeonSift.Contracts;
 using NeonSift.EngineHost;
 using NeonSift.Presentation;
 using NeonSift.WindowsApp.Services;
@@ -24,7 +25,7 @@ public sealed partial class MainWindow : Window
     private EngineSession _session = EngineSession.Fresh;
     private bool _closing;
     private object? _on;                                // what of the menu was on the screen until now
-    private SearchQuery _search = SearchQuery.None;     // the one last seen in Photos or on the map: each takes it up from the other
+    private readonly SharedSearch _search = new();      // Photos' and the map's
     private readonly OfferTurns _offers = new();        // so that a late answer never brings back an offer
     private UpdateFinding? _found;                      // what the app's own look for a newer version found
     private bool _offersKnown;                          // the engine has said whether the model or the NPU is to be offered
@@ -205,6 +206,7 @@ public sealed partial class MainWindow : Window
             // again has the same catalog.
             var library = new LibraryPage(_backend, (Screens.Content as LibraryPage)?.History);
             library.SettingsAsked += GoToSettings;
+            library.NearAsked += ShowNear;
             Screens.Content = library;
 
             // Asks again too, and opens on the part that was open: an engine started again from
@@ -308,6 +310,7 @@ public sealed partial class MainWindow : Window
     {
         var albums = new AlbumsPage(_backend);
         albums.SettingsAsked += GoToSettings;
+        albums.NearAsked += ShowNear;
         return albums;
     }
 
@@ -371,12 +374,12 @@ public sealed partial class MainWindow : Window
         var (library, map) = (Screens.Content as LibraryPage, Map.Content as MapPage);
         if (ReferenceEquals(_on, MenuMap) && map is not null)
         {
-            _search = map.History.Current;
+            _search.LeftMap(map.History);
             map.Hidden();
         }
         else if ((_on is null || ReferenceEquals(_on, MenuPhotos)) && library is not null)
         {
-            _search = library.History.Current;
+            _search.LeftPhotos(library.History);
         }
 
         _on = Menu.SelectedItem;
@@ -387,12 +390,24 @@ public sealed partial class MainWindow : Window
                 Map.Content = map = NewMap(null);
             }
 
-            map.Take(_search);
+            map.Take(_search.Current);
             map.Shown();
         }
         else if (InPhotos)
         {
-            library?.Take(_search);
+            // With nothing searched for on the map since it showed what is near a photo, Photos is as it was left, the photo still open.
+            library?.Take(_search.ToPhotos());
+        }
+    }
+
+    // From an open photo to the map around it. All photos are on it: what is near a photo is not only what was searched for.
+    private void ShowNear(AssetInfo photo)
+    {
+        Menu.SelectedItem = MenuMap;
+        if (Map.Content is MapPage map)
+        {
+            map.ShowNear(photo);
+            _search.SetAside(map.History);
         }
     }
 

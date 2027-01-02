@@ -38,10 +38,16 @@
      13. a RAW and its JPEG are one photo that says so, and its details list both files.
      14. Map: it asks before anything is fetched, and says what is sent and to whom; after "Not
          now" the map is there without pictures, and says that these photos have no position. It
-         is never turned on here, so nothing is asked of OpenStreetMap's server.
+         is never turned on for OpenStreetMap's server, so nothing is asked of it.
      15. Photos on the map, without its pictures: one opens, three are a web around their place,
          and 23 a strip under the map, where the first choice points a photo out and the second
          opens it. A photo that is closed goes back to what it was opened from.
+     16. Around the map: a group is shown as the photo grid and back, an open photo leads to the
+         map around it, also when the map was not opened before, and is still open in Photos
+         afterwards, and the strip follows the map.
+     17. The map's pictures, from a slow server of this check's own on this computer: none is asked
+         for behind the grid, another screen or an open photo, and those still to come are asked
+         for when the map is seen again.
 
     It needs a signed-in desktop to open a window on, which GitHub's Windows runners have. It
     stops only processes it started.
@@ -263,14 +269,25 @@ function Wait-Named([System.Diagnostics.Process] $app, [string[]] $wanted, [int]
     throw "The window has nothing named '$($wanted -join "' and '")' within $seconds s. It has: $($have -join ' | ')"
 }
 
-# Chooses an entry of a menu or a list, which is selected and not pressed.
+# Chooses an entry of a menu or a list, which is selected and not pressed. While another screen is coming up
+# the window can be read with the menu not in it, so it is looked for until it is there.
 function Select-Named([System.Diagnostics.Process] $app, [string] $name) {
-    $app.Refresh()
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    $found = $all | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
-    if (-not $found) { throw "The window has no entry named '$name'." }
-    $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+            $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            $found = $all | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] { $found = $null }     # it changed while being read
+        if ($found) {
+            $found.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            return
+        }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt 10)
+    throw "The window has no entry named '$name'."
 }
 
 # Waits for something whose name only begins in a known way: a folder with its drive's name.
@@ -732,6 +749,135 @@ try {
     Close-App $app
     Assert-NoErrors $data
     '15. Photos on the map: one opens, 3 are a web around their place and 23 a strip under the map, and a photo opened from either goes back to it'
+
+    # From the map to the grid and back, from a photo to what is near it, and the strip that follows, which the next start still has.
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    [void] (Set-Size $app 1024 768)
+    Select-Named $app 'Map'
+    Wait-Named $app 'Not now', 'Photos in view'
+    Invoke-Named $app 'Not now'
+    Wait-Named $app '27 photos on the map.', '3 photos near 45.00° north, 10.00° east'
+    Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+    Wait-Named $app '23 photos here', 'Show in a grid'
+    Invoke-Button $app 'Show in a grid'
+    Wait-Named $app 'Back to the map', 'Photos near 10.00° north, 150.00° east', '23 photos', 'many-1.jpg'
+    if ((Get-Names $app) -contains 'alone.jpg') { throw 'The grid of a group has a photo that is not in it.' }
+    Invoke-Button $app 'Back to the map'
+    Wait-Named $app '23 photos here', '3 photos near 45.00° north, 10.00° east'
+    (Find-Control $app ([System.Windows.Automation.ControlType]::Button) 'Photos in view').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Invoke-Button $app 'Close the photos of this group'
+    Wait-Named $app '27 photos in view'
+    Select-Named $app 'Photos'
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    Invoke-Named $app 'many-1.jpg'
+    Wait-Named $app 'Close the photo', 'Photos near here'
+    Invoke-Button $app 'Photos near here'
+    Wait-Named $app 'The ring is where many-1.jpg was taken.', '23 photos in view'
+    Select-Named $app 'Photos'
+    Wait-Named $app 'Close the photo', 'many-1.jpg'
+    Close-App $app
+    Assert-NoErrors $data
+    $app = Start-App $exe $data
+    [void] (Wait-Words $app 'All photos', '27 photos')
+    [void] (Set-Size $app 1024 768)
+    # The map has not been opened since the start: it is made on the way to the photo's place.
+    Invoke-Named $app 'many-1.jpg'
+    Wait-Named $app 'Close the photo', 'Photos near here'
+    Invoke-Button $app 'Photos near here'
+    Wait-Named $app 'The ring is where many-1.jpg was taken.', '23 photos in view', 'Close the photos in view'
+    Select-Named $app 'Settings'
+    Select-Named $app 'Photos'
+    Wait-Named $app 'Close the photo', 'many-1.jpg'
+    Close-App $app
+    Assert-NoErrors $data
+    '16. Around the map: a group is shown as the grid and back, an open photo leads to what is near it and is still open in Photos, and the strip follows the map, also at the next start, with the map first opened from a photo'
+
+    # No picture of the map is asked for while something covers it. The map is turned on, for a server of this check's own on
+    # this computer and no other, which takes a second for each picture: some are always still to come.
+    Remove-Item (Join-Path $data 'map-strip-follows.txt')
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $server = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/{z}/{x}/{y}.png"
+    $asked = [hashtable]::Synchronized(@{ Count = 0 })
+    $slow = Start-ThreadJob -ArgumentList $listener, $asked {
+        param($listener, $asked)
+        $picture = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: image/png`r`nContent-Length: $($picture.Length)`r`nConnection: close`r`n`r`n")
+        while ($true) {
+            try { $client = $listener.AcceptTcpClient() } catch { return }      # stopped
+            try {
+                $stream = $client.GetStream()
+                $stream.ReadTimeout = 5000
+                if ($stream.Read([byte[]]::new(4096), 0, 4096) -gt 0) {
+                    $asked.Count++
+                    Start-Sleep -Seconds 1
+                    $stream.Write($head)
+                    $stream.Write($picture)
+                }
+            }
+            catch { }       # nobody waited for it any longer
+            finally { $client.Dispose() }
+        }
+    }
+    try {
+        Set-Content (Join-Path $data 'map-server.txt') $server
+        $app = Start-App $exe $data
+        [void] (Wait-Words $app 'All photos', '27 photos')
+        [void] (Set-Size $app 1024 768)
+        Select-Named $app 'Map'
+        Wait-Named $app 'Turn on the map', '27 photos on the map.'
+        if (-not ((Get-Names $app) -like "The map's pictures come from the server you chose, 127.0.0.1:*")) { throw 'The map would be turned on for another server than this check''s own.' }
+        Invoke-Named $app 'Turn on the map'
+        Wait-Named $app '3 photos near 45.00° north, 10.00° east'
+
+        function Assert-NoneAsked([string] $behind) {
+            Start-Sleep -Seconds 3       # those that were on their way
+            $before = $asked.Count
+            Start-Sleep -Seconds 4
+            if ($asked.Count -ne $before) { throw "$($asked.Count - $before) pictures of the map were asked for behind $behind." }
+        }
+        function Assert-Asked([string] $after) {
+            $before = $asked.Count
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($asked.Count -eq $before) {
+                if ($clock.Elapsed.TotalSeconds -gt 15) { throw "No picture of the map was asked for $after, and some had not come." }
+                Start-Sleep -Milliseconds 200
+            }
+        }
+
+        Assert-Asked 'once the map was turned on'
+        Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+        Wait-Named $app '23 photos here', 'Show in a grid'
+        Invoke-Button $app 'Zoom in'        # the whole world is four pictures, which could all have come by now
+        Assert-Asked 'when the map was zoomed in'
+        Invoke-Button $app 'Show in a grid'
+        Wait-Named $app 'Back to the map', 'many-1.jpg'
+        Assert-NoneAsked 'the grid'
+        Select-Named $app 'Photos'
+        Select-Named $app 'Map'
+        Wait-Named $app 'Back to the map'
+        Assert-NoneAsked 'the grid, which another screen was gone to from'
+        Invoke-Button $app 'Back to the map'
+        Assert-Asked 'when the grid was closed'
+        Invoke-Button $app 'Zoom in'
+        Assert-Asked 'when the map was zoomed in again'
+        $photo = Find-Control $app ([System.Windows.Automation.ControlType]::ListItem) 'many-*.jpg'
+        $photo.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()       # the first choice points it out
+        Start-Sleep -Milliseconds 500
+        $photo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-Named $app 'Close the photo'
+        Assert-NoneAsked 'an open photo'
+        Invoke-Named $app 'Close the photo'
+        Assert-Asked 'when the photo was closed'
+        Close-App $app
+        Assert-NoErrors $data
+    }
+    finally {
+        $listener.Stop()
+        $slow | Stop-Job -PassThru | Remove-Job -Force
+    }
+    '17. The map''s pictures: none is asked for behind the grid, another screen or an open photo, and those still to come are asked for when the map is seen again'
 }
 finally {
     foreach ($process in $started) {

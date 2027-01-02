@@ -276,6 +276,7 @@ What is kept where, for putting one thing back to new without the rest:
 | `map-turned-off.txt` | That the map was turned off when the file above could not be deleted | If that file is there, the map is on |
 | `map-server.txt` | The map server chosen in place of OpenStreetMap's. Its address is in plain text and may hold a key of yours: leave this file out when you share the folder | OpenStreetMap's again, and the map is off |
 | `map-tiles` | The map's pictures, kept as long as the map's server says (500 MB at most) | Fetched again as the map is looked at |
+| `map-strip-follows.txt` | That **Photos in view** is on: the strip under the map follows it | Off |
 | `app-settings.json` | Whether access from other devices is on | Off |
 | `update-check.json` | The answer to "May NeonSift look for a newer version of itself?", and when it last looked | The question is asked again; nothing is asked of GitHub until it is answered |
 

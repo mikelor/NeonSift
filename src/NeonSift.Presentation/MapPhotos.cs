@@ -94,6 +94,23 @@ public sealed class MapPhotos(
         return await PhotoPages.OpenAsync(client, Query.Narrowed with { Group = group.Id }, time, closing, report, cancellationToken: cancellationToken).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// The photos that were taken in the part of the world in view, as a list to open. Of a search they are the
+    /// hits that were, best first; of the library the engine is asked, within the filters the map has.
+    /// </summary>
+    public async Task<PhotoPages> InViewAsync(MapViewport view, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (Found is { } found)
+        {
+            return PhotoPages.Found(
+                [.. found.Hits.Select(hit => hit.Asset).Where(asset => asset is { Latitude: { } north, Longitude: { } east } && view.Turns(MapPoint.From(north, east), room: 0).Any())],
+                Query.Narrowed);
+        }
+
+        return await PhotoPages.OpenAsync(client, Query.Narrowed with { Area = view.Area }, time, closing, report, cancellationToken: cancellationToken).ConfigureAwait(true);
+    }
+
     private Task AskAnewAsync()
     {
         _stale = true;

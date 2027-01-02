@@ -275,4 +275,33 @@ public sealed class MapMotionTests
         Assert.Equal(11, motion.View.Zoom);
         Assert.Equal(8, motion.View.Center.Longitude, 6);
     }
+
+    [Fact]
+    public void It_goes_to_a_place_at_once_and_a_zoom_on_its_way_is_given_up()
+    {
+        var motion = new MapMotion(animates: true);
+        motion.Size(1000, 700);
+        motion.ZoomBy(3);
+        var at = MapPoint.From(47.4, 8.5);
+        motion.GoTo(at, MapMotion.Around);
+
+        Assert.False(motion.IsMoving);
+        Assert.Equal(MapMotion.Around, motion.View.Zoom);
+        Assert.Equal(at, motion.View.Center);
+
+        motion.Limit(10);
+        motion.GoTo(at, MapMotion.Around);
+        Assert.Equal(10, motion.View.Zoom);         // as close as there are pictures
+    }
+
+    [Fact]
+    public void A_map_with_no_size_yet_opens_at_the_place_it_was_sent_to()
+    {
+        var motion = new MapMotion(animates: false);
+        motion.GoTo(MapPoint.From(47.4, 8.5), MapMotion.Around);
+        motion.Size(1000, 700);
+
+        Assert.Equal(MapMotion.Around, motion.View.Zoom);
+        Assert.Equal(47.4, motion.View.Center.Latitude, 6);
+    }
 }

@@ -13,6 +13,12 @@ public sealed class MapTileLine(TimeProvider time)
     private readonly HashSet<MapTile> _asked = [];
     private readonly Dictionary<MapTile, (int Times, DateTimeOffset Until)> _failed = [];
 
+    /// <summary>
+    /// Whether anybody sees the map. While nobody does, no picture is asked for, and none that failed is tried again:
+    /// each is a request to somebody else's server.
+    /// </summary>
+    public bool IsWatched { get; set; } = true;
+
     /// <summary>The ones to ask for now. Each has to be ended with <see cref="Came"/>, <see cref="Failed"/> or <see cref="LeftOut"/>.</summary>
     /// <param name="wanted">What is in view, the most wanted first. Copies of one tile are asked for once.</param>
     /// <param name="isHere">Whether its picture is here already.</param>
@@ -20,6 +26,11 @@ public sealed class MapTileLine(TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(wanted);
         ArgumentNullException.ThrowIfNull(isHere);
+        if (!IsWatched)
+        {
+            return [];
+        }
+
         var now = time.GetUtcNow();
         List<MapTile> taken = [];
         foreach (var tile in wanted.Select(tile => tile.Wrapped))
@@ -63,10 +74,15 @@ public sealed class MapTileLine(TimeProvider time)
     /// <summary>Nobody waited for it any longer. That says nothing about whether it would have come.</summary>
     public void LeftOut(MapTile tile) => _asked.Remove(tile);
 
-    /// <summary>How long until one of these may be asked for again; null when none of them waits for that.</summary>
+    /// <summary>How long until one of these may be asked for again; null when none of them waits for that, or nobody sees the map.</summary>
     public TimeSpan? NextTry(IEnumerable<MapTile> wanted)
     {
         ArgumentNullException.ThrowIfNull(wanted);
+        if (!IsWatched)
+        {
+            return null;
+        }
+
         var now = time.GetUtcNow();
         TimeSpan? soonest = null;
         foreach (var tile in wanted.Select(tile => tile.Wrapped))

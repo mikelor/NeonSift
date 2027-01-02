@@ -117,6 +117,13 @@ public sealed record MapViewport(MapPoint Center, double Zoom, double Width, dou
     public MapPoint FromScreen(double x, double y) =>
         new(Center.X + ((x - (Width / 2)) / WorldSize), Center.Y + ((y - (Height / 2)) / WorldSize));
 
+    /// <summary>What is in view, to ask for the photos in it.</summary>
+    public MapArea Area => new(
+        new MapPoint(West, 0).Longitude,
+        South >= 1 ? -MapArea.MaxLatitude : new MapPoint(0, South).Latitude,
+        new MapPoint(East, 0).Longitude,
+        North <= 0 ? MapArea.MaxLatitude : new MapPoint(0, North).Latitude);
+
     /// <summary>
     /// Which copies of a place are in view, as whole turns around the world to add to its X: a
     /// wide window at a far zoom shows the world more than once, and a photo is in each of them.

@@ -69,6 +69,7 @@
                         ToolTipService.ToolTip="Put this photo in an album. Its file stays where it is" />
                 <Button x:Name="EditTags" Content="Tags" Click="OnTags"
                         ToolTipService.ToolTip="See this photo's tags, add one or take one off" />
+                <Button x:Name="Near" Click="OnNear" Visibility="Collapsed" />
                 <Button x:Name="Similar" Content="Find similar photos" Click="OnSimilar"
                         ToolTipService.ToolTip="Search for photos that look like this one, within the filters in use" />
                 <TextBlock x:Name="Said" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
