@@ -35,8 +35,9 @@ public static class MapText
 
     public const string No = "Not now";
 
-    /// <summary>Said where the map is looked at and cannot be turned on: a phone, or a browser on another device.</summary>
-    public const string OffElsewhere = "The map is off. It is turned on in NeonSift on the computer.";
+    /// <summary>Said where the map is looked at and cannot be turned on: a phone, or a browser on another device. It goes by itself once they are on.</summary>
+    public const string OffElsewhere =
+        "The map's pictures are off. To turn them on, open NeonSift on the computer and choose Map. Your photos are in their places.";
 
     public const string NoAnswerHeading = "The engine is not answering";
 

@@ -12,6 +12,7 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<LibraryWatcher>();
+        services.AddScoped<MapAnswer>();
         return services;
     }
 }

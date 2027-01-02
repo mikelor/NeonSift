@@ -1,0 +1,237 @@
+@implements IAsyncDisposable
+@inject INeonSiftClient Client
+@inject IJSRuntime Js
+
+@* The photos of a group that is too large for a web, in one line under the map. However many there are, only those in view and the ones beside them are made. *@
+<section class="ns-strip" aria-label="@MapText.StripName" @onkeydown="OnKeyAsync">
+    <div class="ns-strip-head">
+        <h2 role="status">@MapText.Here(Photos.Count)</h2>
+        <span class="ns-muted ns-strip-hint">@MapText.StripHint</span>
+        @if (OnCloser.HasDelegate)
+        {
+            <button type="button" class="ns-button" @onclick="OnCloser">@MapText.StripCloser</button>
+        }
+        <button type="button" class="ns-button ns-button-quiet" aria-label="@MapText.StripCloseAloud" @onclick="OnClose">@MapText.StripClose</button>
+    </div>
+    <div class="ns-strip-photos" data-count="@Photos.Count" tabindex="-1" @ref="_scroller">
+        <div class="ns-strip-all" role="list" style="--ns-strip-count: @Photos.Count">
+            @foreach (var slot in _window)
+            {
+                var index = slot.Index;
+                <div class="ns-strip-cell" role="listitem" aria-posinset="@(index + 1)" aria-setsize="@Photos.Count" style="--ns-strip-at: @index" @key="index">
+                    <button type="button"
+                            class="ns-strip-photo @(index == Chosen ? "ns-strip-chosen" : null)"
+                            data-index="@index"
+                            tabindex="@(index == Stop ? 0 : -1)"
+                            aria-pressed="@(index == Chosen ? "true" : "false")"
+                            aria-label="@(slot.Asset is { } named ? PhotoText.Label(named) : "Loading")"
+                            title="@slot.Asset?.FileName"
+                            @onclick="() => ChooseAsync(index)">
+                        @if (slot.Asset is { ThumbnailKey: { } key })
+                        {
+                            <img src="@Client.GetThumbnailUrl(key)" alt="" decoding="async" draggable="false" />
+                        }
+                        else
+                        {
+                            <span class="ns-blank">@slot.Asset?.FileName</span>
+                        }
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    private const int Beside = 8;
+
+    private readonly List<PhotoSlot> _window = [];
+    private ElementReference _scroller;
+    private DotNetObjectReference<MapStrip>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _watch;
+    private PhotoPages? _of;
+    private int _counted = -1;
+    private (int First, int End) _seen = (0, 12);
+    private int _at;            // the photo that has the keyboard, or had it last
+    private int? _focus;
+    private bool _gone;
+
+    [Parameter, EditorRequired]
+    public PhotoPages Photos { get; set; } = default!;
+
+    /// <summary>The photo whose place on the map is pointed out.</summary>
+    [Parameter]
+    public int? Chosen { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnChoose { get; set; }
+
+    /// <summary>Left out where the map is as close as it goes.</summary>
+    [Parameter]
+    public EventCallback OnCloser { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    // The one photo Tab comes to. The arrow keys go on from it.
+    private int Stop => _window.Exists(slot => slot.Index == _at) ? _at : _window.Count > 0 ? Math.Max(_window[0].Index, _seen.First) : 0;
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_of, Photos))
+        {
+            (_of, _seen, _at, _counted) = (Photos, (0, 12), 0, -1);
+        }
+
+        if (_counted != Photos.Count)
+        {
+            _counted = Photos.Count;
+            _at = Math.Clamp(_at, 0, Math.Max(0, _counted - 1));
+            Look();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                _self = DotNetObjectReference.Create(this);
+                _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/NeonSift.UI/map.js");
+                _watch = await _module.InvokeAsync<IJSObjectReference>("watchStrip", _scroller, _self);
+                if (_gone)
+                {
+                    await LetGoAsync();
+                }
+            }
+
+            if (_focus is { } index && _watch is not null)
+            {
+                _focus = null;
+                await _watch.InvokeVoidAsync("focus", index);
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The page went away.
+        }
+    }
+
+    /// <summary>Puts the keyboard on a photo, wherever in the strip it is.</summary>
+    public void Focus(int index)
+    {
+        if (Photos.Count == 0)
+        {
+            return;
+        }
+
+        _focus = _at = Math.Clamp(index, 0, Photos.Count - 1);
+        if (!_window.Exists(slot => slot.Index == _at))
+        {
+            _seen = (_at, _at + Math.Max(1, _seen.End - _seen.First));
+            Look();
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Called by the browser when other photos of the strip are in view.</summary>
+    [JSInvokable]
+    public void OnSeen(int first, int end)
+    {
+        if ((first, end) != _seen && end > first && first >= 0)
+        {
+            _seen = (first, end);
+            Look();
+            StateHasChanged();
+        }
+    }
+
+    private void Look()
+    {
+        LetGoOfWindow();
+        var end = Math.Min(Photos.Count, _seen.End + Beside);
+        for (var index = Math.Clamp(_seen.First - Beside, 0, Math.Max(0, end - 1)); index < end; index++)
+        {
+            var slot = Photos.At(index);
+            slot.Changed += StateHasChanged;
+            _window.Add(slot);
+        }
+
+        foreach (var page in _window.Select(slot => slot.Index / PhotoPages.PageSize).Distinct())
+        {
+            _ = Photos.NeedAsync(page * PhotoPages.PageSize);      // never fails: it is tried again while it is looked at
+        }
+    }
+
+    private void LetGoOfWindow()
+    {
+        foreach (var slot in _window)
+        {
+            slot.Changed -= StateHasChanged;
+        }
+
+        _window.Clear();
+    }
+
+    private Task ChooseAsync(int index)
+    {
+        _at = index;
+        return OnChoose.InvokeAsync(index);
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                Focus(_at - 1);
+                break;
+            case "ArrowRight":
+                Focus(_at + 1);
+                break;
+            case "Home":
+                Focus(0);
+                break;
+            case "End":
+                Focus(Photos.Count - 1);
+                break;
+            case "Escape":
+                await OnClose.InvokeAsync();
+                break;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _gone = true;
+        LetGoOfWindow();
+        await LetGoAsync();
+        _self?.Dispose();
+    }
+
+    private async Task LetGoAsync()
+    {
+        try
+        {
+            if (_watch is { } watch)
+            {
+                _watch = null;
+                await watch.InvokeVoidAsync("dispose");
+                await watch.DisposeAsync();
+            }
+
+            if (_module is { } module)
+            {
+                _module = null;
+                await module.DisposeAsync();
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The browser is already gone.
+        }
+    }
+}

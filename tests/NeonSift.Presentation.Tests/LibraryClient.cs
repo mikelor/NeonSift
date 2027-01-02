@@ -159,9 +159,48 @@ internal sealed class LibraryClient : FakeNeonSiftClient
         // An album, camera and days are enough to tell a filtered list from the whole; the engine's own tests cover the rest.
         var day = (AssetInfo asset) => asset.CapturedAt is { } taken ? DateOnly.FromDateTime(taken) : (DateOnly?)null;
         return Assets.Where(asset => (filter?.Album is not { } album || (Albums.TryGetValue(album, out var held) && held.Contains(asset.AssetId)))
+            && (filter?.Group is not { } group || (MapGroups.Find(one => one.Id == group) is { } asked && MapHolds(asked).Contains(asset.AssetId)))
             && (filter is null || filter.Cameras.Count == 0 || filter.Cameras.Contains(asset.CameraModel ?? ""))
             && (filter?.CapturedFrom is null || day(asset) >= filter.CapturedFrom)
             && (filter?.CapturedTo is null || day(asset) <= filter.CapturedTo)).ToList();
+    }
+
+    /// <summary>Whether the map's pictures are on, and whose they are.</summary>
+    public MapSetup Map { get; set; } = new(IsOn: false, "tile.example.com", IsOwnServer: false, "© Example contributors", "https://example.com/copyright", MaxZoom: 19);
+
+    /// <summary>The groups on the map, in whatever part of it is asked for.</summary>
+    public List<MapGroup> MapGroups { get; } = [];
+
+    /// <summary>Which photos each group has, by its id.</summary>
+    public Dictionary<string, long[]> MapPhotos { get; } = [];
+
+    /// <summary>Every view of the map that was asked about.</summary>
+    public List<MapView> MapViews { get; } = [];
+
+    /// <summary>When set, what asking for the groups ends in.</summary>
+    public Exception? MapFailure { get; set; }
+
+    private long[] MapHolds(MapGroup group) => MapPhotos.GetValueOrDefault(group.Id) ?? [];
+
+    public override Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default) => Task.FromResult(Map);
+
+    public override Task<MapSetup> TurnMapOnAsync(CancellationToken cancellationToken = default) => Task.FromResult(Map = Map with { IsOn = true });
+
+    public override Task<MapSetup> TurnMapOffAsync(CancellationToken cancellationToken = default) => Task.FromResult(Map = Map with { IsOn = false });
+
+    public override Task<MapGroups> GetMapGroupsAsync(MapView view, CancellationToken cancellationToken = default)
+    {
+        MapViews.Add(view);
+        if (MapFailure is { } failure)
+        {
+            return Task.FromException<MapGroups>(failure);
+        }
+
+        List<MapGroup> groups = view.Photos is { } only
+            ? [.. MapGroups.Select(group => (group, held: MapHolds(group).Where(only.Contains).ToArray())).Where(one => one.held.Length > 0).Select(one => one.group with { Count = one.held.Length, Photos = one.held })]
+            : [.. MapGroups];
+        var placed = groups.Sum(group => group.Count);
+        return Task.FromResult(new MapGroups(groups, placed, (view.Photos?.Count ?? Assets.Count) - placed));
     }
 
     /// <summary>The filter the latest page was asked for with.</summary>
