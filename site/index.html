@@ -242,7 +242,7 @@
 </figure>
 
 <figure class="shot">
-  <img id="tour" src="assets/map-web.jpg" data-tour="assets/map-tour.webp" width="1280" height="856" alt="The map, new in version 0.3: thirteen photos of one place in the Alps spread out around it, joined to it by lines, with the groups of the places nearby behind them.">
+  <img id="tour" src="assets/map-web.jpg" data-tour="assets/map-tour.webp" data-tour-alt="A tour of the map. A group of 99 photos on a map of the world opens as a strip under the map. Zooming in on them twice takes the map to the Alps, where they come apart into places. A photo chosen in the strip gets a ring on the map where it was taken. A group of 13 opens as a web of photos around its place, and one of them is opened." width="1280" height="856" alt="The map, new in version 0.3: thirteen photos of one place in the Alps spread out around it, joined to it by lines, with the groups of the places nearby behind them.">
   <figcaption><span>The map, from version 0.3. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</span> <button type="button" id="take-tour" hidden>Play the tour</button></figcaption>
 </figure>
 
@@ -374,11 +374,12 @@
   /* The map's picture moves only when asked to, and stops when asked to. The tour is not fetched before that. */
   var tour = document.getElementById("tour"), take = document.getElementById("take-tour");
   if (!tour || !take) { return; }
-  var still = tour.getAttribute("src"), playing = false;
+  var still = tour.getAttribute("src"), stillAlt = tour.alt, playing = false;
   take.hidden = false;
   take.addEventListener("click", function () {
     playing = !playing;
     tour.src = playing ? tour.dataset.tour : still;
+    tour.alt = playing ? tour.dataset.tourAlt : stillAlt;
     take.textContent = playing ? "Stop the tour" : "Play the tour";
   });
 })();

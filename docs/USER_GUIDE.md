@@ -40,8 +40,9 @@ Five things can cross a network, each only when you turn it on:
   Your photos, their exact positions and their number are never sent. The map is off until you
   turn it on at the computer itself, and NeonSift says all this before you do. What paired
   devices look at is asked for by your computer, so they ask nobody else. The pictures are
-  kept on your computer for a while, to be shown again without asking; turning the map off
-  deletes them, and nothing more is asked for.
+  kept on your computer for a while, to be shown again without asking; with the map
+  turned off nothing more is asked for, and they are deleted. If one of them cannot be deleted at that moment, because
+  another program holds it open, say, NeonSift tries again the next time it starts.
 
 NeonSift is built on two pieces of Microsoft's software that it carries with it, the
 Windows App SDK and the Windows ML runtime. They are under Microsoft's license terms, and
@@ -226,10 +227,11 @@ list again**, so that no group is shown twice or left out.
 *From version 0.3.* **Map**, in the title bar, shows your photos where they were taken, if the
 camera or phone wrote that down. Phones do unless you turned it off; most cameras do not.
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="images/map-web.jpg">
-  <img src="images/map-tour.webp" width="960" alt="A tour of the map. A group of 99 photos on a map of the world is chosen and opens as a strip under the map. Zooming in on them twice takes the map to the Alps, where they come apart into seven places. A photo chosen in the strip gets a ring on the map where it was taken. A group of 13 opens as a web of photos around its place, and one of them is opened.">
-</picture>
+![A map of the world with a small photo at each of seven places, and how many photos were taken there](images/map-world.jpg)
+
+[Watch the tour](images/map-tour.webp), a moving picture of half a minute: a group of 99 photos opens as a strip under the map, zooming in twice
+takes it apart into places in the Alps, a photo chosen in the strip is ringed on the map, and a
+group of 13 opens as a web around its place.
 
 *The Windows app. Generated pictures, not anyone's photos. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.*
 
@@ -242,7 +244,8 @@ fetched, and your photos are in their places on an empty background; everything 
 there too.
 
 You can change your mind with **Turn on the map's pictures** and **Turn off the map's pictures**,
-which are under **Map options** in the Windows app and above the map in a browser on the computer itself. Turning them off deletes the ones kept on your computer. The map is turned on and
+which are under **Map options** in the Windows app and above the map in a browser on the computer itself. Turning them off ends all requests at once and deletes the
+ones kept on your computer; one that cannot be deleted just then is deleted the next time NeonSift starts. The map is turned on and
 off at the computer itself, for your paired devices too.
 
 ### Looking around
@@ -273,9 +276,11 @@ are only in **Photos**.
 
 ### Searching on the map
 
-The search box and the filters work on the map as they do in Photos, and it is one search: go from one
-to the other and it goes with you. A search by description puts at most 500 photos on the map, the closest
-ones. In the Windows app the folders are chosen in Photos, and the map then shows that folder.
+The search box and the filters work on the map as they do in Photos. A search puts at most 120
+photos on the map, the closest ones, as it does in Photos.
+
+In the Windows app it is one search: go from Photos to the map or back and it goes with you. On a phone or in a
+browser each of the two has its own, and choosing the other in the menu starts without one. In the Windows app the folders are chosen in Photos, and the map then shows that folder.
 
 ### Only in the Windows app
 
@@ -681,7 +686,7 @@ Explorer's address bar):
 | `map-turned-on.txt` | That the map was turned on, when, and for which server; without it the map is off |
 | `map-turned-off.txt` | That the map was turned off, when the file above could not be deleted |
 | `map-server.txt` | The map server you chose in place of OpenStreetMap's, if you did. Its address may hold a key of yours: leave this file out when you share the folder |
-| `map-tiles` | The map's pictures, which show where on the map you looked; deleted when you turn the map off |
+| `map-tiles` | The map's pictures, which show where on the map you looked; deleted when you turn the map off, or at the next start if that could not be done |
 | `map-strip-follows.txt` | That **Photos in view** is on, under the map |
 | `update-check.json` | Whether NeonSift may look for a newer version, when it last looked, and a version you said "not this version" to |
 | `lan-certificate.pfx` | The certificate other devices recognize your computer by |
