@@ -351,7 +351,7 @@ public sealed class LiveFolderTests
         await UntilAsync(() => live.Watched.Count == 1);
 
         // The watch goes with the folder to its new name; nothing is reported.
-        Directory.Move(photos, parent.Combine("Photos-old"));
+        await RenamedAsync(photos, parent.Combine("Photos-old"));
         await ListedAsync(client);
 
         // And a new folder under the old name is watched like the first was.
@@ -389,6 +389,23 @@ public sealed class LiveFolderTests
             await Task.Delay(50, timeout.Token);
         }
     }
+
+    /// <summary>
+    /// Renames a folder once Windows lets it: a photo is listed before its preview is made, and
+    /// a folder with a file open in it cannot be renamed.
+    /// </summary>
+    private static Task RenamedAsync(string from, string to) => UntilAsync(() =>
+    {
+        try
+        {
+            Directory.Move(from, to);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    });
 
     private static Task IdleAsync(IngestionHarness harness) => UntilAsync(() => !harness.Service.IsBusy);
 
