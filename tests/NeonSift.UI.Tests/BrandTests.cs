@@ -111,6 +111,17 @@ public sealed class BrandTests : UiTestContext
         Assert.Equal(Drawing(Read("src", "NeonSift.Maui", "Resources", "AppIcon", "appiconfg.svg")), Drawing(Read("src", "NeonSift.Maui", "Resources", "Splash", "splash.svg")));
     }
 
+    [Fact]
+    public void The_windows_manifest_has_the_version_the_build_has()
+    {
+        var version = System.Text.RegularExpressions.Regex.Match(Read("Directory.Build.props"), "<NeonSiftVersion>([^<]+)</NeonSiftVersion>").Groups[1].Value;
+        Assert.NotEmpty(version);
+
+        // A manifest's version always has four parts.
+        var four = string.Join('.', version.Split('.').Concat(["0", "0", "0"]).Take(4));
+        Assert.Contains($"<assemblyIdentity version=\"{four}\"", Read("src", "NeonSift.Windows", "app.manifest"), StringComparison.Ordinal);
+    }
+
     /// <summary>The d of every path, in order.</summary>
     private static string[] Shapes(string svg) =>
         [.. System.Text.RegularExpressions.Regex.Matches(svg, " d=\"([^\"]+)\"").Select(m => m.Groups[1].Value)];

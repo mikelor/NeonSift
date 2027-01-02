@@ -460,6 +460,42 @@ public sealed class EmbedStageTests
     }
 
     [Fact]
+    public async Task A_photo_made_while_the_backend_is_being_chosen_gets_to_the_model_once()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 2; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"{i}.jpg"), TestImages.Quadrants(320 + i, 240));
+        }
+
+        // Two failures are too few to give up on the model. Each photo tried twice would make four.
+        harness.Backend.BeforeImage = _ => throw new InferenceException("not today");
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            var run = harness.RunAsync(Token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            while (harness.Counts().Browsable < 2)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            await Task.Delay(100, timeout.Token);       // browsable a moment before it is handed on
+            held.Set();
+            await run.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            held.Set();
+        }
+
+        Assert.Equal((2, null), (harness.Backend.Images, harness.Embedder.Problem));
+    }
+
+    [Fact]
     public async Task Closing_while_the_backend_is_still_being_chosen_waits_for_nothing_and_lets_everyone_go()
     {
         await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
@@ -483,6 +519,113 @@ public sealed class EmbedStageTests
         // The answer that comes in after all changes nothing.
         await harness.Embedder.Choice.WaitAsync(TimeSpan.FromSeconds(30), Token);
         Assert.Equal(("none", "NeonSift is closing."), (harness.Embedder.BackendId, harness.Embedder.Problem));
+    }
+
+    [Fact]
+    public async Task A_search_that_waits_for_the_backend_is_let_go_as_soon_as_the_engine_is_told_to_close()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        using var lifetime = new Closing();
+        using var held = new ManualResetEventSlim();
+        harness.Lifetime = lifetime;
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            var search = harness.Search.SearchAsync(new SearchRequest("a lake"), Token);
+
+            // The web server stops before the services do, and waits for its requests: nobody has stopped the check yet.
+            lifetime.StopApplication();
+
+            var answer = await search.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.Equal((StatusCodes.Status503ServiceUnavailable, "NeonSift is closing."), (answer.Status, answer.Error?.Message));
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_screen_that_only_listens_hears_how_many_photos_can_be_searched_once_the_check_is_over()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 3; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"{i}.jpg"), TestImages.Quadrants(320 + i, 240));
+        }
+
+        await harness.RunAsync(Token);
+        var before = Assert.IsType<Idle>(harness.Hub.Current);
+        Assert.Equal(3, before.Searchable);
+
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            // Another model, and an NPU that takes its time. The engine answers meanwhile, with the count there was.
+            await harness.InstallModelAsync(Token, version: "2");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            await using var listening = harness.Hub.SubscribeAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            Assert.True(await listening.MoveNextAsync());
+            Assert.Equal(before, listening.Current);
+
+            // No scan is asked for and nobody asks for the status: it is said.
+            held.Set();
+            Assert.True(await listening.MoveNextAsync());
+            Assert.Equal(before with { Searchable = 0, Changes = 0 }, listening.Current);      // changes are counted from each start
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task The_resting_status_is_not_said_in_the_middle_of_a_run()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        TestImages.WriteJpeg(harness.Photos.Combine("a.jpg"), TestImages.Quadrants(320, 240));
+        using var letGo = new ManualResetEventSlim();
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Hasher.BeforeHash = _ =>
+        {
+            reading.TrySetResult();
+            letGo.Wait(TimeSpan.FromMinutes(1));
+        };
+        try
+        {
+            var run = harness.RunAsync(Token);
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+            var said = harness.Service.RefreshRestingStatusAsync(Token);
+            Assert.False(said.IsCompleted);
+
+            letGo.Set();
+            await run.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await said.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.IsType<Idle>(harness.Hub.Current);
+        }
+        finally
+        {
+            letGo.Set();
+        }
+    }
+
+    private sealed class Closing : Microsoft.Extensions.Hosting.IHostApplicationLifetime, IDisposable
+    {
+        private readonly CancellationTokenSource _stopping = new();
+
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+
+        public CancellationToken ApplicationStopping => _stopping.Token;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void StopApplication() => _stopping.Cancel();
+
+        public void Dispose() => _stopping.Dispose();
     }
 
     [Fact]

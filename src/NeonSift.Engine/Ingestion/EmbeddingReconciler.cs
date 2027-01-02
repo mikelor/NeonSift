@@ -13,9 +13,13 @@ namespace NeonSift.Engine.Ingestion;
 /// (<see cref="Embedder.Settled"/>). Otherwise it is over before the engine answers anything.
 /// </para>
 /// </summary>
-internal sealed partial class EmbeddingReconciler(CatalogDatabase database, ModelStore store, Embedder embedder, ILogger<EmbeddingReconciler> logger) : IHostedService, IDisposable
+internal sealed partial class EmbeddingReconciler(
+    CatalogDatabase database, ModelStore store, Embedder embedder, ILogger<EmbeddingReconciler> logger,
+    IngestionService? ingestion = null, IHostApplicationLifetime? lifetime = null) : IHostedService, IDisposable
 {
-    private readonly CancellationTokenSource _stopping = new();
+    // Canceled as soon as the engine is told to close, not only when this service's turn comes: the web server
+    // stops first and waits for its requests, and a search may be waiting for this.
+    private readonly CancellationTokenSource _stopping = CancellationTokenSource.CreateLinkedTokenSource(lifetime?.ApplicationStopping ?? CancellationToken.None);
     private bool _disposed;
     private Task _behind = Task.CompletedTask;
 
@@ -58,6 +62,34 @@ internal sealed partial class EmbeddingReconciler(CatalogDatabase database, Mode
         {
             // Whatever came of it: those who wait go on, and find out.
             embedder.Settle();
+        }
+
+        await SayAgainAsync(stopping).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The engine has been answering meanwhile, and may have said how many photos can be searched before this
+    /// sent some back to be embedded again. Where no scan follows, nothing else would put that right for a screen
+    /// that only listens.
+    /// </summary>
+    private async Task SayAgainAsync(CancellationToken stopping)
+    {
+        if (ingestion is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ingestion.RefreshRestingStatusAsync(stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // Closing: nobody is left to tell.
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        {
+            LogNotSaidAgain(ex);
         }
     }
 
@@ -122,6 +154,9 @@ internal sealed partial class EmbeddingReconciler(CatalogDatabase database, Mode
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The embeddings could not be checked against the model in use")]
     private partial void LogNotReconciled(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "How many photos can be searched could not be read again after the check")]
+    private partial void LogNotSaidAgain(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The search model's files could not be read to tell which model they are")]
     private partial void LogFilesUnreadable(Exception exception);
