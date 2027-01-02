@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Microsoft.Net.Http.Headers;
 using NeonSift.Contracts;
@@ -5,10 +6,11 @@ using NeonSift.Contracts;
 namespace NeonSift.Web;
 
 /// <summary>
-/// Serves thumbnails on the web host's own origin by fetching them from the engine. The
+/// Serves thumbnails and the map's pictures on the web host's own origin by fetching them from the engine. The
 /// engine listens on loopback only, so a browser on another device cannot reach it, and a
 /// page on this origin loading pictures from another would be cross-origin. The browser's
-/// cache does the rest: the engine marks thumbnails immutable and that is passed through.
+/// cache does the rest: the engine marks thumbnails immutable and that is passed through. A picture
+/// of the map it marks as one to ask about again each time, so that the map turned off at the computer is off here too.
 /// </summary>
 internal static class ThumbnailForwarder
 {
@@ -22,23 +24,44 @@ internal static class ThumbnailForwarder
     private static readonly string[] s_passThrough =
         [HeaderNames.CacheControl, HeaderNames.ETag, HeaderNames.LastModified, HeaderNames.RetryAfter];
 
+    private static readonly string[] s_thumbnails = ["image/jpeg"];
+    private static readonly string[] s_tiles = ["image/png", "image/jpeg"];
+
     public static IEndpointRouteBuilder MapThumbnails(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/thumbs/{key}", ForwardAsync);
+        routes.MapGet("/thumbs/{key}", ForwardThumbnailAsync);
+        routes.MapGet("/map/tiles/{zoom:int}/{x:int}/{y:int}", ForwardTileAsync);
         return routes;
     }
 
-    private static async Task ForwardAsync(string key, HttpContext context, IHttpClientFactory clients)
+    private static Task ForwardThumbnailAsync(string key, HttpContext context, IHttpClientFactory clients)
     {
         // The key is the only part of the request that reaches the engine's address, and only
         // in the exact form the engine hands out.
         if (!ThumbnailKeys.IsWellFormed(key))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
+            return Task.CompletedTask;
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/v1/thumbs/{key}");
+        return ForwardAsync($"api/v1/thumbs/{key}", s_thumbnails, context, clients);
+    }
+
+    private static Task ForwardTileAsync(int zoom, int x, int y, HttpContext context, IHttpClientFactory clients)
+    {
+        // Three numbers, and only those of a place on the map.
+        if (!MapTileAddress.IsOnMap(zoom, x, y))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }
+
+        return ForwardAsync(string.Create(CultureInfo.InvariantCulture, $"api/v1/map/tiles/{zoom}/{x}/{y}"), s_tiles, context, clients);
+    }
+
+    private static async Task ForwardAsync(string address, string[] kinds, HttpContext context, IHttpClientFactory clients)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
 
         // A paired device's pictures are fetched as that device, in place of this host's own
         // token, so the engine refuses them the moment the device is removed.
@@ -67,11 +90,11 @@ internal static class ThumbnailForwarder
 
         using (response)
         {
-            // 200, 304, 404 and 503 mean the same to the browser as they do here. Anything
-            // else is the engine's trouble, not something to show as a picture.
+            // 200, 304, 404 and 503 mean the same to the browser as they do here, and so does 409,
+            // the map being off. Anything else is the engine's trouble, not something to show as a picture.
             context.Response.StatusCode = response.StatusCode is
                 HttpStatusCode.OK or HttpStatusCode.NotModified or HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable
-                    or HttpStatusCode.Unauthorized
+                    or HttpStatusCode.Unauthorized or HttpStatusCode.Conflict
                     ? (int)response.StatusCode
                     : StatusCodes.Status502BadGateway;
 
@@ -85,7 +108,10 @@ internal static class ThumbnailForwarder
 
             if (response.StatusCode == HttpStatusCode.OK)
             {
-                context.Response.ContentType = "image/jpeg";
+                // Said as one of the kinds there are, whatever the engine says.
+                var kind = response.Content.Headers.ContentType?.MediaType;
+                context.Response.ContentType = kinds.Contains(kind) ? kind : kinds[0];
+                context.Response.Headers.XContentTypeOptions = "nosniff";
                 context.Response.ContentLength = response.Content.Headers.ContentLength;
                 await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
             }

@@ -71,6 +71,78 @@ public sealed class ThumbnailForwarderTests : IDisposable
         Assert.Equal((HttpMethod.Get, $"/api/v1/thumbs/{Key}", "engine.test"), (request.Method, request.Path, request.Host));
     }
 
+    [Fact]
+    public async Task A_picture_of_the_map_comes_from_the_engine_to_be_asked_about_again_each_time()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 1];
+        _engine.Respond = request =>
+        {
+            if (request.IfNoneMatch == "\"a\"")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotModified) { Headers = { ETag = new EntityTagHeaderValue("\"a\"") } };
+            }
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            response.Headers.CacheControl = CacheControlHeaderValue.Parse("private, no-cache");
+            response.Headers.ETag = new EntityTagHeaderValue("\"a\"");
+            return response;
+        };
+
+        using var response = await _browser.GetAsync("/map/tiles/12/655/1430", Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(png, await response.Content.ReadAsByteArrayAsync(Token));
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl is { Private: true, NoCache: true });
+        Assert.Equal("/api/v1/map/tiles/12/655/1430", Assert.Single(_engine.Requests).Path);
+
+        using var again = new HttpRequestMessage(HttpMethod.Get, "/map/tiles/12/655/1430");
+        again.Headers.IfNoneMatch.Add(new EntityTagHeaderValue("\"a\""));
+        using var unchanged = await _browser.SendAsync(again, Token);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+    }
+
+    [Fact]
+    public async Task That_the_map_is_off_is_passed_on_without_a_picture()
+    {
+        _engine.Respond = _ => new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("{}") };
+
+        using var response = await _browser.GetAsync("/map/tiles/0/0/0", Token);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task What_is_not_a_picture_is_never_passed_on_as_another_kind()
+    {
+        _engine.Respond = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<script>", System.Text.Encoding.UTF8, "text/html") };
+
+        using var response = await _browser.GetAsync("/map/tiles/0/0/0", Token);
+
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+    }
+
+    [Theory]
+    [InlineData("1/2/0")]
+    [InlineData("1/0/2")]
+    [InlineData("1/-1/0")]
+    [InlineData("23/0/0")]
+    [InlineData("1/0/0/0")]
+    [InlineData("1/0")]
+    [InlineData("a/0/0")]
+    [InlineData("1/0/0.png")]
+    [InlineData("1/0/..%2F..%2Froots")]
+    public async Task A_place_that_is_not_on_the_map_never_reaches_the_engine(string tile)
+    {
+        using var response = await _browser.GetAsync($"/map/tiles/{tile}", Token);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(_engine.Requests);
+    }
+
     [Theory]
     [InlineData("nonsense")]
     [InlineData("0123456789ABCDEF0123456789ABCDEF_grid")]

@@ -116,6 +116,8 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual string GetThumbnailUrl(string key) => $"thumbs/{key}";
 
+    public virtual string GetMapTileUrls() => $"map/tiles/{MapTileAddress.Pattern}";
+
     public virtual Task<LanStatus> GetLanStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new LanStatus(false, null, [], null));
 

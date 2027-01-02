@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.Logging;
 using NeonSift.Client;
@@ -6,7 +7,7 @@ using NeonSift.Contracts;
 namespace NeonSift.Maui.Services;
 
 /// <summary>
-/// Gets thumbnails and previews into the web view without the page ever holding the
+/// Gets thumbnails, previews and the map's pictures into the web view without the page ever holding the
 /// computer's address or this phone's token. The page asks for pictures at an address that
 /// does not exist (<see cref="Base"/>); the web view hands those requests to this class
 /// before they reach the network, and it fetches the picture with the app's own client,
@@ -21,9 +22,17 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
     /// </summary>
     public const string Base = "https://thumbs.neonsift.invalid/";
 
-    private static readonly Dictionary<string, string> s_headers = new()
+    /// <summary>Where the page loads the map's pictures from: the same, one folder down.</summary>
+    public const string MapBase = Base + "map/";
+
+    private static readonly Dictionary<string, string> s_headers = Headers("image/jpeg");
+
+    // Nearly all of them are. One that is a JPEG is shown all the same: a browser looks at a picture to see which kind it is.
+    private static readonly Dictionary<string, string> s_mapHeaders = Headers("image/png");
+
+    private static Dictionary<string, string> Headers(string kind) => new()
     {
-        ["Content-Type"] = "image/jpeg",
+        ["Content-Type"] = kind,
         ["X-Content-Type-Options"] = "nosniff",
 
         // Nothing of the library is kept on the phone: a picture is fetched again when it is
@@ -42,11 +51,14 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
             return;
         }
 
-        // The key is the only part of the page's request that reaches the computer, and only
+        // The key, or the three numbers of a picture of the map, is the only part of the page's request that reaches the computer, and only
         // in the exact form the engine hands out.
         args.Handled = true;
-        var key = uri[Base.Length..];
-        if (!string.Equals(args.Method, "GET", StringComparison.OrdinalIgnoreCase) || !ThumbnailKeys.IsWellFormed(key))
+        var isMap = uri.StartsWith(MapBase, StringComparison.Ordinal);
+        var address = isMap
+            ? MapTileAddress.TryRead(uri.AsSpan(MapBase.Length), out var tile) ? string.Create(CultureInfo.InvariantCulture, $"api/v1/map/tiles/{tile.Zoom}/{tile.X}/{tile.Y}") : null
+            : ThumbnailKeys.IsWellFormed(uri.AsSpan(Base.Length)) ? $"api/v1/thumbs/{uri[Base.Length..]}" : null;
+        if (!string.Equals(args.Method, "GET", StringComparison.OrdinalIgnoreCase) || address is null)
         {
             args.SetResponse(404, "Not Found");
             return;
@@ -54,17 +66,17 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
 
         // The answer's status has to be given now, before the picture is fetched. A picture
         // that cannot be fetched is an empty answer, which the page shows as a missing one.
-        args.SetResponse(200, "OK", s_headers, FetchAsync(key));
+        args.SetResponse(200, "OK", isMap ? s_mapHeaders : s_headers, FetchAsync(address));
     }
 
     // The web view gives no way to hear that the page stopped wanting a picture, so there is
     // nothing to cancel with. The whole picture is read before it is handed over: these are
     // thumbnails and previews, tens to hundreds of kilobytes.
-    private async Task<Stream?> FetchAsync(string key)
+    private async Task<Stream?> FetchAsync(string address)
     {
         try
         {
-            using var response = await connection.Client.GetAsync(new Uri($"api/v1/thumbs/{key}", UriKind.Relative)).ConfigureAwait(false);
+            using var response = await connection.Client.GetAsync(new Uri(address, UriKind.Relative)).ConfigureAwait(false);
             return response.IsSuccessStatusCode
                 ? new MemoryStream(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false))
                 : Stream.Null;

@@ -138,7 +138,8 @@ public static partial class DeviceGate
         // Pictures and the live connection reach the engine with the device's token on every
         // use, and the engine refuses a removed device there. Pages are checked here first,
         // so a removed device is shown the pairing page and not a screen full of errors.
-        return path.StartsWithSegments("/thumbs", StringComparison.Ordinal) || path.StartsWithSegments("/_blazor", StringComparison.Ordinal)
+        return path.StartsWithSegments("/thumbs", StringComparison.Ordinal) || path.StartsWithSegments("/map/tiles", StringComparison.Ordinal)
+            || path.StartsWithSegments("/_blazor", StringComparison.Ordinal)
             ? GateAnswer.Allow
             : wantsPage ? GateAnswer.AllowIfStillPaired : GateAnswer.Refuse;
     }

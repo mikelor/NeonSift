@@ -205,6 +205,12 @@ public interface INeonSiftClient
     /// <param name="key">A <see cref="AssetInfo.ThumbnailKey"/> or <see cref="AssetInfo.PreviewKey"/>.</param>
     string GetThumbnailUrl(string key);
 
+    /// <summary>
+    /// Where a page gets the map's pictures: an address with <see cref="MapTileAddress.Pattern"/> in place of the
+    /// three numbers. Always the engine, or what stands between it and the page, and never the map's server.
+    /// </summary>
+    string GetMapTileUrls();
+
     Task<IngestionStatus> GetIngestionStatusAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -24,7 +24,7 @@ public static partial class MauiProgram
 
         // The page asks for pictures at an address the web view answers itself (ThumbnailBridge).
         services.AddSingleton<INeonSiftClient>(provider =>
-            new NeonSiftHttpClient(provider.GetRequiredService<RemoteConnection>().Client, thumbnailBase: ThumbnailBridge.Base));
+            new NeonSiftHttpClient(provider.GetRequiredService<RemoteConnection>().Client, thumbnailBase: ThumbnailBridge.Base, mapTileBase: ThumbnailBridge.MapBase));
         services.AddSingleton<ThumbnailBridge>();
     }
 }
