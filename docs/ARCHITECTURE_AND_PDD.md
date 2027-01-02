@@ -35,7 +35,9 @@ Intel, AMD) can be added later without touching the rest of the system.
    OpenStreetMap's server, or one the person chose, which then sees which parts of the world are
    looked at (11.12).
 2. **Non-destructive.** NeonSift never modifies originals. Writes go to its own database, its
-   thumbnail cache, and (post-MVP, opt-in) XMP sidecars.
+   thumbnail cache, and (post-MVP, opt-in) XMP sidecars. Planned for v0.4, one more: photos
+   copied from a paired phone are written as new files into the folder the person set for that
+   phone, where nothing that is there is replaced, changed or deleted (11.15).
 3. **Useful without AI.** Cataloging, thumbnails, browse and metadata filters must work even
    if no accelerator is present or the model has not finished indexing.
 4. **Hardware-aware, not hardware-locked.** Use the NPU when it is there; degrade to CPU
@@ -348,11 +350,15 @@ release stands on the one before: albums, the map and people are all "a set of p
 in the same grid, narrowed by the same filters", so the filters and selecting several photos
 come first.
 
+On 2027-01-01, with v0.3 released, the owner put a fourth theme in front of people: photos
+copied from a paired phone to the computer. It is v0.4, and people and objects move to v0.5.
+
 | Release | Theme | In one line |
 |---|---|---|
 | v0.2 | **Find and organize** | Reach a photo by date, drive, name or camera as easily as by describing it, and keep albums |
 | v0.3 | **Map** | See and search photos by where they were taken |
-| v0.4 | **People and objects** | Name a person once, then search for "Mike on a beach" |
+| v0.4 | **Photos from your phone** | Copy photos from a paired phone into a folder on the computer, chosen by hand or as they are taken |
+| v0.5 | **People and objects** | Name a person once, then search for "Mike on a beach" |
 
 ##### v0.2 Find and organize
 
@@ -385,8 +391,8 @@ Order of work:
 6. **Stacking and live folders** (F2.2, F2.15).
 7. **The update check** (F2.20), after the features and before the release: the release is
    what the check will find.
-8. **Spikes for v0.3 and v0.4**, beside the rest: where the map comes from (11.12), and
-   which face model (11.13).
+8. **Spikes for v0.3 and for people** (then planned as v0.4, now v0.5), beside the rest:
+   where the map comes from (11.12), and which face model (11.13).
 
 F2.14 comes early because it changes what the catalog is. Until now everything in it could
 be made again from the photos; an album cannot. Two things in v0.1 work against it: removing
@@ -414,7 +420,29 @@ again is settled in 8.5, before the first album is stored.
 * The map's pictures come from OpenStreetMap's server, by way of the engine, once the person
   turns the map on (11.12, decided 2027-01-01). Principle 1 says so.
 
-##### v0.4 People and objects
+##### v0.4 Photos from your phone
+
+A paired phone copies photos to a folder on the computer, over the connection it is paired
+with. Nothing of this is built. What the owner decided on 2027-01-01, what is only proposed,
+and what is still open are in 11.15, which is the source of truth until there are issues; the
+table is the short form.
+
+| ID | Feature | Acceptance |
+|---|---|---|
+| F2.21 | **A sync folder for each paired device** | In the Windows app, **Settings**, **Devices**, each paired device has a folder that its photos are copied to, chosen there with a folder picker and nowhere else. It may be on a disk in the computer, an attached drive or a network device. No two devices have the same folder. A device with no folder can send nothing: the folder is the permission |
+| F2.22 | **Copy chosen photos** | On the phone the person selects photos and copies them to the computer. Each arrives as the file it is on the phone, byte for byte, with its name and with its position |
+| F2.23 | **Copy new photos** | A setting on the phone, off until turned on. While it is on, photos that are new on the phone are copied without being chosen, from the sources the person picked there. What counts as new is in 11.15 |
+| F2.24 | **Copies are independent** | It is a copy, one way. A photo deleted on the phone, or a phone that is no longer paired, changes nothing on the computer. A photo deleted from the sync folder changes nothing on the phone, and is not copied again by itself |
+| F2.25 | **A folder that is away** | Photos are received into a holding place on the computer and moved to the sync folder from there. While the sync folder cannot be reached, copying goes on, and the Windows app says how many photos and how much data wait to be moved. Nothing waits forever unseen, and nothing is lost when a drive is pulled during the move |
+| F2.26 | **Nothing is overwritten** | A file in the sync folder is never replaced, changed or deleted by NeonSift. A photo with the name of another gets a name of its own; one that is already here is skipped, and the person is told |
+| F2.27 | **What happened, said** | Each device's row says when it last copied, how many photos were copied, how many wait, how many were skipped as already here, and how many failed and why. The phone says the same of what it sent |
+| F2.28 | **Folders of devices that are gone** | Removing a paired device leaves its folder and its photos. The folders that were set for copying can still be seen, with the device each was for, and an entry can be taken off the list without touching a file |
+
+Not in v0.4: videos (NeonSift does not catalog them yet), copying away from the home network,
+copying from the computer to the phone, deleting from the phone what was copied, and folders by
+date inside the sync folder, which is flat.
+
+##### v0.5 People and objects
 
 * **F2.17 People** — find faces, group the ones that look alike, and let the person name a
   group. "Mike on a beach" is then a filter to Mike and a search for "on a beach". Naming is
@@ -2619,7 +2647,7 @@ public sealed record PhotoFilter(IReadOnlyList<Guid>? Volumes = null, string? Fo
 ### 9. Clients
 
 The menu is Photos and Settings, with Folders, Devices, Engine and About in a second row under
-Settings. Albums joins it later in v0.2, Map and People in v0.3 and v0.4; eight entries in
+Settings. Albums joins it later in v0.2, Map and People in v0.3 and v0.5; eight entries in
 one row would not fit a phone.
 
 * **`NeonSift.UI`** — all pages and components. Virtualized justified grid; search-as-you-type
@@ -3256,7 +3284,8 @@ rather than sitting on the critical path.
 | v0.1 | **Hardening** | 100k-asset test library; targets in 5.2 met or explicitly re-set; installer; docs. Done: released 2026-12-29. |
 | v0.2 | **Find and organize** | Every feature in the v0.2 table of 5.3 meets its acceptance; a recall figure is recorded; an existing v0.1 catalog opens and keeps its photos and embeddings. |
 | v0.3 | **Map** | Photos on the map with the grid's filters, in the Windows app, browsers and the Android app; no request to the map's server before the person turns the map on. |
-| v0.4 | **People and objects** | 11.13 decided; a named person can be searched for together with a description. |
+| v0.4 | **Photos from your phone** | Every feature in the v0.4 table of 5.3 meets its acceptance; the open parts of 11.15 are decided; a copy that is interrupted at any point ends with every photo on the computer once and whole. |
+| v0.5 | **People and objects** | 11.13 decided; a named person can be searched for together with a description. |
 
 #### 10.1 Sprint plan
 
@@ -3479,7 +3508,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      costs: each person has to make the change themselves, with an address they find.
    * *Not tried:* the Android app, a real touch screen or touchpad, Narrator, high contrast,
      x64, a real library's positions.
-13. **Which face model. Open; to be settled by a spike before v0.4.** It needs a detector and
+13. **Which face model. Open; to be settled by a spike before v0.5** (v0.4 until 2027-01-01, 5.3). It needs a detector and
    a recognizer whose weights, not only whose code, are under terms that allow
    redistribution and any use; many published face models are for research only. It must run
    on the CPU and, where there is one, the NPU, and be measured on photos of people who agreed
@@ -3589,6 +3618,128 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
        "to be settled before the switch" are still the owner's.
    * It leaves the map (11.12) without a web view on Windows, so the map there is a control of
      NeonSift's own.
+15. **Photos from a paired phone (v0.4). Partly decided 2027-01-01** (the owner), in a first
+   talk; nothing is built and there are no issues yet. Until there are, this is the source of
+   truth. Three kinds of statement are kept apart below: *decided* is the owner's, *proposed*
+   is a design that was talked through and not yet agreed line by line, and *open* is to be
+   settled in the detailed design. The features are F2.21 to F2.28 in 5.3.
+   * **Decided: what it is.**
+     * *A copy, one way, from the phone to the computer.* Neither side follows the other
+       afterwards. A photo deleted on the phone, or a phone that is no longer paired, leaves the
+       copy where it is, and cataloged if it was. A photo deleted from the sync folder leaves
+       the one on the phone alone.
+     * *Two ways to copy, and both are in v0.4.* The person selects photos on the phone and copies
+       them; and a setting on the phone, off until turned on, copies new photos without their
+       being chosen.
+     * *Photos only.* Videos may follow when NeonSift catalogs them.
+     * *On the home network only*, over the connection the phone is paired with (6.3). Nothing
+       goes by way of the internet or of anybody's server.
+     * *Which photos on the phone.* The person picks the sources that are copied from (the camera,
+       screenshots, what other apps saved), on the phone.
+   * **Decided: the sync folder.**
+     * *One for each paired device*, called the paired device's sync folder. It is set on the
+       Windows computer and nowhere else: in **Settings**, **Devices**, each device's row has a
+       button that opens a folder picker. Not from the phone, not from a browser.
+     * *It may be anywhere the computer can write:* a disk in the computer, an attached drive, a
+       network device.
+     * *No two devices share one.*
+     * *The folder is the permission.* A device that has none can send nothing. Setting it is how the
+       person at the computer allows that device to copy, and taking it away is how they stop it. This
+       is the first thing a paired device may change on the computer; everything else it may do is
+       still to look (11.14, "Who gets what").
+     * *The phone never names a path.* It sends a photo and the photo's name. Where that goes is the
+       computer's to say, and the name is cleaned there. The rule that no endpoint takes a file path
+       from a client stands.
+     * *Flat.* No folders by date inside it, for now.
+     * *It is not by that alone a folder NeonSift catalogs.* Copying puts files in it. For them to be
+       in **Photos**, the folder has to be under **Folders** as well. A checkbox where the folder is
+       set, to catalog what is copied, is wanted; and the rule may later be made simpler, so that a sync
+       folder is always cataloged. *Open:* what exactly the checkbox does, and what is said when a
+       sync folder is not cataloged, since its photos are then nowhere in NeonSift.
+   * **Decided: what NeonSift may write.** Until now it has written to no folder of photos (principle 2;
+     11.4 for volumes). From v0.4 it writes into a sync folder, and only this: new files. It never
+     replaces a file, changes one or deletes one there. A photo whose name is taken by another photo
+     gets a name of its own. `REVIEW.md` says today that writing into a photo folder is a finding; it is
+     reworded in the change that first writes one, not before.
+   * **Decided: a folder that is away.**
+     * *Photos are always received into a holding place first*, in NeonSift's data folder on the
+       computer, and moved to the sync folder from there. So a phone that is at home and charging
+       tonight copies tonight, whether or not the network drive is on. Pausing until the folder is back
+       was the other way, and was not chosen: the times Android lets an app work in the background are
+       few, and a file has to be whole and checked before it shows in the sync folder in any case.
+     * *What waits is said:* the Windows app shows, for each device, how many photos and how much data
+       wait to be moved.
+     * *What waits is not cataloged.* A photo is in NeonSift, if at all, once it is in its folder.
+     * *Proposed:* copying stops only when the computer's own disk is short of room, by a floor of free
+       space and not by a cap on what is held. The move is: copy into the sync folder under a name that
+       marks it as unfinished, check it there against its hash, give it its name, and only then let go
+       of the held copy; so a drive pulled at any point loses nothing and leaves nothing half
+       written under a photo's name.
+   * **Decided: a device that is removed.** Its folder and its photos stay. The folders that were set
+     for copying can still be seen afterwards. *Open:* where that list is, whether an entry can be taken
+     off it (which would delete no file), and what becomes of photos still held for a device when it is
+     removed.
+   * **Decided: a photo that is already here** is skipped, and the person is told: each device's row in
+     **Devices** has a status (F2.27). *Open:* what "already here" is measured against; see the rules
+     below.
+   * **Which photos are copied, and when. The center of the detailed design, and not settled.** The
+     owner: the rules have to be clear to us and to the person using it before anything is built.
+     * *Decided so far.* Chosen photos are copied because they were chosen. New photos are those that
+       came after the setting was turned on, "and maybe since the last synced photo". A photo that was
+       copied as new and then deleted from the sync folder is not copied again.
+     * *Proposed: copying new photos.* A photo counts once, when it appears in a source the person
+       picked, after the setting was turned on. "Appears" is when Android added it to the phone and not
+       when it was taken, or a picture that arrives in a message today with last year's date would never
+       be copied. The phone remembers how far it has come and does not look back, which is what keeps a
+       photo deleted on the computer from coming again.
+     * *Proposed: copying chosen photos.* Copied, unless the same content was received from this device
+       before or is already in the library; then skipped, and the phone says so.
+     * *Proposed: the computer keeps a record too*, for each device, of what it has received, by the
+       hash of the content (`ContentHash`, as for identical files, 8.5). The phone's own memory is not
+       enough: the app reinstalled or its data cleared forgets how far it came, and everything would be
+       copied again; a copy that was interrupted has to go on where it stopped; and "already here"
+       cannot be asked of the catalog when the sync folder is not cataloged. The owner has not agreed to
+       the record as such, only that the rules may need it.
+     * *Open.*
+       1. A photo deleted from the sync folder and then chosen by hand again: copied, because it was
+          asked for, or skipped as received before?
+       2. A photo edited on the phone after it was copied is other content. Is it a new photo?
+       3. The setting turned off and on again: are the photos of the time between copied?
+       4. "Already here": received from this device before, in this device's sync folder now, anywhere
+          in the catalog, or any of these?
+       5. Is the first use of "copy new photos" only what comes from then on, or is there a way to ask
+          for everything on the phone that was never copied?
+   * **Proposed: how it is sent**, so that it can be relied on. None of it is decided.
+     * *Asked before sent.* The phone names what it has by hash, and the computer answers which it
+       wants. A try that is made again sends nothing twice.
+     * *One photo to a request, and one that can go on.* A connection that drops continues at the byte it
+       stopped at.
+     * *Checked, then shown.* The computer checks the hash of what it received before the photo leaves
+       the holding place.
+     * *The file as it is.* Not made smaller, not written again; its name and the time it was taken
+       are kept.
+     * *With its position.* Android gives an app a photo with the position taken out unless the app has
+       asked for the right to it (`ACCESS_MEDIA_LOCATION`) and reads the original. Without that the map
+       (v0.3) gets nothing from copied photos. The right is asked for when copying is first used, with
+       the reason.
+     * *Within what Android allows.* Long work in the background is limited, more so from Android 14 on.
+       New photos are copied in short runs, on Wi-Fi, by Android's own scheduler for such work, and the
+       person can say that it waits for the charger. Where the person gave the app only some of their
+       photos, the app says that it sees only those.
+     * *In the engine* it is an endpoint that takes a stream, on the listener paired devices already use,
+       for a device that has a sync folder and for no other; with a limit on the size of one photo, and
+       only the kinds of file the engine reads (8.4).
+   * **Also talked of, and not in v0.4.**
+     * *The computer fetches over a cable*, with Windows' own import (`Windows.Media.Import`): nothing
+       to build on the phone, and the same would read a camera's card. Whether it works compiled ahead
+       of time is not known. A spike, if copying over the network proves less dependable than hoped.
+     * *Somebody else's sync into a cataloged folder* (Syncthing, OneDrive's camera upload) works
+       today, since NeonSift catalogs what appears in a folder. It is worth a paragraph in the user
+       guide whatever is built; OneDrive's goes by way of Microsoft's servers, which the guide would
+       have to say.
+   * **Spikes before the work is cut into issues.** Copying in the background from the MAUI app on a
+     current Android, with the app closed and the phone locked; and the endpoint in the engine as it
+     is published, with a large file and a connection cut in the middle.
 
 ### 12. What changed from v1.0 and why
 
