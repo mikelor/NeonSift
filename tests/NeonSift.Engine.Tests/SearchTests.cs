@@ -436,6 +436,21 @@ public sealed class SearchIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task A_slow_look_at_a_catalog_without_a_model_does_not_put_off_the_first_photos()
+    {
+        await using var database = Open();
+        var clock = new ManualClock { Step = TimeSpan.FromMilliseconds(100) };
+        using var index = new SearchIndex(database, clock, NullLogger<SearchIndex>.Instance);
+        Assert.Empty((await index.GetAsync(Token)).Rows);       // what the engine does when it starts
+
+        var model = await database.WriteAsync((c, t) => EmbeddingStore.EnsureActiveModel(c, t, new ModelIdentity("m", "1", 8, "files")), Token);
+        await database.WriteAsync((c, t) => EmbeddingStore.Save(c, t, Hash(1), model, Axis(0)), Token);
+        await AddAssetAsync(database, s_volumeA, "a.jpg", Hash(1));
+
+        Assert.Single((await index.GetAsync(Token)).Rows);
+    }
+
+    [Fact]
     public async Task A_first_load_that_fails_keeps_nothing_and_the_next_one_reads_everything_again()
     {
         await using var database = Open();
