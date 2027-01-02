@@ -25,7 +25,7 @@ internal sealed class LibraryClient : FakeNeonSiftClient
             : base.GetSystemInfoAsync(cancellationToken);
     }
 
-    public FolderWatching Watching { get; set; } = new(IsOn: true);
+    public FolderWatching Watching { get; set; } = new(IsOn: true, ScanEveryMinutes: 15);
 
     public int WatchingAsked { get; private set; }
 
@@ -36,7 +36,7 @@ internal sealed class LibraryClient : FakeNeonSiftClient
     }
 
     public override Task<FolderWatching> TurnFolderWatchingAsync(bool on, CancellationToken cancellationToken = default) =>
-        WatchingRefused is { } error ? throw new NeonSiftApiException(error) : Task.FromResult(Watching = new FolderWatching(on));
+        WatchingRefused is { } error ? throw new NeonSiftApiException(error) : Task.FromResult(Watching = Watching with { IsOn = on });
 
     public ApiError? WatchingRefused { get; set; }
 

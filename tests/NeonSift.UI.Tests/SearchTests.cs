@@ -397,6 +397,24 @@ public sealed class SearchResultsTests : UiTestContext
         results.Find(".ns-search-again").Click();
         results.WaitForAssertion(() => Assert.Equal(6, results.FindAll(".ns-cell").Count));
         Assert.Empty(results.FindAll(".ns-search-again"));
+
+        // Typing does not wait for the newest photos; asking for them does. The keyboard goes on to the first photo.
+        Assert.Equal([false, true], Library.Searches.Select(search => search.UpToDate));
+        results.WaitForAssertion(() => Assert.Contains(JSInterop.Invocations, call => call.Identifier == "focusCell" && Equals(call.Arguments[1], 0)));
+    }
+
+    [Fact]
+    public void An_answer_that_lacks_photos_ready_before_it_is_offered_again_with_the_answer()
+    {
+        Library.OnSearch = (request, _) => Task.FromResult(new SearchResponse(
+            [new SearchHit(LibraryClient.Photo(1), 0.9f)], request.UpToDate ? 10_300 : 10_000, 1, "m", IsBehind: !request.UpToDate));
+        Library.Statuses.Writer.TryWrite(new Idle(10_300, 10_300, 10_300));
+        var results = RenderResults(new SearchQuery("dog"));
+
+        // No other status comes after this one.
+        results.WaitForAssertion(() => Assert.Single(results.FindAll(".ns-search-again")));
+        results.Find(".ns-search-again").Click();
+        results.WaitForAssertion(() => Assert.Empty(results.FindAll(".ns-search-again")));
     }
 
     [Fact]

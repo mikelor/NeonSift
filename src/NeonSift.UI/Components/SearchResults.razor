@@ -9,7 +9,7 @@
         <div class="ns-empty">
             <h2>The engine is not answering</h2>
             <p class="ns-muted">@_error</p>
-            <button type="button" class="ns-button" @onclick="SearchAsync">Try again</button>
+            <button type="button" class="ns-button" @onclick="() => SearchAsync()">Try again</button>
         </div>
     }
     else if (_refusal is { } refusal)
@@ -36,22 +36,23 @@
             {
                 <button type="button" class="ns-button" @onclick="OnClearFilters">Clear the filters</button>
             }
+            @* There before it says anything, or a screen reader would not read it. *@
+            <p role="status">@(_catchUp.IsOffered ? SearchText.MoreReady : null)</p>
             @if (_catchUp.IsOffered)
             {
-                <p role="status">@SearchText.MoreReady</p>
-                <button type="button" class="ns-button ns-search-again" @onclick="SearchAsync">@SearchText.SearchAgain</button>
+                <button type="button" class="ns-button ns-search-again" @onclick="SearchAgainAsync">@SearchText.SearchAgain</button>
             }
         </div>
     }
     else
     {
         <div class="ns-found-line @(_searching ? "ns-found-stale" : null)">
-            <p class="ns-found-count" role="status">@(_searching ? SearchText.Searching(Query) : SearchText.Summary(_response))</p>
+            <p class="ns-found-count" role="status" title="@(_searching ? null : SearchText.Summary(_response))">@(_searching ? SearchText.Searching(Query) : SearchText.Summary(_response))</p>
             @* In this line, which has the room for it already, so that no photo moves when it is offered. *@
             <p class="ns-found-more" role="status">@(_catchUp.IsOffered && !_searching ? SearchText.MoreReady : null)</p>
             @if (_catchUp.IsOffered && !_searching)
             {
-                <button type="button" class="ns-button ns-search-again" @onclick="SearchAsync">@SearchText.SearchAgain</button>
+                <button type="button" class="ns-button ns-search-again" @onclick="SearchAgainAsync">@SearchText.SearchAgain</button>
             }
         </div>
         <div class="ns-found-grid" role="list" aria-label="Photos found, closest first">
@@ -151,9 +152,22 @@
         }
     }
 
-    private async Task SearchAsync()
+    // The button goes as soon as it is pressed, and the keyboard with it: on to the first photo, where the results are.
+    private async Task SearchAgainAsync()
     {
-        var request = _searched = Query.ToRequest();
+        if (await SearchAsync(upToDate: true) && _response is { Hits.Count: > 0 })
+        {
+            StateHasChanged();      // drawn first, or there is no photo to go to
+            await FocusAsync(0);
+        }
+    }
+
+    /// <param name="upToDate">Ask for every photo that is ready, and wait for it.</param>
+    /// <returns>Whether what it found is shown: not when it failed, or a newer search took over.</returns>
+    private async Task<bool> SearchAsync(bool upToDate = false)
+    {
+        _searched = Query.ToRequest();
+        var request = _searched with { UpToDate = upToDate };
         _open = null;
 
         // Whatever the earlier search comes back with is no longer wanted.
@@ -169,7 +183,7 @@
             var response = await Client.SearchAsync(request, running.Token);
             if (running.IsCancellationRequested)
             {
-                return;
+                return false;
             }
 
             _response = response;
@@ -178,7 +192,7 @@
         }
         catch (OperationCanceledException) when (running.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (NeonSiftApiException ex)
         {
@@ -186,7 +200,7 @@
             // taken over, its message is not this one's to write, nor is "searching" to end.
             if (running.IsCancellationRequested)
             {
-                return;
+                return false;
             }
 
             (_response, _refusal) = (null, ex.Error);
@@ -195,13 +209,14 @@
         {
             if (running.IsCancellationRequested)
             {
-                return;
+                return false;
             }
 
             (_response, _error) = (null, ex.Message);
         }
 
         _searching = false;
+        return _response is not null;
     }
 
     private async Task OnKeyAsync(int index, string key)

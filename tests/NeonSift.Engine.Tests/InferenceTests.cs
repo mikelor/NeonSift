@@ -457,9 +457,17 @@ public sealed class EmbedderTests : IDisposable
     [InlineData("0", null)]                 // kept for as long as the engine runs
     [InlineData("-1", 10.0)]
     [InlineData("soon", 10.0)]
-    [InlineData("1e300", 10.0)]
-    public void How_long_an_encoder_is_kept_can_be_set(string? setting, double? minutes) =>
-        Assert.Equal(minutes, IdleEncoders.Limit(setting)?.TotalMinutes);
+    [InlineData("NaN", 10.0)]
+    [InlineData("1440", 1440.0)]
+    [InlineData("2880", 1440.0)]            // the longest there is, and not ten minutes
+    [InlineData("1e300", 1440.0)]
+    public void How_long_an_encoder_is_kept_can_be_set(string? setting, double? minutes)
+    {
+        Assert.Equal(minutes, IdleEncoders.Limit(setting, out var asSet)?.TotalMinutes);
+
+        // The log says so when something else is used than what was set.
+        Assert.Equal(setting is not ("-1" or "soon" or "NaN" or "2880" or "1e300"), asSet);
+    }
 
     [Fact]
     public async Task Disabling_keeps_the_first_reason()
@@ -631,6 +639,26 @@ public sealed class CpuBackendLogicTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public void Dispose() => _data.Dispose();
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(DllNotFoundException))]
+    public async Task An_encoder_whose_files_cannot_be_read_is_a_load_that_failed(Type failure)
+    {
+        FakeModel.Write(Path.Combine(_data.Path, "models"));
+        var manifest = new ModelStore(new CatalogOptions(_data.Path), new ConfigurationBuilder().Build(), NullLogger<ModelStore>.Instance).Manifest!;
+        OrtEncoder Broken(string name) => new(name, () => throw (Exception)Activator.CreateInstance(failure, "no longer writable")!);
+        await using var session = new OrtSession(manifest, Broken("image.bin"), Broken("text.bin"));
+
+        var pixels = new float[3 * manifest.Image.Size * manifest.Image.Size];
+        var image = await Assert.ThrowsAsync<InferenceException>(async () => await session.EmbedImagesAsync(pixels, 1, new float[manifest.Dimensions], Token));
+        var text = await Assert.ThrowsAsync<InferenceException>(async () => await session.EmbedTextAsync(new int[manifest.Text.Length], new float[manifest.Dimensions], Token));
+
+        Assert.True(image.IsLoadFailure && text.IsLoadFailure);
+        Assert.Contains("image.bin", image.Message, StringComparison.Ordinal);
+        Assert.Contains("no longer writable", image.Message, StringComparison.Ordinal);
+    }
 
     private async Task<IEmbeddingSession> LoadAsync(int dimensions = 3, Func<string, string>? manifest = null, byte[]? imageFile = null)
     {

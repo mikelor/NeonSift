@@ -71,7 +71,7 @@ internal sealed partial class LiveFolders(
     internal IReadOnlyCollection<string> Watched => [.. _watches.Keys];
 
     /// <summary>Whether the folders are watched, and whether it is the setting that says they are not.</summary>
-    public FolderWatching State => new(!_offBySetting && !choice.IsOff, _offBySetting);
+    public FolderWatching State => new(!_offBySetting && !choice.IsOff, _offBySetting, _offBySetting ? 0 : _scanEvery.TotalMinutes);
 
     /// <summary>
     /// Keeps the person's choice and carries it out before it returns: turned off, no folder is held open
@@ -263,6 +263,13 @@ internal sealed partial class LiveFolders(
     /// <summary>Asks for a scan when one is due. Internal so tests need not wait for the timer.</summary>
     internal void Act()
     {
+        if (!ingestion.StartUpScanAsked.IsCompleted)
+        {
+            // The scan at start-up is waiting for the search index, and one from here would run beside it after all.
+            // What was seen is kept, and acted on when that scan has been asked for.
+            return;
+        }
+
         var now = time.GetTimestamp();
         var scan = _scanNow;
         _scanNow = false;

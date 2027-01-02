@@ -46,8 +46,11 @@ public static class FoldersText
         null => "",
         { IsOffBySetting: true } => "This is off because the engine was started with the setting Engine:LiveFolders=false. Folders are looked through when NeonSift starts, when a drive returns and when you choose Scan for changes.",
         { IsOn: true } => "While NeonSift is open, Windows will not rename or move a folder that holds one of these folders. Turn this off to do that without closing NeonSift.",
-        _ => "Folders are still looked through when NeonSift starts, when a drive returns, every 15 minutes and when you choose Scan for changes.",
+        { ScanEveryMinutes: > 0 and var minutes } => $"Folders are still looked through when NeonSift starts, when a drive returns, {Every(minutes)} and when you choose Scan for changes.",
+        _ => "Folders are still looked through when NeonSift starts, when a drive returns and when you choose Scan for changes.",
     };
+
+    private static string Every(double minutes) => minutes == 1 ? "every minute" : string.Create(CultureInfo.CurrentCulture, $"every {minutes:0.##} minutes");
 
     /// <summary>Whether the switch can be used: not before the engine has answered, nor where whoever started the engine decided it.</summary>
     public static bool CanSwitchWatch(FolderWatching? watching) => watching is { IsOffBySetting: false };

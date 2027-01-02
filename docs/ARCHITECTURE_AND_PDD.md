@@ -314,7 +314,8 @@ else measured at the same time:
   0.2, 3.1 and 0.2 ms for 100,000 photos of which 50,117 have a RAW behind them, where v0.2 took 5.8, 8.5 and 10.9 ms. Without pairs 0.3, 2.6 and
   0.3 ms (4.8, 6.8 and 8.9 ms). So the last page of a library of pairs no longer passes 10 ms. The first page after a write still counts.
 * **What the Windows app holds** (#291, #292), at 150% scaling, the library's own thumbnails, a 1700 by 1000 window, private memory,
-  **with the screen locked**, which may change what Windows gives back and when:
+  **with the screen locked**, which may change what Windows gives back and when. The scrolling and the map are separate runs, each from
+  a grid just opened: the map's rows have no scrolling before them, and are to be compared with the first row, not the second:
 
   | | Private memory | Working set |
   |---|---|---|
@@ -323,8 +324,9 @@ else measured at the same time:
   | After the map was zoomed in and out for half a minute | 199 to 216 MB | 274 to 292 MB |
   | Photos again, 10 to 24 seconds later | 190 to 208 MB | 264 to 283 MB |
 
-  The last 300 thumbnails add about 45 MB, not the 118 that four bytes to a pixel would make. Keeping 64 MB of them instead of 300 was tried:
-  the app held the same, with half as many kept. What the map leaves behind **is not its pictures**: a map without any left the same behind, and so did letting go of
+  Scrolling through 50 screens adds about 40 MB (36 to 45). How much of it is the 300 thumbnails kept is not known; four bytes to a pixel would
+  make 118. Keeping 64 MB of them instead of 300 was tried: the app held the same, with half as many kept. The map leaves
+  115 to 135 MB behind, and that **is not its pictures**: a map without any left the same behind, and so did letting go of
   its pictures, of its markers, and of everything on its page, though .NET had collected every picture. It does not add up: after the map was opened four
   times it was 173 to 179 MB, in a smaller window. Neither change was made. What holds it was not found, and other scalings were not measured.
 * **A cell of the grid (#293).** Selecting all with 36 cells in view takes 0.29 ms (median of 300; it was 0.33), selecting none 0.22 (0.26), and the pointer
@@ -1078,7 +1080,8 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   is pulled, and a network share raises neither.
 * **The scan at start-up waits for the search index** (v0.3.1, #285), for ten seconds at most. Both read the whole
   catalog, and the first search waits for the index (5.2). What is new in the folders is so found up to a second and a half later. A scan
-  asked for in that time does not wait.
+  a person asks for in that time does not wait. One that `LiveFolders` would ask for does: it begins to watch every folder at the
+  start, which counts as a change, and would otherwise scan two seconds later whether or not the index was read.
 * **Folders kept up to date** (v0.2, F2.15, `LiveFolders`, #153). While the engine runs,
   a scan follows by itself once changes under a watched folder have settled.
   * *A change only asks for the scan there already is.* Windows reports changes under a
@@ -1126,7 +1129,8 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
     every watch before it answers, so the folder above can be renamed at once; `POST` watches again. Both, and the `GET` that says which it is, are for the
     person at the computer: a paired device is refused, and its screen has no switch. The choice is a file in the data folder that is there only while
     watching is off (`folder-watching-off.txt`, `FolderWatchingChoice`), written before anything changes. With watching off every
-    connected folder is still scanned at start, when a drive returns, every 15 minutes and when asked. `Engine:LiveFolders=false` goes before the
+    connected folder is still scanned at start, when a drive returns, every 15 minutes and when asked. The answer says how many minutes it is
+    (`FolderWatching.ScanEveryMinutes`, 0 for none), so that the note under the switch promises only scans that come. `Engine:LiveFolders=false` goes before the
     choice: the switch is then off and cannot be used, and says why.
   * *A file still being copied* is read as it is, and may fail or be read short. When the
     copy ends its size or date changes, which is a change, and the scan that follows reads
@@ -1325,9 +1329,12 @@ As built in sprint 8 (the NPU backend):
     because the NPU is not there yet. Scanning, hashing and thumbnails do not wait. It is settled once the vectors stored have been checked against the
     model chosen (`EmbeddingReconciler`), which follows the choice.
   * *A registration that fails* ends as it did: `auto` takes the CPU and says why in `backendNote`; `qnn-htp` asked for by
-    name is the problem shown. An engine that closes meanwhile waits for what is writing to the catalog, and for nothing else.
+    name is the problem shown. An engine that closes meanwhile waits for what is writing to the catalog, and for nothing else:
+    a search that waits is let go as soon as the engine is told to close, because the web server stops first and waits for its requests.
+  * *The status is said again* once the vectors have been checked, between runs. It may have been published with the count of
+    searchable photos from before, and where no scan follows, a screen that only listens would keep that count.
 * **An encoder nobody uses is let go of** (v0.3.1, #283, `IdleEncoders`). Once a minute the engine looks whether the image or
-  the text encoder has gone unused for ten minutes (`Engine:IdleEncoderMinutes`, 0 to keep them), and if so closes its session. Not while a run is
+  the text encoder has gone unused for ten minutes (`Engine:IdleEncoderMinutes`, a day at most, 0 to keep them), and if so closes its session. Not while a run is
   under way, whatever the clock says, and never in the middle of an inference, which holds the session. The next search or
   new photo loads it again and says nothing of it. The backend stays the one that was chosen. A reload that fails is that search's error, and for a photo it is not
   the photo's fault: it is not marked as failed, and after three in a row embedding stops with the reason shown. What each holds is in 5.2.
@@ -1683,7 +1690,8 @@ As built in sprint 7 (`Search/`):
   Once it takes longer than 20 ms (185 ms at 100,000 photos) a search no longer waits: it
   answers from the rows it has and the read happens behind it, no more often than every ten
   times its own cost and at least every two seconds while searches keep coming. A photo
-  made searchable a moment ago can then be missing from one answer; a deleted one never
+  made searchable a moment ago can then be missing from one answer, which says that it may be (`IsBehind`), and a
+  search that asks for all there is (`UpToDate`) waits; a deleted one never
   appears, because hits are read from the catalog. The first load reads into a fresh block
   that is kept only when complete, and both it and the row read stop when the engine does.
   A row whose hash, volume or stored vector cannot be read is left out and counted in the
@@ -3030,7 +3038,12 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   **Search again**, in room that is there already, so nothing moves; on a phone, where the line has no such room, the button lies over the photos.
   `SearchCatchUp` in `NeonSift.Presentation` decides when: while photos are being read, once a tenth of what was searched is new, and at least 50; when
   the reading ends or is held, at any new one. It counts from what the engine says it is doing and asks for nothing. It says it once, and another search starts it
-  anew. It is not offered for a search that only names could answer. A search inside a filter is offered it too, though the new photos may all
+  anew. *An answer can be older than the status.* A large library is searched as it was last read (8.3), and a run can end while a search is being answered. The
+  engine says so with the answer (`SearchResponse.IsBehind`), and where the status has more photos than were searched, the offer comes with the answer: at rest no
+  other status follows. **Search again** sets `SearchRequest.UpToDate`, and that search waits for the index (185 ms more at 100,000 photos), so one press is
+  enough, and photos that cannot be searched at all are not offered again and again. In the Windows app the offer is not shown while photos are selected, and the
+  count is cut short for it where there is no room for both; in a browser no wider than 1250 px the button lies over the photos, as on a phone. After the press the
+  keyboard is on the first photo. It is not offered for a search that only names could answer. A search inside a filter is offered it too, though the new photos may all
   be outside the filter: the engine is not asked. **The map does not offer it:** it shares its search with Photos, where it is offered, and its markers
   would all move.
 * **The map in the Windows app** (v0.3, #250 to #257). *Map* is in the title bar, between *Albums*

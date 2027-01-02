@@ -41,6 +41,41 @@ public sealed class LiveFolderTests
     }
 
     [Fact]
+    public async Task Beginning_to_watch_does_not_scan_while_the_scan_at_start_up_waits_for_the_search_index()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var (live, watching, clock) = Live(harness);
+        using var _ = live;
+        var indexRead = new TaskCompletionSource();
+        var first = harness.Service.RequestFirstScanAsync(indexRead.Task, TimeSpan.FromMinutes(5), Token);
+
+        // Every folder watched for the first time counts as changed, and is quiet two seconds later.
+        await live.LookAsync(Token);
+        Assert.Equal(1, watching.Open);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        live.Act();
+        Assert.False(harness.Service.IsBusy);
+
+        indexRead.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.True(harness.Service.IsBusy);
+
+        // What was seen meanwhile is not forgotten: it asks for its scan now.
+        await harness.Service.StartAsync(Token);
+        try
+        {
+            await harness.Service.StartUpScanAsked.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await UntilAsync(() => harness.Service.LastRun is not null);
+            await IdleAsync(harness);
+            await ScannedAsync(harness, live);
+        }
+        finally
+        {
+            await harness.Service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public void Changes_that_never_go_quiet_are_acted_on_after_the_longest_wait_and_then_start_over()
     {
         var clock = new ManualClock();
@@ -122,8 +157,7 @@ public sealed class LiveFolderTests
         clock.Advance(LiveFolders.Quiet);
         live.Act();
         Assert.True(harness.Service.IsBusy);
-        await harness.Service.StartAsync(Token);
-        await IdleAsync(harness);
+        await StartedAsync(harness);
 
         watching.Change(harness.Photos.Path);
         live.Act();
@@ -142,12 +176,12 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, clock) = Live(harness, minutes: "15");
         watching.MayWatch = mayBeWatched;
+        Assert.Equal(15, live.State.ScanEveryMinutes);      // said, so that a screen does not promise what is not done
         await live.LookAsync(Token);
         Assert.Equal(mayBeWatched ? 1 : 0, watching.Open);
         clock.Advance(LiveFolders.Quiet);
         live.Act();     // the scan for the first watch, where there is one
-        await harness.Service.StartAsync(Token);
-        await IdleAsync(harness);
+        await StartedAsync(harness);
 
         clock.Advance(TimeSpan.FromMinutes(14));
         live.Act();
@@ -183,8 +217,7 @@ public sealed class LiveFolderTests
         await live.LookAsync(Token);
         clock.Advance(LiveFolders.Quiet);
         live.Act();
-        await harness.Service.StartAsync(Token);
-        await IdleAsync(harness);
+        await StartedAsync(harness);
 
         clock.Advance(TimeSpan.FromMinutes(minutes > 0 ? minutes : 600) - TimeSpan.FromSeconds(1));
         live.Act();
@@ -213,8 +246,7 @@ public sealed class LiveFolderTests
         await live.LookAsync(Token);
         clock.Advance(LiveFolders.Quiet);
         live.Act();
-        await harness.Service.StartAsync(Token);
-        await IdleAsync(harness);
+        await StartedAsync(harness);
 
         // Windows reports neither a change nor an error: the watch is silently on another folder.
         watching.Moved.Add(harness.Photos.Path);
@@ -259,8 +291,7 @@ public sealed class LiveFolderTests
         await live.LookAsync(Token);
         clock.Advance(LiveFolders.Quiet);
         live.Act();
-        await harness.Service.StartAsync(Token);
-        await IdleAsync(harness);
+        await StartedAsync(harness);
 
         watching.Lose(harness.Photos.Path);
         await ScannedAsync(harness, live);
@@ -306,14 +337,14 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, _) = Live(harness);
         await live.LookAsync(Token);
-        Assert.Equal(new FolderWatching(IsOn: true), live.State);
+        Assert.Equal(new FolderWatching(IsOn: true, ScanEveryMinutes: 0), live.State);
 
-        Assert.Equal(new FolderWatching(IsOn: false), await live.TurnAsync(on: false, Token));
+        Assert.Equal(new FolderWatching(IsOn: false, ScanEveryMinutes: 0), await live.TurnAsync(on: false, Token));
         Assert.Equal(0, watching.Open);
         await live.LookAsync(Token);        // the next look does not take it up again
         Assert.Equal(0, watching.Open);
 
-        Assert.Equal(new FolderWatching(IsOn: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(new FolderWatching(IsOn: true, ScanEveryMinutes: 0), await live.TurnAsync(on: true, Token));
         Assert.Equal(1, watching.Open);
     }
 
@@ -353,8 +384,8 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, _) = Live(harness, enabled: "false");
 
-        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), live.State);
-        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true, ScanEveryMinutes: 0), live.State);
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true, ScanEveryMinutes: 0), await live.TurnAsync(on: true, Token));
         Assert.Equal(0, watching.Open);
     }
 
@@ -496,6 +527,14 @@ public sealed class LiveFolderTests
             return false;
         }
     });
+
+    /// <summary>Starts the service and sees its first scan through. It is asked for a moment after the start, so "not busy" alone could be too early.</summary>
+    private static async Task StartedAsync(IngestionHarness harness)
+    {
+        await harness.Service.StartAsync(Token);
+        await harness.Service.StartUpScanAsked.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        await IdleAsync(harness);
+    }
 
     private static Task IdleAsync(IngestionHarness harness) => UntilAsync(() => !harness.Service.IsBusy);
 

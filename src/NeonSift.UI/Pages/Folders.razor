@@ -102,7 +102,7 @@
             <h2 id="ns-watch-heading">@FoldersText.WatchHeading</h2>
             <p>
                 <label>
-                    <input id="ns-watch" @key="_notTurned" type="checkbox" checked="@_watching.IsOn" disabled="@(_turning || !FoldersText.CanSwitchWatch(_watching))" aria-describedby="ns-watch-note" @onchange="TurnWatchAsync" />
+                    <input id="ns-watch" @key="_notTurned" @ref="_watchBox" type="checkbox" checked="@_watching.IsOn" disabled="@(_turning || !FoldersText.CanSwitchWatch(_watching))" aria-describedby="ns-watch-note" @onchange="TurnWatchAsync" />
                     @FoldersText.WatchAbout
                 </label>
             </p>
@@ -123,6 +123,8 @@
     private bool _turning;
     private int _notTurned;     // another number makes the box anew: one that was refused would stay as the person set it
     private string? _watchError;
+    private ElementReference _watchBox;
+    private bool _toWatchBox;
 
     /// <summary>Supplied by the host; without it the form is not offered.</summary>
     [CascadingParameter]
@@ -134,13 +136,20 @@
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             Watcher.ContentChanged += OnChanged;
             Watcher.StatusChanged += OnStatus;
             Watcher.Start();
+        }
+
+        if (_toWatchBox && !_turning)
+        {
+            // It was disabled while the engine worked, or is another box after a refusal: either way the keyboard was let go of.
+            _toWatchBox = false;
+            await _watchBox.FocusAsync();
         }
     }
 
@@ -227,6 +236,7 @@
         finally
         {
             _turning = false;
+            _toWatchBox = true;
         }
     }
 

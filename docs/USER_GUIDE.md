@@ -110,7 +110,7 @@ move a folder that one of your watched folders on a built-in disk is inside: wit
 itself, and everything in it, can be renamed and moved as always. To rename the folder
 above, turn off **Keep folders up to date** under **Settings**, **Folders**, and turn it on
 again afterwards; or close NeonSift, or add that folder instead. While it is off, NeonSift
-still looks through your folders when it starts, when a drive returns, every 15 minutes and
+still looks through your folders when it starts, when a drive returns, every 15 minutes (unless set otherwise) and
 when you choose **Scan for changes**. A paired device does not have this switch.
 
 The strip along the bottom of the window says what is going on and how many photos are

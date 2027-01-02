@@ -8,7 +8,8 @@ public sealed class SearchCatchUpTests
 {
     private readonly SearchCatchUp _catchUp = new();
 
-    private static SearchResponse Found(long searched, string? notDescribed = null) => new([], searched, 5, "model", NotDescribed: notDescribed);
+    private static SearchResponse Found(long searched, string? notDescribed = null, bool isBehind = false) =>
+        new([], searched, 5, "model", NotDescribed: notDescribed, IsBehind: isBehind);
 
     private static Processing Run(int embedded) => new(0, 0, embedded, 1000, 50, "cpu");
 
@@ -63,6 +64,45 @@ public sealed class SearchCatchUpTests
         Assert.False(_catchUp.Take(Run(0)));
         Assert.False(_catchUp.Take(Run(3)));
         Assert.True(_catchUp.Take(new Idle(5_003, 5_003, 5_003)));
+    }
+
+    [Fact]
+    public void An_answer_older_than_the_status_is_offered_again_at_once_because_nothing_more_may_be_said()
+    {
+        // A large library is searched as it was last read, which was before its last 300 photos were ready.
+        Assert.True(_catchUp.Answered(Found(10_000, isBehind: true), new Idle(10_300, 10_300, 10_300)));
+        Assert.True(_catchUp.IsOffered);
+
+        // Searched again, all of it: nothing is left to offer, whatever is said next.
+        Assert.False(_catchUp.Answered(Found(10_300), new Idle(10_300, 10_300, 10_300)));
+        Assert.False(_catchUp.Take(new Idle(10_300, 10_300, 10_300)));
+    }
+
+    [Fact]
+    public void A_run_that_ends_while_the_search_is_answered_offers_what_the_search_was_too_early_for()
+    {
+        _catchUp.Answered(Found(10_000, isBehind: true), Run(200));
+
+        Assert.True(_catchUp.Take(new Idle(10_300, 10_300, 10_300)));
+    }
+
+    [Fact]
+    public void Photos_that_can_never_be_searched_are_offered_once_at_most()
+    {
+        // Ten have no readable vector. Something else was written to the catalog, a tag say, so the answer may be behind.
+        Assert.True(_catchUp.Answered(Found(4_990, isBehind: true), new Idle(5_000, 5_000, 5_000)));
+
+        // That search waits for everything there is and is not behind, so the ten are not photos it missed.
+        Assert.False(_catchUp.Answered(Found(4_990), new Idle(5_000, 5_000, 5_000)));
+        Assert.False(_catchUp.Take(new Idle(5_000, 5_000, 5_000, Changes: 1)));
+    }
+
+    [Fact]
+    public void A_search_that_already_found_what_the_status_says_later_is_not_offered_again()
+    {
+        Assert.False(_catchUp.Answered(Found(10_300), new Idle(10_000, 10_000, 10_000)));
+
+        Assert.False(_catchUp.Take(new Idle(10_300, 10_300, 10_300)));
     }
 
     [Fact]

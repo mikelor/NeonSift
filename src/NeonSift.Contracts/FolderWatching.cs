@@ -6,4 +6,5 @@ namespace NeonSift.Contracts;
 /// Whether whoever starts the engine turned it off (<c>Engine:LiveFolders</c>). The person's own choice then
 /// waits until that is gone, and the scans every few minutes are off too.
 /// </param>
-public sealed record FolderWatching(bool IsOn, bool IsOffBySetting = false);
+/// <param name="ScanEveryMinutes">Minutes between the scans of every connected folder, watched or not; 0 for none. Null from an engine that does not say.</param>
+public sealed record FolderWatching(bool IsOn, bool IsOffBySetting = false, double? ScanEveryMinutes = null);

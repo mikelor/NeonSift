@@ -150,6 +150,12 @@ internal sealed class OrtSession(ModelManifest model, OrtEncoder image, OrtEncod
                 {
                     throw new InferenceException($"ONNX Runtime could not load {encoder.Name}: {ex.Message}", ex) { IsLoadFailure = true };
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The NPU's loader reads and writes files of its own (ContextCache). An encoder that was let go of is
+                    // loaded again in the middle of a run, where only an InferenceException is expected.
+                    throw new InferenceException($"The files of {encoder.Name} could not be read or written: {ex.Message}", ex) { IsLoadFailure = true };
+                }
             }
 
             return slot;
