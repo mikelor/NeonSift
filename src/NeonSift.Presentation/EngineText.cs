@@ -98,8 +98,22 @@ public static class EngineText
         "qnn-htp" => "Snapdragon NPU (qnn-htp)",
         "cpu" => "CPU (cpu)",
         "none" => "none",
+        SystemInfo.BackendStarting => "starting…",
         _ => id ?? "none",
     };
+
+    /// <summary>
+    /// The engine answers before it knows what it runs the model on (the NPU's software takes a moment). A
+    /// screen that shows the backend asks again after <see cref="AskAgainAfter"/> for as long as this is true.
+    /// </summary>
+    public static bool IsStarting(SystemInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return info.Backend == SystemInfo.BackendStarting;
+    }
+
+    /// <summary>How long a screen waits before it asks a starting engine again.</summary>
+    public static readonly TimeSpan AskAgainAfter = TimeSpan.FromSeconds(1);
 
     /// <summary>Camera RAW formats come one per manufacturer; a count says enough.</summary>
     public static string Formats(IReadOnlyList<string> decoders)
@@ -293,11 +307,11 @@ public static class EngineText
         ? new("This computer has a Snapdragon NPU.", "NeonSift can use it to make photos searchable more quickly. It needs Qualcomm's software, which Windows downloads.", "Set it up")
         : null;
 
-    /// <summary>Whether the NPU is what the engine runs the model on.</summary>
-    public static bool IsNpuInUse(SystemInfo info)
+    /// <summary>Whether the NPU is what the engine runs the model on; null while the engine is still finding out.</summary>
+    public static bool? IsNpuInUse(SystemInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        return info.Backend == "qnn-htp";
+        return IsStarting(info) ? null : info.Backend == "qnn-htp";
     }
 
     private static SetupLink[] ModelLinks =>

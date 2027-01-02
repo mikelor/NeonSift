@@ -153,7 +153,7 @@ else if (_error is not null)
         _setup = await Client.GetNpuSetupAsync(_gone.Token);
         if (_setup.State == NpuSetupState.Accepted)
         {
-            _inUse = (await Client.GetSystemInfoAsync(_gone.Token)).Backend == "qnn-htp";
+            _inUse = EngineText.IsNpuInUse(await Client.GetSystemInfoAsync(_gone.Token));
         }
     });
 

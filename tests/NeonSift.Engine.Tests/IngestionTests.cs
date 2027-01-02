@@ -376,4 +376,57 @@ public sealed class IngestionTests
         // The subscriber may join before or after the run starts, so only the end is certain.
         Assert.Equal(new Idle(10, 0, 0, Changes: 1), seen[^1]);
     }
+
+    [Fact]
+    public async Task The_scan_at_start_up_waits_for_the_search_index_and_one_that_is_asked_for_does_not()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var indexRead = new TaskCompletionSource();
+
+        var first = harness.Service.RequestFirstScanAsync(indexRead.Task, TimeSpan.FromMinutes(5), Token);
+        Assert.False(harness.Service.IsBusy);
+
+        harness.Service.RequestScan();
+        Assert.True(harness.Service.IsBusy);
+        Assert.False(first.IsCompleted);
+
+        indexRead.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10), Token);
+    }
+
+    [Fact]
+    public async Task The_scan_at_start_up_comes_by_itself_once_the_index_is_read()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        var indexRead = new TaskCompletionSource();
+        var first = harness.Service.RequestFirstScanAsync(indexRead.Task, TimeSpan.FromMinutes(5), Token);
+
+        indexRead.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.True(harness.Service.IsBusy);
+    }
+
+    [Fact]
+    public async Task An_index_that_takes_too_long_does_not_put_the_scan_off_for_good()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+
+        await harness.Service.RequestFirstScanAsync(new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(20), Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.True(harness.Service.IsBusy);
+    }
+
+    [Fact]
+    public async Task An_engine_that_closes_while_the_index_is_read_scans_nothing()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        using var closing = new CancellationTokenSource();
+        var first = harness.Service.RequestFirstScanAsync(new TaskCompletionSource().Task, TimeSpan.FromMinutes(5), closing.Token);
+
+        await closing.CancelAsync();
+        await first.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(harness.Service.IsBusy);
+    }
 }

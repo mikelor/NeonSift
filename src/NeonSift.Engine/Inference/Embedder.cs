@@ -1,10 +1,15 @@
 using System.Buffers;
+using NeonSift.Contracts;
 using NeonSift.Engine.Media;
 
 namespace NeonSift.Engine.Inference;
 
 /// <summary>A backend could not load or run the model. Backends raise this in place of their runtime's own exceptions.</summary>
-internal sealed class InferenceException(string message, Exception? inner = null) : Exception(message, inner);
+internal sealed class InferenceException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>The model would not load, which says nothing about the picture or the words it was wanted for.</summary>
+    public bool IsLoadFailure { get; init; }
+}
 
 /// <summary>
 /// The engine's one way to turn a picture or a piece of text into a vector: picks the
@@ -16,10 +21,13 @@ internal sealed partial class Embedder : IAsyncDisposable
     public const string BackendKey = "Engine:Backend";
     public const string NoBackend = "none";
 
+    /// <summary>What <see cref="BackendId"/> says until a backend has been chosen.</summary>
+    public const string Starting = SystemInfo.BackendStarting;
+
     private readonly ModelStore _store;
 
     // What `auto` may use, best first; one entry when a backend was asked for by name.
-    private readonly IEmbeddingBackend[] _candidates;
+    private IEmbeddingBackend[] _candidates = [];
     private IEmbeddingBackend? _backend;
     private string? _note;
     private string? _textProblem;
@@ -32,6 +40,16 @@ internal sealed partial class Embedder : IAsyncDisposable
     private string? _problem;
     private bool _disposed;
 
+    // When each encoder was last wanted. Both count as wanted when the model is loaded.
+    private readonly TimeProvider _time;
+    private long _imageUsed;
+    private long _textUsed;
+
+    // Set last, when everything the choice decides has been written: until then the properties say "starting".
+    private bool _chosen;
+    private readonly Task _choice;
+    private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <param name="loadTokenizer">
     /// Reads the tokenizer file the manifest names and returns what turns text into token
     /// ids. Left out everywhere but in tests, which have no SentencePiece file to read.
@@ -41,13 +59,51 @@ internal sealed partial class Embedder : IAsyncDisposable
         IEnumerable<IEmbeddingBackend> backends,
         IConfiguration configuration,
         ILogger<Embedder> logger,
-        Func<string, TextInput, Func<string, int[]>>? loadTokenizer = null)
+        Func<string, TextInput, Func<string, int[]>>? loadTokenizer = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _loadTokenizer = loadTokenizer ?? (static (path, text) => TextTokenizer.Load(path, text).Encode);
         _store = store;
         _logger = logger;
-        (_candidates, _problem, var passedOver) = Choose(store, [.. backends], configuration[BackendKey]);
+
+        IEmbeddingBackend[] all = [.. backends];
+        var configured = configuration[BackendKey];
+        if (store.HasManifest && all.Any(backend => backend.IsProbeSlow && (IsAuto(configured) || IsNamed(backend, configured!))))
+        {
+            _choice = Task.Run(() => ChooseBehind(all, configured));
+        }
+        else
+        {
+            Take(Choose(store, all, configured));
+            _choice = Task.CompletedTask;
+            Settle();
+        }
+    }
+
+    private void ChooseBehind(IEmbeddingBackend[] backends, string? configured)
+    {
+        try
+        {
+            Take(Choose(_store, backends, configured));
+        }
+        catch (Exception ex)
+        {
+            // A backend answers a fault in its own start-up with "not available". Whatever gets past
+            // that must not leave every search waiting for a choice that will never come.
+            LogNotChosen(ex);
+            Take(([], "What runs the search model could not be chosen. The engine's log says why.", []));
+        }
+    }
+
+    private void Take((IEmbeddingBackend[] Candidates, string? Problem, List<string> PassedOver) choice)
+    {
+        (_candidates, var problem, var passedOver) = choice;
+
+        // Switched off while the choice was being made: that reason stays.
+        Interlocked.CompareExchange(ref _problem, problem, null);
         _backend = _candidates.FirstOrDefault();
+        var store = _store;
 
         if (_backend is not null)
         {
@@ -70,13 +126,34 @@ internal sealed partial class Embedder : IAsyncDisposable
             // An unreadable manifest has been reported by the store already.
             LogNotEmbedding(_problem!, store.Directory);
         }
+
+        Volatile.Write(ref _chosen, true);
     }
+
+    /// <summary>
+    /// True while the backend is still being chosen, which the NPU's software can make take a second
+    /// (design 5.2). Nothing is ready then and nothing is wrong either.
+    /// </summary>
+    public bool IsStarting => !Volatile.Read(ref _chosen);
+
+    /// <summary>Ends when a backend has been chosen, or none can be. It never fails.</summary>
+    public Task Choice => _choice;
+
+    /// <summary>
+    /// Ends when the backend is chosen and the catalog has been brought into line with its model
+    /// (<see cref="Ingestion.EmbeddingReconciler"/>). Whatever embeds or searches waits for this first:
+    /// going on without would mean the CPU where the NPU was asked for, or another model's vectors.
+    /// </summary>
+    public Task Settled => _settled.Task;
+
+    /// <summary>Called once the start-up check is over, whatever came of it.</summary>
+    public void Settle() => _settled.TrySetResult();
 
     /// <summary>The model in use, or the one that is expected but not usable; null when no manifest could be read.</summary>
     public ModelManifest? Model => _store.Manifest;
 
-    /// <summary>The backend in use, or <see cref="NoBackend"/>.</summary>
-    public string BackendId => IsReady ? Volatile.Read(ref _backend)!.Id : NoBackend;
+    /// <summary>The backend in use, <see cref="NoBackend"/>, or <see cref="Starting"/> until it is known which.</summary>
+    public string BackendId => IsStarting ? Starting : IsReady ? Volatile.Read(ref _backend)!.Id : NoBackend;
 
     /// <summary>
     /// The backends preferred over the one in use, each with why it is not the one in use
@@ -87,20 +164,20 @@ internal sealed partial class Embedder : IAsyncDisposable
 
     /// <summary>Why nothing can be embedded, in words for a person; null when it can.</summary>
     /// <remarks>
-    /// Set in the constructor, and at most once more by <see cref="Disable"/> from a pipeline
+    /// Set when the backend is chosen, and at most once more by <see cref="Disable"/> from a pipeline
     /// worker (a compare-and-swap, so the first reason wins). Every other thread reads it
     /// here; the volatile read is what lets them see that one late write.
     /// </remarks>
     public string? Problem => Volatile.Read(ref _problem);
 
     /// <summary>True when pictures can be embedded. Text is a separate question: see <see cref="TextProblem"/>.</summary>
-    public bool IsReady => Volatile.Read(ref _backend) is not null && Problem is null;
+    public bool IsReady => !IsStarting && Volatile.Read(ref _backend) is not null && Problem is null;
 
     /// <summary>
     /// Why search text cannot be embedded although pictures can (the text encoder or the
     /// tokenizer is missing); null when it can, and when <see cref="Problem"/> says it all.
     /// </summary>
-    public string? TextProblem => Volatile.Read(ref _textProblem);
+    public string? TextProblem => IsStarting ? null : Volatile.Read(ref _textProblem);
 
     /// <summary>Length of one embedding.</summary>
     public int Dimensions => _store.Manifest?.Dimensions ?? 0;
@@ -129,6 +206,7 @@ internal sealed partial class Embedder : IAsyncDisposable
         try
         {
             ImagePreprocessor.ToTensor(image, size, pixels.AsSpan(0, length));
+            Volatile.Write(ref _imageUsed, _time.GetTimestamp());
             await session.EmbedImagesAsync(pixels.AsMemory(0, length), 1, destination, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -140,6 +218,7 @@ internal sealed partial class Embedder : IAsyncDisposable
     /// <summary>Embeds search text.</summary>
     public async ValueTask<float[]> EmbedTextAsync(string text, CancellationToken cancellationToken)
     {
+        await ChosenAsync(cancellationToken).ConfigureAwait(false);
         if (TextProblem is { } problem)
         {
             throw new InferenceException(problem);
@@ -148,12 +227,40 @@ internal sealed partial class Embedder : IAsyncDisposable
         var session = await SessionAsync(cancellationToken).ConfigureAwait(false);
         var tokenizer = await TokenizerAsync(cancellationToken).ConfigureAwait(false);
         var vector = new float[session.Dimensions];
+        Volatile.Write(ref _textUsed, _time.GetTimestamp());
         await session.EmbedTextAsync(tokenizer(text), vector, cancellationToken).ConfigureAwait(false);
         return vector;
     }
 
+    /// <summary>
+    /// Gives back the memory of an encoder that has not been used for that long. The next picture or
+    /// search loads it again, on the same backend.
+    /// </summary>
+    public async ValueTask LetGoUnusedAsync(TimeSpan unusedFor, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _session) is not { } session)
+        {
+            return;
+        }
+
+        var image = _time.GetElapsedTime(Volatile.Read(ref _imageUsed)) >= unusedFor;
+        var text = _time.GetElapsedTime(Volatile.Read(ref _textUsed)) >= unusedFor;
+        if (!image && !text)
+        {
+            return;
+        }
+
+        // One wanted between the look and this is loaded again: a delay, and nothing wrong.
+        var gone = await session.LetGoAsync(image, text, cancellationToken).ConfigureAwait(false);
+        if (gone.Image || gone.Text)
+        {
+            LogLetGo(gone is (true, true) ? "image and text encoders" : gone.Image ? "image encoder" : "text encoder", unusedFor);
+        }
+    }
+
     private async ValueTask<IEmbeddingSession> SessionAsync(CancellationToken cancellationToken)
     {
+        await ChosenAsync(cancellationToken).ConfigureAwait(false);
         if (Volatile.Read(ref _session) is { } loaded)
         {
             return loaded;
@@ -177,7 +284,9 @@ internal sealed partial class Embedder : IAsyncDisposable
                     var backend = _candidates[i];
                     try
                     {
-                        Volatile.Write(ref _session, await LoadAsync(backend, cancellationToken).ConfigureAwait(false));
+                        var session = await LoadAsync(backend, cancellationToken).ConfigureAwait(false);
+                        _imageUsed = _textUsed = _time.GetTimestamp();
+                        Volatile.Write(ref _session, session);
                         break;
                     }
                     catch (InferenceException ex) when (i + 1 < _candidates.Length)
@@ -200,6 +309,10 @@ internal sealed partial class Embedder : IAsyncDisposable
             _loading.Release();
         }
     }
+
+    // Not once embedding is switched off: the engine is closing, and the NPU's software may take half a minute.
+    private Task ChosenAsync(CancellationToken cancellationToken) =>
+        Problem is null ? _choice.WaitAsync(cancellationToken) : Task.CompletedTask;
 
     private async ValueTask<IEmbeddingSession> LoadAsync(IEmbeddingBackend backend, CancellationToken cancellationToken)
     {
@@ -265,10 +378,10 @@ internal sealed partial class Embedder : IAsyncDisposable
             return ([], store.Problem, []);
         }
 
-        var wanted = string.IsNullOrWhiteSpace(configured) ? "auto" : configured.Trim();
-        if (!wanted.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        if (!IsAuto(configured))
         {
-            var named = backends.FirstOrDefault(b => b.Id.Equals(wanted, StringComparison.OrdinalIgnoreCase));
+            var wanted = configured!.Trim();
+            var named = backends.FirstOrDefault(b => IsNamed(b, wanted));
             if (named is null)
             {
                 return ([], $"{BackendKey} asks for the backend '{wanted}', which this build does not have (it has: {string.Join(", ", backends.Select(b => b.Id))}).", []);
@@ -329,6 +442,11 @@ internal sealed partial class Embedder : IAsyncDisposable
                 : "This build has no inference backend."), []);
     }
 
+    private static bool IsAuto(string? configured) =>
+        string.IsNullOrWhiteSpace(configured) || configured.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNamed(IEmbeddingBackend backend, string configured) => backend.Id.Equals(configured.Trim(), StringComparison.OrdinalIgnoreCase);
+
     private static bool SameImageFiles(ModelManifest manifest, string one, string other) =>
         manifest.FilesFor(one)!.ImageEncoder.SequenceEqual(manifest.FilesFor(other)!.ImageEncoder);
 
@@ -369,6 +487,12 @@ internal sealed partial class Embedder : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Photos can be embedded but search text cannot: {Problem} (models folder: {Directory})")]
     private partial void LogNoText(string problem, string directory);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Let go of the {Encoders}, unused for {Limit}; loaded again when wanted")]
+    private partial void LogLetGo(string encoders, TimeSpan limit);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "No inference backend could be chosen")]
+    private partial void LogNotChosen(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Embedding is switched off until the engine restarts: {Reason}")]
     private partial void LogDisabled(string reason);

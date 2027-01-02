@@ -39,6 +39,7 @@ internal sealed partial class EmbedStage(
     private readonly Lock _verdict = new();
     private readonly List<byte[]> _undecided = [];
     private bool _hasEmbedded;
+    private int _notLoaded;
 
     private long? _modelId;
 
@@ -51,6 +52,9 @@ internal sealed partial class EmbedStage(
     // Embedding is the slowest step. Browsing must not wait for it, so its queue takes
     // whatever the thumbnail stage hands over (an id is eight bytes).
     public bool HoldsBackEarlierStages => false;
+
+    // The NPU may still be starting. A photo let past now would be left "browsable" until the next run.
+    public Task ReadyAsync(CancellationToken cancellationToken) => embedder.Settled.WaitAsync(cancellationToken);
 
     public IReadOnlyList<long> FindPending(SqliteConnection connection) =>
         embedder.IsReady && throttle.Current.Pace != EmbedPace.Held ? EmbeddingStore.ListAwaitingEmbedding(connection) : [];
@@ -145,13 +149,19 @@ internal sealed partial class EmbedStage(
                 bool blamePhoto, giveUp;
                 lock (_verdict)
                 {
-                    blamePhoto = _hasEmbedded;
-                    if (!blamePhoto)
+                    // An encoder is let go of when it is not used and loaded again, so it can fail to load after
+                    // many photos have gone well. That is no photo's doing, and a later success does not make it so.
+                    blamePhoto = _hasEmbedded && !ex.IsLoadFailure;
+                    if (ex.IsLoadFailure)
+                    {
+                        _notLoaded++;
+                    }
+                    else if (!blamePhoto)
                     {
                         _undecided.Add(hash);
                     }
 
-                    giveUp = !blamePhoto && _undecided.Count >= FailuresBeforeGivingUp;
+                    giveUp = !blamePhoto && _undecided.Count + _notLoaded >= FailuresBeforeGivingUp;
                 }
 
                 LogInferenceFailed(ex, asset.AssetId);
@@ -174,6 +184,7 @@ internal sealed partial class EmbedStage(
             lock (_verdict)
             {
                 _hasEmbedded = true;
+                _notLoaded = 0;
                 blamed = [.. _undecided];
                 _undecided.Clear();
             }

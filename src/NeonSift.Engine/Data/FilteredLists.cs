@@ -7,6 +7,7 @@ namespace NeonSift.Engine.Data;
 /// Pages of a filtered library. Which photos pass a filter, and how many, takes a pass over an
 /// index; scrolling then asks for page after page of the same answer. So the ids that passed
 /// are kept for the last few filters, until the catalog is written to, and a page is a lookup.
+/// Of the whole library only the number of photos is kept: its pages are read in order from an index.
 /// </summary>
 internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? places = null)
 {
@@ -22,12 +23,18 @@ internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? place
     internal const int KeptByPlace = 2;
 
     private readonly Lock _gate = new();
+    private WholeLibrary? _whole;
     private readonly LinkedList<(PhotoFilter Filter, long Version, long[] Ids)> _lists = [];
 
     /// <summary>One page, and how many photos the filter lets through.</summary>
     /// <param name="filter">Already through <see cref="PhotoFilterRules.Normalize"/>.</param>
     public (List<AssetListing> Rows, long Total) Page(SqliteConnection connection, PhotoFilter filter, int skip, int take)
     {
+        if (filter == PhotoFilter.None)
+        {
+            return WholePage(connection, skip, take);
+        }
+
         var ids = Ids(connection, filter);
         var page = ids.AsSpan(Math.Min(skip, ids.Length), Math.Min(take, Math.Max(0, ids.Length - skip))).ToArray();
         var found = AssetStore.GetListings(connection, page);
@@ -36,6 +43,29 @@ internal sealed class FilteredLists(CatalogDatabase database, PhotoPlaces? place
 
     /// <summary>The identifiers of a stretch of what the filter lets through, in the order of its pages, and how many there are in all.</summary>
     public long[] All(SqliteConnection connection, PhotoFilter filter) => Ids(connection, filter);
+
+    // Counting passes over every photo, and so does reaching a page far down the list. Neither is done while
+    // nothing has changed: the count is kept, and with it a page past the middle is read from the other end.
+    private (List<AssetListing> Rows, long Total) WholePage(SqliteConnection connection, int skip, int take)
+    {
+        var version = database.WriteVersion;
+        if (Volatile.Read(ref _whole) is { } known && known.Version == version)
+        {
+            var page = AssetStore.List(connection, skip, take, known.Photos, null);
+            if (database.WriteVersion == version)
+            {
+                return (page, known.Photos);
+            }
+        }
+
+        // Written to since: the count and the page are of one moment, or a page read from the end would be another one.
+        using var moment = connection.BeginTransaction(deferred: true);
+        var photos = AssetStore.CountAll(connection, moment);
+        Volatile.Write(ref _whole, new WholeLibrary(version, photos));
+        return (AssetStore.List(connection, skip, take, photos, moment), photos);
+    }
+
+    private sealed record WholeLibrary(long Version, long Photos);
 
     private long[] Ids(SqliteConnection connection, PhotoFilter filter)
     {

@@ -24,12 +24,16 @@ internal sealed partial class IngestionService(
     EmbedThrottle throttle,
     TimeProvider time,
     IConfiguration configuration,
-    ILogger<IngestionService> logger) : BackgroundService
+    ILogger<IngestionService> logger,
+    Search.SearchIndexWarmup? searchIndex = null) : BackgroundService
 {
     public const string ScanOnStartupKey = "Engine:ScanOnStartup";
 
     private const int QueueCapacity = 256;
     private static readonly TimeSpan s_statusInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The longest the scan at start-up waits for the search index to be read.</summary>
+    private static readonly TimeSpan s_longestBehindIndex = TimeSpan.FromSeconds(10);
 
     private readonly IPipelineStage[] _stages = [.. stages];
     private readonly SemaphoreSlim _oneRun = new(1, 1);
@@ -180,10 +184,9 @@ internal sealed partial class IngestionService(
         hub.Publish(ReadIdle());
 
         var scanOnStartup = !string.Equals(configuration[ScanOnStartupKey], "false", StringComparison.OrdinalIgnoreCase);
-        if (scanOnStartup && database.Read(connection => VolumeStore.ListRoots(connection)).Count > 0)
-        {
-            RequestScan();
-        }
+        var first = scanOnStartup && database.Read(connection => VolumeStore.ListRoots(connection)).Count > 0
+            ? RequestFirstScanAsync(searchIndex?.ExecuteTask ?? Task.CompletedTask, s_longestBehindIndex, stoppingToken)
+            : Task.CompletedTask;
 
         try
         {
@@ -209,6 +212,31 @@ internal sealed partial class IngestionService(
         {
             // Normal shutdown.
         }
+
+        await first.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The scan at start-up, once the search index has been read: both read the whole catalog, and side by side the
+    /// index took a fifth longer, which the first search waits for (design 5.2). A scan asked for meanwhile does not wait.
+    /// Internal so tests need no library to read.
+    /// </summary>
+    internal async Task RequestFirstScanAsync(Task indexRead, TimeSpan longest, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await indexRead.WaitAsync(longest, time, stoppingToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A catalog on a slow disk: what is new in the folders is not put off any longer.
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        RequestScan();
     }
 
     public override void Dispose()
@@ -293,6 +321,7 @@ internal sealed partial class IngestionService(
                 ? Task.CompletedTask
                 : Guarded(run, async () =>
                 {
+                    await stage.ReadyAsync(cancellationToken).ConfigureAwait(false);
                     foreach (var assetId in database.Read(stage.FindPending))
                     {
                         counters.AddQueued();
@@ -308,6 +337,7 @@ internal sealed partial class IngestionService(
 
             var workers = Task.WhenAll(Enumerable.Range(0, stage.Concurrency).Select(_ => Guarded(run, async () =>
             {
+                await stage.ReadyAsync(cancellationToken).ConfigureAwait(false);
                 await foreach (var assetId in input.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var next = await stage.ProcessAsync(assetId, context, cancellationToken).ConfigureAwait(false);
@@ -374,7 +404,7 @@ internal sealed partial class IngestionService(
                         counters.Hashed, counters.Thumbnailed, counters.Embedded,
                         Math.Max(0, counters.Queued - counters.Processed),
                         seconds > 0 ? Math.Round(counters.Finished / seconds, 1) : 0,
-                        embedder.BackendId,
+                        embedder.IsStarting ? Embedder.NoBackend : embedder.BackendId,
                         embedder.IsReady ? throttle.Current.Reason : null));
                 }
             }

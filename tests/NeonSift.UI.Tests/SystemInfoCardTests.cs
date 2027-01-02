@@ -26,6 +26,19 @@ public sealed class SystemInfoCardTests : BunitContext
     }
 
     [Fact]
+    public void Asks_again_until_the_engine_knows_what_it_runs_on()
+    {
+        var asked = 0;
+        Services.AddSingleton<INeonSiftClient>(new StubClient(() => Task.FromResult(new SystemInfo(
+            "1.2.3", "Windows 11", "Arm64", ".NET 11", true, ++asked < 3 ? SystemInfo.BackendStarting : "qnn-htp", ["jpeg"], DateTimeOffset.UtcNow))));
+
+        var card = Render<SystemInfoCard>(parameters => parameters.Add(p => p.AskAgainAfter, TimeSpan.FromMilliseconds(5)));
+
+        card.WaitForAssertion(() => Assert.Contains("Snapdragon NPU (qnn-htp)", card.Markup, StringComparison.Ordinal), TimeSpan.FromSeconds(10));
+        Assert.Equal(3, asked);
+    }
+
+    [Fact]
     public void Names_the_search_model_and_says_why_when_photos_cannot_be_made_searchable()
     {
         var info = new SystemInfo(

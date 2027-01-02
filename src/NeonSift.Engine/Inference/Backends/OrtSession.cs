@@ -148,7 +148,7 @@ internal sealed class OrtSession(ModelManifest model, OrtEncoder image, OrtEncod
                 }
                 catch (Exception ex) when (IsRuntimeFailure(ex))
                 {
-                    throw new InferenceException($"ONNX Runtime could not load {encoder.Name}: {ex.Message}", ex);
+                    throw new InferenceException($"ONNX Runtime could not load {encoder.Name}: {ex.Message}", ex) { IsLoadFailure = true };
                 }
             }
 
@@ -164,6 +164,31 @@ internal sealed class OrtSession(ModelManifest model, OrtEncoder image, OrtEncod
     internal static bool IsRuntimeFailure(Exception exception) => exception is
         OnnxRuntimeException or DllNotFoundException or BadImageFormatException or
         EntryPointNotFoundException or TypeInitializationException;
+
+    public async ValueTask<(bool Image, bool Text)> LetGoAsync(bool image, bool text, CancellationToken cancellationToken)
+    {
+        // With the turn taken no inference is running, and none begins with an encoder that is being closed.
+        await _oneAtATime.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_gate)
+            {
+                return _disposed ? (false, false) : (image && Close(ref _image), text && Close(ref _text));
+            }
+        }
+        finally
+        {
+            _oneAtATime.Release();
+        }
+
+        static bool Close(ref InferenceSession? slot)
+        {
+            var session = slot;
+            slot = null;
+            session?.Dispose();
+            return session is not null;
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

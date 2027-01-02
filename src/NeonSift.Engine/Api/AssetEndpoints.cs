@@ -44,9 +44,7 @@ internal static class AssetEndpoints
         var mounts = await volumes.GetMountsAsync(cancellationToken);
         var (rows, total, behind) = database.Read(connection =>
         {
-            var (page, all) = filter == PhotoFilter.None
-                ? (AssetStore.List(connection, skip, take), AssetStore.CountAll(connection))
-                : filtered.Page(connection, filter, skip, take);
+            var (page, all) = filtered.Page(connection, filter, skip, take);
             return (page, all, PairStore.FilesBehind(connection, [.. page.Select(row => row.AssetId)]));
         });
 

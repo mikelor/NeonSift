@@ -467,8 +467,16 @@ internal static class AssetStore
     }
 
     /// <summary>A page of the catalog, newest first. Assets without a capture time sort by when they were first seen.</summary>
-    public static List<AssetListing> List(SqliteConnection connection, int skip, int take)
+    public static List<AssetListing> List(SqliteConnection connection, int skip, int take) => List(connection, skip, take, long.MaxValue, null);
+
+    /// <param name="total">How many photos the list has, when that is known: a page in its second half is then read from the end, which passes over fewer.</param>
+    public static List<AssetListing> List(SqliteConnection connection, int skip, int take, long total, SqliteTransaction? transaction)
     {
+        var end = Math.Min((long)skip + take, total);
+        var fromEnd = total != long.MaxValue && total - end < skip;
+        var (first, length) = fromEnd ? (total - end, Math.Max(0, end - skip)) : (skip, take);
+        var order = fromEnd ? "ASC" : "DESC";
+
         // The ORDER BY and the WHERE must stay word for word what IX_Assets_Browse indexes, or
         // every page sorts the whole table.
         using var command = connection.Command(
@@ -476,15 +484,20 @@ internal static class AssetStore
             SELECT {ListingColumns}
             FROM Assets
             WHERE {PairStore.Shown}
-            ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC
+            ORDER BY COALESCE(CapturedAt, FirstSeenUtc) {order}, AssetId {order}
             LIMIT @take OFFSET @skip;
-            """);
-        using var reader = command.With("@take", take).With("@skip", skip).ExecuteReader();
+            """, transaction);
+        using var reader = command.With("@take", length).With("@skip", first).ExecuteReader();
 
         var assets = new List<AssetListing>();
         while (reader.Read())
         {
             assets.Add(ReadListing(reader));
+        }
+
+        if (fromEnd)
+        {
+            assets.Reverse();
         }
 
         return assets;

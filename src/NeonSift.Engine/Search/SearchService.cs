@@ -232,6 +232,10 @@ internal sealed partial class SearchService(
             return SearchOutcome.Refused(StatusCodes.Status400BadRequest, "invalid_query", "The lowest score must be a number.");
         }
 
+        // Which model is in use, and which photos are searchable with it, is settled first. The NPU can
+        // still be starting; a search then waits and does not go to the CPU instead.
+        await embedder.Settled.WaitAsync(cancellationToken).ConfigureAwait(false);
+
         IndexSnapshot snapshot;
         try
         {

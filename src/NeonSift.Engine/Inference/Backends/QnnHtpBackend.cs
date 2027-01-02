@@ -61,6 +61,9 @@ internal sealed partial class QnnHtpBackend : IEmbeddingBackend
 
     public BackendAvailability Probe() => _availability.Value;
 
+    /// <summary>Only when there is something to register: Windows is asked for the software and ONNX Runtime loads it, close to a second.</summary>
+    public bool IsProbeSlow => !_availability.IsValueCreated && _provider.WhyNotOffered is null && _consent.AcceptedAt() is not null;
+
     private BackendAvailability ProbeOnce()
     {
         if (_provider.WhyNotOffered is { } why)

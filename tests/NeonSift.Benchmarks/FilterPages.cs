@@ -60,11 +60,12 @@ internal static class FilterPages
                 Console.WriteLine($"{name,-26}{total,8:N0}{Page(null, 0),16}{Page(kept, 0),16}{Page(kept, total / 2),16}{Page(kept, Math.Max(0, total - 100)),16}");
             }
 
+            var whole = new FilteredLists(database);
             Console.WriteLine($"{"no filter",-26}{count,8:N0}{"",16}{Unfiltered(0),16}{Unfiltered(count / 2),16}{Unfiltered(count - 100),16}");
             Console.WriteLine($"cameras and file types: {Time(() => database.Read(AssetStore.ListFilterChoices))}");
             Console.WriteLine($"folders inside a folder: {Time(() => database.Read(c => AssetStore.ListSubfolders(c, volume, @"Users\someone\Pictures")))}");
 
-            string Unfiltered(int skip) => Time(() => database.Read(c => (AssetStore.List(c, skip, 100), AssetStore.CountAll(c))));
+            string Unfiltered(int skip) => Time(() => database.Read(c => whole.Page(c, PhotoFilter.None, skip, 100)));
         }
         finally
         {

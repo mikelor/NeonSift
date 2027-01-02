@@ -91,10 +91,20 @@ internal sealed class IngestionHarness : IAsyncDisposable
     {
         await Embedder.DisposeAsync();
         Build();
-        await new EmbeddingReconciler(Database, _models, Embedder, NullLogger<EmbeddingReconciler>.Instance).StartAsync(cancellationToken);
+        if (Reconciler is { } before)
+        {
+            await before.StopAsync(cancellationToken);
+            before.Dispose();
+        }
+
+        Reconciler = new EmbeddingReconciler(Database, _models, Embedder, NullLogger<EmbeddingReconciler>.Instance);
+        await Reconciler.StartAsync(cancellationToken);
     }
 
     public FakeBackend Backend { get; } = new();
+
+    /// <summary>The start-up check, once a model has been installed.</summary>
+    public EmbeddingReconciler? Reconciler { get; private set; }
 
     /// <summary>What the machine says about its power and heat. Change it with <see cref="SetPower"/>.</summary>
     public FakePower Power { get; } = new();
@@ -202,6 +212,12 @@ internal sealed class IngestionHarness : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Reconciler is { } reconciler)
+        {
+            await reconciler.StopAsync(CancellationToken.None);
+            reconciler.Dispose();
+        }
+
         Service.Dispose();
         Index.Dispose();
         await Embedder.DisposeAsync();

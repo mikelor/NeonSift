@@ -31,8 +31,12 @@ internal sealed class FakeNpuProvider : INpuProvider
         return Install(progress, cancellationToken);
     }
 
+    /// <summary>While set, registering waits here. Set it free to go on.</summary>
+    public ManualResetEventSlim? RegisterHeld { get; set; }
+
     public string? Register()
     {
+        RegisterHeld?.Wait(TimeSpan.FromMinutes(1));
         Interlocked.Increment(ref _registrations);
         IsRegistered = RegisterProblem is null;
         return RegisterProblem;
