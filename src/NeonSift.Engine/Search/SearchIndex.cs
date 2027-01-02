@@ -146,7 +146,9 @@ internal sealed partial class SearchIndex(
 
         // Reading every vector says nothing about what the next look at the rows will cost,
         // so a full load holds nothing back: the look after it is always taken, and measured.
-        Volatile.Write(ref _rowsCostTicks, all ? 0 : _lastCost.Ticks);
+        // Nor does a look that found no model: at start-up it can be slow for reasons of its own,
+        // and the first photos would be missing from the searches after it.
+        Volatile.Write(ref _rowsCostTicks, all || ReferenceEquals(snapshot, IndexSnapshot.Empty) ? 0 : _lastCost.Ticks);
         Volatile.Write(ref _refreshedAt, time.GetTimestamp());
         Volatile.Write(ref _seenVersion, version);
         Volatile.Write(ref _snapshot, snapshot);
