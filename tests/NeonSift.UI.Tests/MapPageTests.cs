@@ -524,10 +524,10 @@ public sealed class MapPageTests : UiTestContext
         JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");                  // nothing was pressed
 
         page.FindAll(".ns-map-panel button").Single(button => button.TextContent == MapText.No).Click();
-        Focused(1, page.Find(".ns-map-word button"));
+        await Soon(() => Focused(1, page.Find(".ns-map-word button")));
 
         page.Find(".ns-map-word button").Click();
-        Focused(2, page.Find(".ns-map-panel"));                                         // the question, and not its yes
+        await Soon(() => Focused(2, page.Find(".ns-map-panel")));                                         // the question, and not its yes
 
         page.Find(".ns-map-panel .ns-button-primary").Click();
         var map = (ElementReference)_script.Invocations["create"][0].Arguments[0]!;     // drawn again since, bUnit no longer knows it by its element
@@ -614,11 +614,12 @@ public sealed class MapStripTests : UiTestContext
         await strip.InvokeAsync(() => strip.Instance.OnSeen(4000, 4010));
         Assert.Equal("4000", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
 
-        strip.Find("section").KeyDown("ArrowRight");
+        // Waited for: a page of photos that comes meanwhile has the key come after it.
+        await strip.Find("section").KeyDownAsync("ArrowRight");
         Assert.Equal("4001", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
 
-        strip.Find("[data-index='4005']").Focus();
-        strip.Find("section").KeyDown("ArrowLeft");
+        await strip.Find("[data-index='4005']").FocusAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        await strip.Find("section").KeyDownAsync("ArrowLeft");
         Assert.Equal("4004", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
     }
 
@@ -628,10 +629,10 @@ public sealed class MapStripTests : UiTestContext
         var strip = await Strip(200);
         Assert.Equal("0", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
 
-        strip.Find("section").KeyDown("ArrowRight");
+        await strip.Find("section").KeyDownAsync("ArrowRight");
         Assert.Equal("1", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
 
-        strip.Find("section").KeyDown("End");
+        await strip.Find("section").KeyDownAsync("End");
         Assert.Equal("199", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
     }
 }
