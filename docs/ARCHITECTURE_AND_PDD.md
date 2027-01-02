@@ -481,8 +481,9 @@ again is settled in 8.5, before the first album is stored.
   source takes longer to settle: they need no network.
 * **How photos show on the map** (decided by the owner, 2027-01-01, after trying it in `spikes/Map`).
   One photo is its own thumbnail, and choosing it opens the photo. Photos close together are a
-  group: one of them as the cover, with the count. A group of up to 22 opens as a web of its photos
-  around it; a larger one opens as a strip under the map. A marker's count is the count it opens.
+  group: one of them as the cover, with the count. A group opens as a web of its photos around it, at most
+  22 places. When there are more photos than places, the last place is a stack labeled +N that opens all of
+  them in a strip under the map. A marker's count is the count it opens. (v0.3.0 opened a group of more than 22 in the strip at once: #300.)
 * The map's pictures come from OpenStreetMap's server, by way of the engine, once the person
   turns the map on (11.12, decided 2027-01-01). Principle 1 says so.
 
@@ -2843,7 +2844,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   model says that search is not ready, and *Show all photos* brings them back. The search
   model is offered over the photos, *Get it* goes to its card under Settings, Engine, and
   Folders, Devices and About each show what they are for; the check downloads nothing and
-  turns no access on. On the map it opens one photo, a web and a strip, without the map's pictures. CI runs it on ARM64 and x64.
+  turns no access on. On the map it opens one photo, a web, and a web with a stack and from it the strip, without the map's pictures. CI runs it on ARM64 and x64.
 * **A resource taken by its name cannot be cast to its type once compiled ahead of time.**
   `(Storyboard)Resources["…"]` works in an ordinary build and ends the native app as it starts.
   Resources are named in the XAML (`x:Name`), or used from a visual state.
@@ -3073,13 +3074,17 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *A marker is a photo* (`MapMarker`), 60 units wide. A group shows its newest photo, or the best match of a
     search, with a second sheet looking out from behind it and its count. A screen reader is told how many
     photos and where. The thumbnails are the ones the grid keeps, fetched by the same code (`PicturePlace`).
-  * *Choosing one photo* opens it. *Choosing a group* depends on how many photos are in it (`MapWeb`): up to 22
-    are a web around it, which the map moves for so that all of it is in view; more are a strip under the map
-    (`MapStrip`), which makes only the cells near those in view. Where there is no room for the web, in a low window or where the world
-    ends, or while the question about the map is asked, the strip is used for any number. Choosing the group again closes either, and so do Esc and a new search; a web also
-    closes with a zoom, a click on the map, when its middle is moved out of view, and when the window gets too small for it. The
-    other markers are dimmed while a web is open, and not in high contrast. What a choice comes to is in `MapChoice`. A group that
-    gets more than 22 photos while it is open goes from the web to the strip, and one that gets fewer the other way.
+  * *Choosing one photo* opens it. *Choosing a group* spreads its photos around it as a web (`MapWeb`), which the map moves for so that
+    all of it is in view. It has as many places as there is room for: 22 in two rings, 12 or 8 in one, and where the map is too low or too
+    narrow for that, or the world ends, rows with the group in the middle, down to two places. A group with no more photos than that is shown whole.
+    Otherwise the last place is a stack, which looks like a group's marker and says how many photos it stands for (**+16**; to a screen reader
+    "16 more photos. Open all 37 photos."). Choosing it opens the strip under the map (`MapStrip`) with all of the group's photos; the strip makes
+    only the cells near those in view. Without room for two places, and while the question about the map is asked, a group opens in the strip at once.
+  * *A photo opened from a web* is followed by all of the group's, also those the stack stands for. Closing one of those goes back to the stack.
+  * *Closing.* Choosing the group again closes the web or the strip, and so do Esc and a new search; a web also
+    closes with a zoom, a click on the map, when its middle is moved out of view, and when the window gets too small for any. One that no longer fits is laid out anew with fewer photos. The
+    other markers are dimmed while a web is open, and not in high contrast. What a choice comes to is in `MapChoice`. A web whose
+    group gets more photos, or fewer, while it is open is laid out anew when they need another number of places; the strip stays the strip.
   * *In the strip* the first choice of a photo rings its place on the map and the second opens it, which a
     line over it says. *Zoom in on these* goes closer until all of the group is in view: choosing a group no longer does that. It is not
     offered when the map is as close as it goes.
@@ -3131,7 +3136,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *Whether the map is on* can fail to be had while the photos come. The page then says so and asks again every five seconds.
   * *The keyboard.* Markers are drawn half a window past the edges, for dragging; those out of view are `inert`, so neither Tab nor a screen reader comes to them.
     After an answer about the pictures the keyboard goes to what took the place of the button, and to the question itself, not to its yes.
-  * *A small screen.* A web that does not fit is a strip, for any number of photos: on a phone held upright up to 8 are a web. When the strip
+  * *A small screen.* On a phone held upright a web has 8 places, and on its side it is in rows. When the phone is turned, the web is laid out anew. When the strip
     takes its room from the map, the group it is of is brought back into view.
   * *Checked* in Chromium at 1024 by 768 and, as a phone, 360 by 740, with 247 made-up photos and a tile server on the same computer: the question, both answers, a
     web, a strip, a photo opened from each and Back, a server that refused and gave pictures out again, the map turned off and on

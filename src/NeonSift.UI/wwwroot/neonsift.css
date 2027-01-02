@@ -201,7 +201,8 @@ a { color: inherit; }
 .ns-map-marker:hover { border-color: var(--ns-neon); }
 .ns-map-marker:focus-visible { outline: 3px solid var(--ns-neon); outline-offset: 2px; z-index: 1; }
 .ns-map-web { position: absolute; }
-.ns-map-web svg { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+/* Leaflet lifts every drawing on its map over the markers; the threads go under the photos. */
+.ns-map .ns-map-web svg { z-index: 0; position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .ns-map-web line { stroke: var(--ns-neon); stroke-width: 2; }
 .ns-map-web-open .ns-map-place > .ns-map-marker { opacity: .35; }
 .ns-map-web-open .ns-map-place > .ns-map-marker:focus-visible { opacity: 1; }

@@ -51,7 +51,6 @@ public sealed partial class MapPage : UserControl
     private int _unfilled;              // how often in a row they could not be
     private bool _here = true;          // this screen is the one that is shown, whatever lies over its map
     private bool _tagged;               // tags were changed in the grid over the map
-    private int _shown;                 // how many photos it had when it was opened: more, or fewer, may open the other way
     private readonly MapChoice _choice = new(TimeProvider.System);
     private GridLead? _lead;
 
@@ -102,6 +101,13 @@ public sealed partial class MapPage : UserControl
         Map.WebChanged += OnWeb;
         Map.Chosen += group => _ = ChooseAsync(group);
         Map.PhotoChosen += index => View(_list, index, BackToGroup);
+        Map.MoreChosen += group =>
+        {
+            if (_list is { } list)
+            {
+                Watch(ShowInStripAsync(group, list, 0, choose: false, keyboard: true), "All photos of a group could not be shown");
+            }
+        };
         Map.PictureCame += OnPicture;
         Map.Covered += () =>
         {
@@ -701,8 +707,8 @@ public sealed partial class MapPage : UserControl
     // ---- a group, and one photo ----
 
     /// <summary>
-    /// One photo is opened. The photos of a small group are spread out around it, and those of a large one,
-    /// or where there is not the room for that, are in a strip under the map. Chosen again, it is closed.
+    /// One photo is opened. The photos of a group are spread out around it, as many as there is room for, with a stack
+    /// for the others that opens all of them in a strip under the map. Chosen again, it is closed.
     /// </summary>
     private async Task ChooseAsync(MapGroup group)
     {
@@ -773,8 +779,7 @@ public sealed partial class MapPage : UserControl
     /// <param name="keyboard">Whether it gets the keyboard.</param>
     private async Task ShowGroupAsync(MapGroup group, PhotoList list, int at, bool choose, bool keyboard)
     {
-        _shown = list.Count;
-        if (list.Count <= MapWeb.Most && Spread(group, list))
+        if (Spread(group, list))
         {
             if (keyboard)
             {
@@ -784,6 +789,11 @@ public sealed partial class MapPage : UserControl
             return;
         }
 
+        await ShowInStripAsync(group, list, at, choose, keyboard);     // there is no room for a web
+    }
+
+    private async Task ShowInStripAsync(MapGroup group, PhotoList list, int at, bool choose, bool keyboard)
+    {
         Map.CloseWeb();
         _list = list;
         Strip.Open(_backend, group, list);
@@ -1097,25 +1107,19 @@ public sealed partial class MapPage : UserControl
             return;
         }
 
-        var crosses = MapWeb.Crosses(_shown, list.Count);
-        if (crosses && Viewer.IsOpen)
+        var keyboard = Map.WebKeyboard is not null;
+        if (Strip.Group is not null)
         {
-            return;     // when that is closed (BackToGroup): there is no map to lay it out on now
+            Strip.Point();      // all of them are there, however many they are now
         }
-
-        var keyboard = Map.WebKeyboard is not null || Strip.HasKeyboard;
-        if (!crosses && Strip.Group is not null)
-        {
-            Strip.Point();
-        }
-        else if (crosses || !Map.Spread(group, list.Pages))     // one photo more may also be too many for the window
+        else if (!Map.Spread(group, list.Pages))
         {
             var at = PlaceOf(list, on);
             await ShowGroupAsync(group, list, at ?? 0, choose: at is not null, keyboard);
         }
     }
 
-    // Among the first hundred, which a group that is a web or was one has no more than: others keep their place.
+    // Looked for among the first hundred, which a web shows no more than: others keep their place.
     private static int? PlaceOf(PhotoList list, long? photo) =>
         photo is null ? null : Enumerable.Range(0, Math.Min(list.Count, PhotoPages.PageSize)).Cast<int?>().FirstOrDefault(index => list.Pages.At(index!.Value).Asset?.AssetId == photo);
 
@@ -1127,11 +1131,7 @@ public sealed partial class MapPage : UserControl
         async Task BackAsync()
         {
             last = _list is null ? last : PlaceOf(_list, Viewer.LastShown) ?? last;
-            if (_list is { } list && OpenGroup is { } group && MapWeb.Crosses(_shown, list.Count))
-            {
-                await ShowGroupAsync(group, list, last, choose: true, keyboard: true);
-            }
-            else if (Map.WebOf is null && Strip.IsOpen)
+            if (Map.WebOf is null && Strip.IsOpen)
             {
                 await Strip.FocusAsync(last, choose: true);
             }

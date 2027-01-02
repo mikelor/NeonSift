@@ -149,23 +149,31 @@ public sealed record MapViewport(MapPoint Center, double Zoom, double Width, dou
         (this with { Center = new(Center.X - (dx / WorldSize), Center.Y - (dy / WorldSize)) }).Held();
 
     /// <summary>Whether a place, with so much around it to every side, is in view and clear of what lies over the edges.</summary>
-    public bool Has(MapPoint point, double reach, MapEdges edges)
+    public bool Has(MapPoint point, double reach, MapEdges edges) => Has(point, reach, reach, edges);
+
+    /// <param name="across">How much around it to the left and right.</param>
+    /// <param name="down">And how much above and below.</param>
+    public bool Has(MapPoint point, double across, double down, MapEdges edges)
     {
         const double near = 0.01;       // what a drag there loses in rounding
         var (x, y) = ToScreen(point);
-        return x - reach >= edges.Left - near && x + reach <= Width - edges.Right + near && y - reach >= edges.Top - near && y + reach <= Height - edges.Bottom + near;
+        return x - across >= edges.Left - near && x + across <= Width - edges.Right + near && y - down >= edges.Top - near && y + down <= Height - edges.Bottom + near;
     }
 
     /// <summary>
     /// The same view, moved no farther than it takes for a place to be in view with so much around it. As near
     /// to that as it goes where there is not the room, or the world ends before: <see cref="Has"/> says.
     /// </summary>
-    public MapViewport Brought(MapPoint point, double reach, MapEdges edges)
+    public MapViewport Brought(MapPoint point, double reach, MapEdges edges) => Brought(point, reach, reach, edges);
+
+    /// <param name="across">How much around it to the left and right.</param>
+    /// <param name="down">And how much above and below.</param>
+    public MapViewport Brought(MapPoint point, double across, double down, MapEdges edges)
     {
         var (x, y) = ToScreen(point);
-        return Dragged(Inside(x, edges.Left, Width - edges.Right) - x, Inside(y, edges.Top, Height - edges.Bottom) - y);
+        return Dragged(Inside(x, across, edges.Left, Width - edges.Right) - x, Inside(y, down, edges.Top, Height - edges.Bottom) - y);
 
-        double Inside(double at, double from, double to) => to - from < 2 * reach ? (from + to) / 2 : Math.Clamp(at, from + reach, to - reach);
+        static double Inside(double at, double reach, double from, double to) => to - from < 2 * reach ? (from + to) / 2 : Math.Clamp(at, from + reach, to - reach);
     }
 
     /// <summary>Zooms and keeps the place under a point of the screen where it is.</summary>

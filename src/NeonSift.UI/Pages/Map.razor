@@ -103,7 +103,10 @@
     private static readonly TimeSpan s_look = TimeSpan.FromSeconds(5);
     private const int CalmLooks = 6;
 
-    private sealed record OpenGroup(MapGroup Group, MapPoint At, double Zoom, string Key, PhotoPages List, bool AsWeb);
+    private sealed record OpenGroup(MapGroup Group, MapPoint At, double Zoom, string Key, PhotoPages List, MapWebLayout? Web)
+    {
+        public bool AsWeb => Web is not null;
+    }
 
     private sealed record Viewed(PhotoPages List, IReadOnlyList<AssetInfo>? Items, int Index, string Key);
 
@@ -742,6 +745,7 @@
         }
 
         var shorter = height < _view?.Height;
+        var resized = _view is { } before && (before.Width, before.Height) != (width, height);
         var view = _view = new MapViewport(MapPoint.From(north, east), zoom, width, height) { MaxZoom = _setup?.MaxZoom ?? 19 };
         if (_stripCame && shorter && _open is { AsWeb: false } strip)
         {
@@ -758,9 +762,18 @@
             _ = _photos.LookAsync(view);        // before, it would be the whole library, and not what the address asks for
         }
 
-        if (_open is { AsWeb: true } open && (!MapWeb.Stays(view, open.At, open.Zoom) || !HasRoom(view, open.List.Count)))
+        if (_open is { Web: { } web } open)
         {
-            await CloseGroupAsync(keyboard: false);
+            if (!MapWeb.Stays(view, open.At, open.Zoom))
+            {
+                await CloseGroupAsync(keyboard: false);
+            }
+            else if (resized && !view.Has(open.At, web.Across, web.Down, s_edges))
+            {
+                // Brought into view again, or with fewer photos, as on a phone that was turned on its side. Not where the
+                // person dragged it partly out of view.
+                await PlaceAsync(open, keyboard: false);
+            }
         }
 
         await DrawGroupsAsync();
@@ -784,9 +797,6 @@
         _at = at;
         GoTo(replace: true);
     }
-
-    private static bool HasRoom(MapViewport view, int count) =>
-        view.Width >= (2 * MapWeb.Reach(count)) + s_edges.Left + s_edges.Right && view.Height >= (2 * MapWeb.Reach(count)) + s_edges.Top + s_edges.Bottom;
 
     private Task CloserAsync() => _open is { } open && _view is { } view ? LookAsync(view.Fitted(open.Group.Area)) : Task.CompletedTask;
 
@@ -858,23 +868,27 @@
                 break;
             default:
                 var place = MapPoint.From(drawn.Group.Latitude, drawn.Group.Longitude);
-                await PlaceAsync(new(drawn.Group, place with { X = place.X + turn }, _view?.Zoom ?? 0, key, list, AsWeb: false), keyboard);
+                await PlaceAsync(new(drawn.Group, place with { X = place.X + turn }, _view?.Zoom ?? 0, key, list, Web: null), keyboard);
                 break;
         }
     }
 
-    // As a web where it is small enough and fits, and else in the strip, which takes any number in any window.
+    // As a web of as many photos as there is room for, and in the strip when there is none at all.
     private async Task PlaceAsync(OpenGroup open, bool keyboard)
     {
         open.List.CountChanged -= OnCountChanged;
         open.List.CountChanged += OnCountChanged;
-        if (MapWeb.Opening(open.List.Count) == MapOpening.Web && _view is { } view && HasRoom(view, open.List.Count))
+        if (_view is { } view)
         {
-            var reach = MapWeb.Reach(open.List.Count);
-            var brought = view.Brought(open.At, reach, s_edges);
-            if (brought.Has(open.At, reach, s_edges))
+            var brought = view;
+            var layout = MapWeb.Fit(open.List.Count, (across, down) =>
             {
-                var web = _open = open with { AsWeb = true, Zoom = view.Zoom };
+                brought = view.Brought(open.At, across, down, s_edges);
+                return brought.Has(open.At, across, down, s_edges);
+            });
+            if (layout is not null)
+            {
+                var web = _open = open with { Web = layout, Zoom = view.Zoom };
                 if (brought != view)
                 {
                     await LookAsync(brought);
@@ -890,9 +904,19 @@
             }
         }
 
+        await PlaceInStripAsync(open, keyboard);
+    }
+
+    private async Task PlaceInStripAsync(OpenGroup open, bool keyboard)
+    {
         _stripCame = _open is not { AsWeb: false };
-        _open = open with { AsWeb = false };
+        _open = open with { Web = null };
         StateHasChanged();
+        if (open.AsWeb)
+        {
+            await DrawAsync("closeWeb");
+        }
+
         if (keyboard)
         {
             await Task.Yield();     // the strip is there after this
@@ -902,12 +926,14 @@
 
     private Task OpenWebAsync(OpenGroup open, bool keyboard)
     {
-        var photos = MapWeb.Places(open.List.Count).Select((place, index) =>
+        var web = open.Web!;
+        var photos = web.Places.Select((place, index) =>
         {
             var asset = open.List.At(index).Asset;
+            var (name, more) = index < web.Photos ? (asset is null ? "Loading" : PhotoText.Label(asset), "") : (MapText.MoreAloud(web.More, web.Count), MapText.More(web.More));
             return new object?[]
             {
-                place.X, place.Y, asset is null ? "Loading" : PhotoText.Label(asset), asset?.ThumbnailKey is { } key ? Client.GetThumbnailUrl(key) : null, asset?.FileName ?? "",
+                place.X, place.Y, name, asset?.ThumbnailKey is { } key ? Client.GetThumbnailUrl(key) : null, more == "" ? asset?.FileName ?? "" : "", more,
             };
         }).ToArray();
         return DrawAsync("openWeb", open.At.Latitude, open.At.Longitude, MapText.Marker(open.Group), photos, keyboard);
@@ -929,14 +955,17 @@
             return;
         }
 
-        if (open.AsWeb != (MapWeb.Opening(open.List.Count) is not MapOpening.Strip))
+        // The strip has them all, however many they are now.
+        if (open.Web is { } web)
         {
-            await DrawAsync("closeWeb");
-            await PlaceAsync(open, keyboard: false);
-        }
-        else if (open.AsWeb)
-        {
-            await OpenWebAsync(open, keyboard: false);
+            if (web.Suits(open.List.Count))
+            {
+                await OpenWebAsync(_open = open with { Web = web with { Count = open.List.Count } }, keyboard: false);
+            }
+            else
+            {
+                await PlaceAsync(open, keyboard: false);
+            }
         }
 
         StateHasChanged();
@@ -971,7 +1000,11 @@
     /// <summary>Called by the browser when a photo of the web was chosen.</summary>
     [JSInvokable]
     public Task OnWebPhoto(int index) =>
-        _open is { AsWeb: true } open && index >= 0 && index < open.List.Count ? OpenViewerAsync(open.List, index, open.Key) : Task.CompletedTask;
+        _open is { Web: { } web } open && index >= 0 && index < web.Photos ? OpenViewerAsync(open.List, index, open.Key) : Task.CompletedTask;
+
+    /// <summary>Called by the browser when the stack of a web was chosen: all of the group's photos are shown in the strip.</summary>
+    [JSInvokable]
+    public Task OnWebMore(bool keyboard) => _open is { AsWeb: true } open ? PlaceInStripAsync(open, keyboard) : Task.CompletedTask;
 
     private async Task ChooseInStripAsync(int index)
     {

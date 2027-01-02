@@ -170,6 +170,13 @@ public static class MapText
     private static string Where(double latitude, double longitude) => string.Create(
         CultureInfo.CurrentCulture, $"{Math.Abs(latitude):F2}° {(latitude < 0 ? "south" : "north")}, {Math.Abs(longitude):F2}° {(longitude < 0 ? "west" : "east")}");
 
+    /// <summary>On the stack in a web, which stands for the photos there is no place for.</summary>
+    public static string More(int more) => $"+{Short(more)}";
+
+    /// <summary>The same for a screen reader and the mouse resting on it: how many it stands for, and what choosing it opens.</summary>
+    public static string MoreAloud(int more, int all) =>
+        string.Create(CultureInfo.CurrentCulture, $"{more:N0} more photos. Open all {all:N0} photos.");
+
     /// <summary>A count in the room a marker has: 950, 1.2K, 36K, 1.5M. Rounded down, so that it never says more than there are.</summary>
     public static string Short(int count)
     {

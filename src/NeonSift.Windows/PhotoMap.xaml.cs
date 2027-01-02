@@ -53,6 +53,8 @@ public sealed partial class PhotoMap : UserControl
     private MapPoint _webAt;
     private double _webZoom;
     private long _webOpened;
+    private MapWebLayout? _layout;      // of the web that is open
+    private PhotoPages? _webPages;
     private bool _dims;
     private double _coveredAbove;
     private (double Latitude, double Longitude)? _pointedOut;
@@ -120,6 +122,9 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>A photo of the group that is spread out was chosen: its place in the list.</summary>
     internal event Action<int>? PhotoChosen;
 
+    /// <summary>The stack of a group that is spread out was chosen: all of its photos are to be shown.</summary>
+    internal event Action<MapGroup>? MoreChosen;
+
     /// <summary>A group was spread out on the map, or taken away again, which the map also does by itself.</summary>
     internal event Action? WebChanged;
 
@@ -144,7 +149,7 @@ public sealed partial class PhotoMap : UserControl
     /// <summary>The group that is spread out on the map, if one is.</summary>
     internal MapGroup? WebOf { get; private set; }
 
-    /// <summary>The photo of the group spread out that has the keyboard, if one does.</summary>
+    /// <summary>The photo of the group spread out that has the keyboard, if one does. On the stack it is the first of those.</summary>
     internal AssetInfo? WebKeyboard => _web.Find(each => each.Photo.FocusState != FocusState.Unfocused).Photo?.Asset;
 
     /// <summary>How much of the map something of the screen's own lies over, from the top down. A web moves out from under it, or closes when it cannot.</summary>
@@ -261,40 +266,48 @@ public sealed partial class PhotoMap : UserControl
     }
 
     /// <summary>
-    /// Spreads a group's photos around it, each on a thread. The map moves so that all of them are in view: one that is not
-    /// could not be chosen. For a group that is spread out already it shows the photos as they are now.
+    /// Spreads a group's photos around it, each on a thread, as many as there is room for; a stack stands for the others. The
+    /// map moves so that all of it is in view: a photo that is not could not be chosen. For a group that is spread out already
+    /// it shows the photos as they are now.
     /// </summary>
-    /// <returns>False when there is not the room for that, and nothing is spread out.</returns>
+    /// <returns>False when there is no room at all, and nothing is spread out.</returns>
     internal bool Spread(MapGroup group, PhotoPages pages)
     {
         var again = WebOf?.Id == group.Id;
-        if (_backend is not { } backend)
+        if (_backend is not { } backend || pages.Count == 0)
         {
             return false;
         }
 
+        MapMarker? focused = null;
         long? on = null;        // the photo that has the keyboard, in the web that is laid out anew
-        if (!again || _web.Count != pages.Count)
+        if (again && _layout is { } before && before.Suits(pages.Count))
+        {
+            _layout = before with { Count = pages.Count };
+        }
+        else
         {
             on = again ? WebKeyboard?.AssetId : null;
             CloseWeb();
             var at = MapPoint.From(group.Latitude, group.Longitude);
             _webAt = at with { X = at.X + _chosenTurn };
-            if (!_motion.Bring(_webAt, MapWeb.Reach(pages.Count), Edges, wholly: true))
+            _layout = MapWeb.Fit(pages.Count, (across, down) => _motion.Bring(_webAt, across, down, Edges, wholly: true));
+            if (_layout is null)
             {
                 return false;
             }
 
+
             _dims = !new AccessibilitySettings().HighContrast;      // there a color mixed with what is behind is none of the person's
-            (WebOf, _webZoom, _webOpened) = (group, View.Zoom, again ? 0 : Stopwatch.GetTimestamp());
+            (WebOf, _webPages, _webZoom, _webOpened) = (group, pages, View.Zoom, again ? 0 : Stopwatch.GetTimestamp());
             WebChanged?.Invoke();
-            foreach (var (x, y) in MapWeb.Places(pages.Count))
+            foreach (var (x, y) in _layout.Places)
             {
                 var index = _web.Count;
                 var photo = new MapMarker();
                 AutomationProperties.SetPositionInSet(photo, index + 1);
-                AutomationProperties.SetSizeOfSet(photo, pages.Count);
-                photo.Click += (_, _) => PhotoChosen?.Invoke(index);
+                AutomationProperties.SetSizeOfSet(photo, _layout.Places.Count);
+                photo.Click += (_, _) => OnWebPhoto(index);
                 var thread = new Line { Stroke = ThreadSample.BorderBrush, StrokeThickness = 2 };
                 Threads.Children.Add(thread);
                 Web.Children.Add(photo);
@@ -305,12 +318,23 @@ public sealed partial class PhotoMap : UserControl
         for (var index = 0; index < _web.Count; index++)
         {
             var asset = pages.At(index).Asset;
-            _web[index].Photo.Show(backend, asset);
-            if (on is not null && asset?.AssetId == on)
+            var photo = _web[index].Photo;
+            if (index < _layout.Photos)
             {
-                _web[index].Photo.Focus(FocusState.Programmatic);
+                photo.Show(backend, asset);
+            }
+            else
+            {
+                photo.ShowMore(backend, asset, _layout.More, _layout.Count);
+            }
+
+            if (on is not null && (asset?.AssetId == on || index == _web.Count - 1))
+            {
+                focused ??= photo;      // the last one when the photo has no place any more
             }
         }
+
+        focused?.Focus(FocusState.Programmatic);
 
         Redraw();
         return true;
@@ -329,7 +353,7 @@ public sealed partial class PhotoMap : UserControl
             FocusOn(group);
         }
 
-        WebOf = null;
+        (WebOf, _webPages) = (null, null);
         foreach (var (photo, _, _, _) in _web)
         {
             photo.Clear();
@@ -342,7 +366,7 @@ public sealed partial class PhotoMap : UserControl
         Redraw();
     }
 
-    /// <summary>Puts the keyboard on a photo of the group that is spread out, or on the map when none is.</summary>
+    /// <summary>Puts the keyboard on a photo of the group that is spread out, on the stack when it is one of those, or on the map when none is.</summary>
     internal void FocusWeb(int index)
     {
         if (_web.Count > 0)
@@ -393,11 +417,25 @@ public sealed partial class PhotoMap : UserControl
         Redraw();
     }
 
+    private void OnWebPhoto(int index)
+    {
+        if (_layout is { More: > 0 } layout && index >= layout.Photos && WebOf is { } group)
+        {
+            MoreChosen?.Invoke(group);
+        }
+        else
+        {
+            PhotoChosen?.Invoke(index);
+        }
+    }
+
     private void FitWeb()
     {
-        if (WebOf is not null && !_motion.Bring(_webAt, MapWeb.Reach(_web.Count), Edges, wholly: true))
+        if (WebOf is { } group && _webPages is { } pages && _layout is { } layout && !_motion.Bring(_webAt, layout.Across, layout.Down, Edges, wholly: true))
         {
-            CloseWeb();     // some of its photos could not be reached any more
+            // Some of its photos could not be reached any more: laid out anew with fewer, or closed when there is no room at all.
+            _layout = null;
+            Spread(group, pages);
         }
     }
 

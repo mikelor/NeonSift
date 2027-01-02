@@ -68,6 +68,17 @@ public sealed partial class MapMarker : Button
         Draw(backend, asset.ThumbnailKey);
     }
 
+    /// <summary>The stack in a web, for the photos there is no place for.</summary>
+    /// <param name="asset">The first of them.</param>
+    internal void ShowMore(Backend backend, AssetInfo? asset, int more, int all)
+    {
+        (Group, Asset) = (null, asset);
+        Number.Text = MapText.More(more);
+        Under.Visibility = Badge.Visibility = Visibility.Visible;
+        Named(MapText.MoreAloud(more, all));
+        Draw(backend, asset?.ThumbnailKey);
+    }
+
     /// <summary>It stands for nothing now: a picture on its way for it is not waited for.</summary>
     internal void Clear()
     {

@@ -232,7 +232,7 @@ camera or phone wrote that down. Phones do unless you turned it off; most camera
 
 ![A map of the world with a small photo at each of seven places, and how many photos were taken there](images/map-world.jpg)
 
-[Watch the tour](images/map-tour.webp), a moving picture of half a minute: a group of 99 photos opens as a strip under the map, zooming in twice
+[Watch the tour](images/map-tour.webp), a moving picture of half a minute: a group of 99 photos opens as a strip under the map (since version 0.3.1 you come to it from the stack), zooming in twice
 takes it apart into places in the Alps, a photo chosen in the strip is ringed on the map, and a
 group of 13 opens as a web around its place.
 
@@ -262,13 +262,13 @@ One photo in a place is shown as itself; choose it to open it. Photos close toge
 group: one of them, with how many there are. Zoom in and a group comes apart into smaller ones.
 Choose a group to see its photos:
 
-* **Up to 22 photos open as a web**, around their place on the map. Choose one to open it. Choose
-  the map beside them, or press Escape, to close the web. In a window too small for the web they open as a
-  strip.
+* **They open as a web**, around their place on the map: up to 22 of them, and fewer in a small window or on
+  a phone. Choose one to open it. Choose the map beside them, or press Escape, to close the web.
 
   ![Thirteen photos spread out around their place on the map, joined to it by lines](images/map-web.jpg)
 
-* **More than that open as a strip** under the map. Choose a photo in the strip and a ring on the map
+* **When there are more, the last one is a stack** that says how many, such as **+16**. Choose it to see all
+  the photos of the group in a strip under the map. Choose a photo in the strip and a ring on the map
   shows where it was taken; choose it again to open it. **Zoom in on these** takes the map to
   where the group's photos are. **Close**, or Escape, puts the strip away.
 

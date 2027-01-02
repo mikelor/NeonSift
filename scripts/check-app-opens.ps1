@@ -40,8 +40,8 @@
          now" the map is there without pictures, and says that these photos have no position. It
          is never turned on for OpenStreetMap's server, so nothing is asked of it.
      15. Photos on the map, without its pictures: one opens, three are a web around their place,
-         and 23 a strip under the map, where the first choice points a photo out and the second
-         opens it. A photo that is closed goes back to what it was opened from.
+         and so are 23, with a stack for those without room that opens all of them in a strip
+         under the map, where the first choice points a photo out and the second opens it. A photo that is closed goes back to what it was opened from.
      16. Around the map: a group is shown as the photo grid and back, an open photo leads to the
          map around it, also when the map was not opened before, and is still open in Photos
          afterwards, and the strip follows the map.
@@ -249,6 +249,11 @@ function Find-Control([System.Diagnostics.Process] $app, [System.Windows.Automat
 
 function Invoke-Button([System.Diagnostics.Process] $app, [string] $name) {
     (Find-Control $app ([System.Windows.Automation.ControlType]::Button) $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# The last place of a web on the map, when the group has more photos than there is room for.
+function Open-Stack([System.Diagnostics.Process] $app, [int] $photos) {
+    Invoke-Button $app "* more photos. Open all $photos photos."
 }
 
 # Waits for something by its name, whether or not the window is tall enough to show it: on a
@@ -701,7 +706,7 @@ try {
     }
     '14. Map: it asks first and says what is sent and to whom, and after "Not now" is there without pictures, with nothing fetched'
 
-    # Photos on the map, without its pictures: one opens, a few are a web around their place, and many a strip under the map.
+    # Photos on the map, without its pictures: one opens, a few are a web around their place, and many one with a stack that opens the strip under the map.
     $data = Join-Path $work 'places-data'
     $places = @{ 'alone.jpg' = 20, 80 }
     1..3 | ForEach-Object { $places["few-$_.jpg"] = 45, 10 }
@@ -731,6 +736,7 @@ try {
     Invoke-Named $app 'Close the photo'
     Wait-Named $app 'few-1.jpg', 'few-2.jpg', 'few-3.jpg'
     Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+    Open-Stack $app 23
     Wait-Named $app '23 photos here', 'Close the photos of this group'
     $typed = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
     $buttons = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Descendants, $typed)
@@ -748,7 +754,7 @@ try {
     if ((Get-Names $app) -contains '23 photos here') { throw 'The strip was closed and is still there.' }
     Close-App $app
     Assert-NoErrors $data
-    '15. Photos on the map: one opens, 3 are a web around their place and 23 a strip under the map, and a photo opened from either goes back to it'
+    '15. Photos on the map: one opens, 3 are a web around their place, 23 one with a stack that opens the strip under the map, and a photo opened from either goes back to it'
 
     # From the map to the grid and back, from a photo to what is near it, and the strip that follows, which the next start still has.
     $app = Start-App $exe $data
@@ -759,6 +765,7 @@ try {
     Invoke-Named $app 'Not now'
     Wait-Named $app '27 photos on the map.', '3 photos near 45.00° north, 10.00° east'
     Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+    Open-Stack $app 23
     Wait-Named $app '23 photos here', 'Show in a grid'
     Invoke-Button $app 'Show in a grid'
     Wait-Named $app 'Back to the map', 'Photos near 10.00° north, 150.00° east', '23 photos', 'many-1.jpg'
@@ -848,6 +855,7 @@ try {
 
         Assert-Asked 'once the map was turned on'
         Invoke-Button $app '23 photos near 10.00° north, 150.00° east'
+        Open-Stack $app 23
         Wait-Named $app '23 photos here', 'Show in a grid'
         Invoke-Button $app 'Zoom in'        # the whole world is four pictures, which could all have come by now
         Assert-Asked 'when the map was zoomed in'
