@@ -52,7 +52,9 @@ builder.Services.AddHttpClient(ThumbnailForwarder.EngineClient, http =>
         http.BaseAddress = engine;
         EngineToken.Apply(http, token);
     })
-    .RemoveAllResilienceHandlers();
+    .RemoveAllResilienceHandlers()
+    // It would write each address, and that of a picture of the map is where somebody looks.
+    .RemoveAllLoggers();
 #pragma warning restore EXTEXP0001
 
 // For the pairing claim, which is made on behalf of a browser that is nobody yet: it must
