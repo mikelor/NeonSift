@@ -42,11 +42,11 @@ with every license text, on its About page.
 | `Microsoft.ML.Tokenizers` | 3.0.0 | Microsoft | MIT |
 | `Microsoft.Web.WebView2` | 1.0.4258.31 | Microsoft | Microsoft WebView2 license (BSD-style) |
 | `Microsoft.Windows.AI.MachineLearning` | 2.6.93 | Microsoft | Microsoft Software License Terms (Windows ML Runtime) |
-| `Microsoft.WindowsAppSDK.Base` | 2.0.4 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.Foundation` | 2.3.12 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.InteractiveExperiences` | 2.1.9 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.Runtime` | 2.5.1 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
-| `Microsoft.WindowsAppSDK.WinUI` | 2.3.9 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
+| `Microsoft.WindowsAppSDK.Base` | 2.7.2 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
+| `Microsoft.WindowsAppSDK.Foundation` | 2.7.2 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
+| `Microsoft.WindowsAppSDK.InteractiveExperiences` | 2.7.2 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
+| `Microsoft.WindowsAppSDK.Runtime` | 2.7.2 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
+| `Microsoft.WindowsAppSDK.WinUI` | 2.7.2 | Microsoft | Microsoft Software License Terms (Windows App SDK) |
 | `Net.Codecrete.QrCodeGenerator` | 3.2.1 | Manuel Bleichenbacher | MIT |
 | `OpenTelemetry.Api.ProviderBuilderExtensions` | 1.22.0 | OpenTelemetry Authors | Apache-2.0 |
 | `OpenTelemetry.Api` | 1.22.0 | OpenTelemetry Authors | Apache-2.0 |

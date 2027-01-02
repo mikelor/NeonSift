@@ -53,11 +53,11 @@
   <ItemGroup Label="Native Windows app">
     <!-- WinUI 3 and what it stands on, from the Windows App SDK: Microsoft Software License
          Terms (license.txt in each package), proprietary; the runtime files may be distributed
-         with an application. The versions MAUI brought to the Windows app of v0.1. Not the
+         with an application. One version for the three, 2.7.2 since v0.3.1 (#288). Not the
          whole SDK, which would bring its AI libraries. -->
-    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.1.9" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
     <!-- WinUI depends on it and nothing here uses it: the Windows app has no web view. Pinned, so that one version is listed. -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
   </ItemGroup>
