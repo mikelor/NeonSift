@@ -104,8 +104,8 @@ full-resolution RAW development, writing to originals or sidecars.
 | Embedding throughput on CPU | 10 photos/s or more on the X2 Elite (was "measure first") | **Met on 360 photos, not run over the whole library:** at 14 photos/s the 100,000 would take two hours, which a v0.1 check did not need. Sprint 6: about 14 photos/s end to end on the X2 Elite, 67 ms in the image encoder per photo. The measurements are listed under this table |
 | Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
-| A view of the map, 100,000 photos (v0.3, #248) | Groups in under 50 ms, with each kind of filter and while a scan writes | **Met while the map is dragged or zoomed, not for every filter on the first view after a change.** X2 Elite **on battery**, a made-up catalog: dragged 0.2 ms or less, another zoom under 5 ms at the zooms of a country, 22 to 35 ms at a street's. The list of the strip that follows the map: 0.6 to 2.3 ms after a drag (slowest 3.7), 32 to 57 after a change. The first view after the catalog changed, and any view while a scan writes, 34 to 65 ms by the filter (median; slowest 129), and 40 to 81 in a second run. What goes past 50 is one pass over the filters' index, the one a filtered page of the grid takes too (8.5). Not measured on mains, where that pass was measured at about a quarter of its time on battery; 8.5 has the table |
-| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below |
+| A view of the map, 100,000 photos (v0.3, #248) | Groups in under 50 ms, with each kind of filter and while a scan writes | **Met while the map is dragged or zoomed, not for every filter on the first view after a change.** X2 Elite **on battery**, a made-up catalog: dragged 0.2 ms or less, another zoom under 5 ms at the zooms of a country, 22 to 35 ms at a street's. The list of the strip that follows the map: 0.6 to 2.3 ms after a drag (slowest 3.7), 32 to 57 after a change. The first view after the catalog changed, and any view while a scan writes, 34 to 65 ms by the filter (median; slowest 129), and 40 to 81 in a second run. What goes past 50 is one pass over the filters' index, the one a filtered page of the grid takes too (8.5). 8.5 has the table. **On mains met with every filter** (#265): 28 to 44 ms, slowest 48; see "v0.3 on the same library" below |
+| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below. **v0.3, on mains:** the first answer is met on both, 1.2 s and 0.75 s; the first search is met on the CPU, 2.4 s, and missed on the NPU by up to 0.2 s, as v0.2 misses it on the same day |
 | Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs can pass 10 ms. The target stands, and it is to be measured again over HTTP on the 100,000-photo library when the screens of #176 are built. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
 
 Sprint 12, the whole pipeline on 100,000 photos. X2 Elite (12 cores, 64 GB), native
@@ -223,6 +223,47 @@ client sees them over HTTP on the same machine, one connection kept open.
 * **Not measured for v0.2:** ingestion from an empty catalog (on battery the engine rests
   between photos, so the time would not stand beside sprint 12's 13 min 9 s on mains
   power), memory, and anything on mains power; and what sprint 12 left out (above).
+
+v0.3 on the same library, measured 2027-01-01 (#265), **against v0.2 on the same day**. The same X2 Elite,
+Windows 11, native engines, **on mains power** (Windows' Balanced plan), nothing else measured at the same
+time. Each version had its own copy of the v0.2 data folder (schema 14), in which 87,554 of the 100,000
+photos were given made-up places, most around 60 of them; the library itself has none. Times are as a client sees them over
+HTTP on the same machine. The v0.2 figures above were taken on battery, so it is the pairs below
+that compare the versions.
+
+| | v0.2 | v0.3 | Target |
+|---|---|---|---|
+| First answer after a start, NPU (12 starts) | 1.20 to 1.38 s | 1.19 to 1.25 s | 1.5 s: met |
+| First search answered, NPU | 3.08 to 3.28 s | 2.99 to 3.19 s | 3 s: **missed by both**, by up to 0.2 s in v0.3 |
+| First answer after a start, CPU (12 starts) | 0.72 to 0.80 s | 0.72 to 0.78 s | 1.5 s: met |
+| First search answered, CPU | 2.38 to 2.44 s | 2.38 to 2.43 s | 3 s: met |
+| A page of 100: start, middle, end (median) | 4.2, 4.5, 7.1 ms | 4.3, 4.5, 7.0 ms | 10 ms: met |
+| The same, 95 in 100 within | 8.2, 5.5, 8.5 ms | 8.3, 5.2, 8.1 ms | |
+| 60 descriptions, NPU: median, 95 in 100 | 6.7, 8.6 ms | 6.8, 8.1 ms | 100 ms: met |
+| By a photo: median, 95 in 100 | 4.2, 5.0 ms | 4.3, 4.7 ms | |
+| Engine memory after all of this, NPU | 1,352 MB | 1,360 MB | |
+| The Windows app, from starting to photos, no search model (5 starts) | 0.73 to 0.78 s | 0.73 to 0.79 s | |
+
+* **v0.3 is as fast as v0.2** in everything both do. The differences are what the machine varies by.
+* **The miss** is the first search after a start on the NPU, which v0.2 had too: 1.7 to 2.0 s of it is the
+  index and the two encoders loading, and it goes only to somebody who searches in the first seconds. On battery it was 4.3 to
+  4.8 s in v0.2; v0.3 was not measured on battery. It is not changed for v0.3.
+* **The upgrade.** The first start of 0.3.0 on a v0.2 catalog adds the index of places (schema 14 to 15) and
+  answered after 1.2 to 1.3 s, as any other start.
+* **The map, in the engine, over HTTP.** The first view of the world 63 ms, asked as soon as the engine answered, while the search
+  index was still loading. Each zoom after that 1 to 25 ms the first time, and dragged 0.1 to 1.0 ms (median), 95 in 100 within 1.1 ms.
+  The slowest single answers were 39 to 58 ms, a few of 800.
+* **The map's groups against their target of 50 ms: met on mains, with every filter** (`measure-map`, a made-up catalog):
+  the first view after a change 28 to 44 ms by the filter (median; slowest 48), another zoom under 5 ms at a country's zooms and
+  13 to 19 at a street's, dragged 0.2 ms or less, and while a scan writes 28 ms, or 37 with a camera. On battery some filters pass 50 (8.5).
+* **The map, moving, in the Windows app:** 60 frames a second, at 150% scaling, a 1280 by 855 window, with the map's pictures from a server on the
+  same computer and real small pictures on up to 64 markers: between frames a median of 16.7 ms, 99 in 100 within 18 ms while dragged, the slowest
+  19. Zooming in and out, the slowest frame was 29 ms. The map's own work was 0.1 to 0.3 ms a frame, and 14 in the slowest. Timed by temporary code in a copy of the app.
+* **The map's memory.** The app: 157 MB with the grid, 306 MB after a minute and a half of moving the map. The engine, CPU, no search made:
+  about 510 MB at rest, nearly all of it the search index; 590 after nine zooms; a peak of 792 MB after a thousand or more
+  views in a row, and then 450 MB, where it stayed for 7,500 more. It does not grow with use.
+* **Not measured for v0.3:** ingestion from an empty catalog, which v0.3 does not change; anything over HTTP on battery; the map in a browser and on a
+  phone; the map's pictures from a server on the internet, where the connection sets the pace; the first launch after the machine restarts; any other machine.
 
 Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
 
@@ -1688,8 +1729,9 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   which passes tiles on, writes nothing of its requests to the engine for pictures (`AddressLogTests`).
 * *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
   after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
-  same computer. *Not tried:* a real answer from
-  OpenStreetMap's server with this code; `spikes/Map` had those.
+  same computer. With the owner's yes it was
+  then turned on against OpenStreetMap's own server, in the Windows app, to make the documents' pictures (#267): the world
+  and the Alps at two zooms came, and a second look came from the kept tiles.
 
 #### 8.5 Persistence
 
@@ -2919,7 +2961,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *Measured* on a Snapdragon X2 Elite, on battery, native build, 150% scaling, 700 made-up photos, no pictures of the map, with
     temporary code that set the map moving: a drag across up to 109 markers ran at 60 frames a second, 1 in 100 frames taking 19 to 28 ms and
     the slowest 49. A zoom out that brings in a screenful of markers has frames of up to 67 ms, and one in of up to 59. The
-    map's own work was 8 ms in the slowest frame. With real photos it has not been measured.
+    map's own work was 8 ms in the slowest frame. On mains, with the 100,000-photo library: 5.2, "v0.3 on the same library".
   * *Checked* in the published ARM64 app with 245 made-up photos and a tile server on the same computer: the
     question, both answers, a refused address, a server that stops giving pictures, drag and
     pinch by made-up touches, the arrow keys, Tab to the groups, and a camera chosen on the map giving the same 77 photos

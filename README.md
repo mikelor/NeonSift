@@ -10,8 +10,8 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** version 0.2.0, the second release; installers are on the
-> [releases page](https://github.com/mikelor/NeonSift/releases/latest). You can add folders, watch them being cataloged, and browse
+> **Status:** version 0.2.0 is the newest release; its installers are on the
+> [releases page](https://github.com/mikelor/NeonSift/releases/latest). Version 0.3.0, which adds the map, comes next. You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
 > followed, photos on unplugged drives stay browsable, and folders on built-in disks are kept up
 > to date while NeonSift is open. With the model installed, every
@@ -20,6 +20,7 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > open. The same box finds photos by part of a file, folder, camera, tag or album name. Photos
 > can be filtered, selected, put in albums and tagged; albums and tags can be written to a file
 > to back up; identical files are listed; and a RAW file and its JPEG are one photo.
+> From version 0.3 a map shows where photos were taken, once you turn it on.
 > To install and use it without building anything, read the [user guide](docs/USER_GUIDE.md).
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
@@ -27,13 +28,28 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 ![A search by description: the closest 120 of 99,900 photos](docs/images/photo-search.jpg)
 
-*Generated pictures, not anyone's photos.*
+![The map: thirteen photos of one place in the Alps spread out around it, joined to it by lines](docs/images/map-web.jpg)
+
+[Watch the tour of the map](docs/images/map-tour.webp) (a moving picture of half a minute)
+
+*Generated pictures, not anyone's photos. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.*
 
 ## What stays on your machine
 
-Everything. NeonSift reads your photos where they are and never changes, moves or uploads
-them. The catalog, the thumbnails and the search index are files on your own disk. It has
-no account and no telemetry. It looks for a newer version of itself only if you say it
+Your photos, and everything NeonSift makes from them. It reads your photos where they are
+and never changes, moves or uploads them. The catalog, the thumbnails and the search index
+are files on your own disk. It has no account and no telemetry.
+
+One feature, new in version 0.3, tells another server something while you use it: **the
+map**. It is off until you turn it on at the computer itself. Its pictures then come from
+OpenStreetMap's server, or one you choose, fetched as you look around. That server sees
+your computer's internet address, the name NeonSift with a link to this project, and which
+parts of the map are asked for, so roughly where you look, and close up which street.
+Going to where a photo was taken asks for the map around that place. Your photos, their
+exact positions and their number are never sent. Paired devices get the map from your
+computer and ask nobody else.
+
+NeonSift looks for a newer version of itself only if you say it
 may, and installs nothing; the phone app asks only your own computer which version goes
 with it. It downloads two things, each only when you
 ask for it at the computer itself: the search model, and on a Snapdragon PC the NPU's

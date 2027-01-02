@@ -12,7 +12,7 @@
            UpgradeCode="BE518CAF-2FDE-437E-B82E-2B2D8E09EE30"
            Scope="perUser">
 
-    <SummaryInformation Description="NeonSift: a photo catalog and search that stays on this computer" />
+    <SummaryInformation Description="NeonSift: a catalog and search for the photos on this computer" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of NeonSift is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -40,7 +40,7 @@
       <Component Id="StartMenuShortcut">
         <Shortcut Id="NeonSiftShortcut"
                   Name="NeonSift"
-                  Description="Photo catalog and search that stays on this computer"
+                  Description="Catalog and search for the photos on this computer"
                   Target="[INSTALLFOLDER]NeonSift.exe"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\NeonSift" Name="Installed" Type="integer" Value="1" KeyPath="yes" />

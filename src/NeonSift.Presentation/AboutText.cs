@@ -22,7 +22,8 @@ public static class AboutText
     public const string Title = "NeonSift: Local Photo Library";
 
     public const string Promise =
-        "Your photos, the catalog and your searches stay on your own computer. NeonSift has no account and no telemetry, and it downloads only what you ask it to.";
+        "Your photos, the catalog and your searches stay on your own computer. NeonSift has no account and no telemetry, and it downloads only what you ask it to. " +
+        "If the map is turned on, its pictures come from OpenStreetMap's server, or one you chose. That server sees your computer's internet address and roughly where on the map you look, close up which street, and never your photos.";
 
     public const string OwnLicense = "NeonSift is open source, under the MIT license.";
 

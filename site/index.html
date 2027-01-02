@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NeonSift: Local Photo Library</title>
-<meta name="description" content="NeonSift catalogs the photos on your drives and finds them by description. Everything runs on your own Windows PC; nothing is uploaded.">
+<meta name="description" content="NeonSift catalogs the photos on your drives and finds them by description. It runs on your own Windows PC and never uploads a photo.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0B1220">
 <meta property="og:title" content="NeonSift: Local Photo Library">
-<meta property="og:description" content="Find any photo, on your own machine. A photo catalog and search for Windows that uploads nothing.">
+<meta property="og:description" content="Find any photo, on your own machine. A photo catalog and search for Windows that never uploads a photo.">
 <meta property="og:image" content="https://mikelor.github.io/NeonSift/assets/banner.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -164,7 +164,8 @@
     NeonSift
   </a>
   <nav aria-label="Project">
-    <a href="https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md">User guide</a>
+    <a href="#history">Releases</a>
+    <a href="https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md">Guide</a>
     <a href="https://github.com/mikelor/NeonSift">Source</a>
   </nav>
 </header>
@@ -174,8 +175,8 @@
 <section class="hero">
   <h1>Find any photo,<br>on your own machine.</h1>
   <p class="lede">NeonSift catalogs the photos on your drives and finds them when you describe
-  them. It runs entirely on your Windows PC. Nothing is uploaded, because there is nowhere
-  to upload it to.</p>
+  them. It runs on your Windows PC. Your photos are never uploaded, because there is nowhere
+  to upload them to.</p>
 
   <div class="ask">
     <p class="query" id="query"><span class="sr-only">Examples of what you can type: dog on a beach, red car at night.</span><span id="typed" aria-hidden="true">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
@@ -220,6 +221,10 @@
     albums and give them tags of your own; both live in NeonSift's catalog, can be written
     to one file to back up, and change nothing on your disk. A RAW file and the JPEG beside
     it count as one photo, and identical files are listed with where each one is.</p>
+    <h3>Shows them on a map</h3>
+    <p>From version 0.3, a map puts photos where they were taken, if the camera recorded it.
+    Choose a group and its photos open around their place, or in a strip underneath. It is
+    off until you turn it on.</p>
     <h3>Remembers drives that are unplugged</h3>
     <p>Photos on a drive in a drawer stay in the grid, with their previews, and say which
     drive holds the original. Plug it in and NeonSift picks up where it left off.</p>
@@ -232,14 +237,19 @@
 </section>
 
 <figure class="shot">
-  <img src="assets/photos-grid.jpg" width="1280" height="855" alt="The NeonSift window: Photos, Albums and Settings in the title bar, a search box, a row of filters, the library's folders down the left and a grid of photos, with a strip at the bottom that reads 100,000 photos, 99,900 with previews, 99,900 ready to search.">
-  <figcaption>The Windows app holding 100,000 photos. These are generated pictures, not anyone's photographs.</figcaption>
+  <img src="assets/photos-grid.jpg" width="1280" height="856" alt="The NeonSift window: Photos, Albums, Map and Settings in the title bar, a search box, a row of filters, the library's folders down the left and a grid of photos.">
+  <figcaption>The Windows app. These are generated pictures, not anyone's photographs.</figcaption>
+</figure>
+
+<figure class="shot">
+  <img id="tour" src="assets/map-web.jpg" data-tour="assets/map-tour.webp" data-tour-alt="A tour of the map. A group of 99 photos on a map of the world opens as a strip under the map. Zooming in on them twice takes the map to the Alps, where they come apart into places. A photo chosen in the strip gets a ring on the map where it was taken. A group of 13 opens as a web of photos around its place, and one of them is opened." width="1280" height="856" alt="The map, new in version 0.3: thirteen photos of one place in the Alps spread out around it, joined to it by lines, with the groups of the places nearby behind them.">
+  <figcaption><span>The map, from version 0.3. Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</span> <button type="button" id="take-tour" hidden>Play the tour</button></figcaption>
 </figure>
 
 <section class="row">
   <h2>What stays on your machine</h2>
   <div class="body">
-    <p class="plain">Everything.</p>
+    <p class="plain">Your photos.</p>
     <ul>
       <li>No account, no sign-in, no telemetry. It looks for a newer version of itself only
       if you say it may, and installs nothing.</li>
@@ -249,6 +259,10 @@
       once you set that up; otherwise it runs on the CPU, which is slower.</li>
       <li>Other devices reach it only if you turn that on, only on your own network, and
       only after you pair them.</li>
+      <li>From version 0.3 there is a map, off until you turn it on. Its pictures come from
+      OpenStreetMap's server, or one you choose. That server sees your computer's internet
+      address and which parts of the map you look at, so roughly where, and close up which
+      street. It is never sent a photo, or the exact place one was taken.</li>
       <li>It is open source, so none of this has to be taken on trust.</li>
     </ul>
   </div>
@@ -292,6 +306,63 @@
   </div>
 </section>
 
+<section class="row" id="history">
+  <h2>Release history</h2>
+  <div class="body">
+    <!-- Newest first. At the release of 0.3.0: its date and the link to its notes, as the others have. -->
+    <article class="release">
+      <h3>Version 0.3.0</h3>
+      <p class="when">Coming next</p>
+      <ul>
+        <li>A map that shows photos where they were taken, in the Windows app, the Android app
+        and the browser. It is off until you turn it on.</li>
+        <li>A small group opens as a web of photos around its place, a larger one as a strip
+        under the map.</li>
+        <li>The same search and filters on the map as in the grid.</li>
+        <li>In the Windows app: the photos near an open one, a strip that follows the map, and
+        any group shown as a grid.</li>
+      </ul>
+    </article>
+    <article class="release">
+      <h3>Version 0.2.0</h3>
+      <p class="when"><time datetime="2026-12-31">December 31, 2026</time> · <a href="https://github.com/mikelor/NeonSift/releases/tag/v0.2.0">Release notes<span class="sr-only"> for version 0.2.0</span></a></p>
+      <ul>
+        <li>A new Windows app drawn with Windows' own controls, and a much smaller installer:
+        about 34 MB, where it was about 150 MB.</li>
+        <li>Albums, tags of your own, and filters by date, drive, folder, camera and kind of file.</li>
+        <li>Search by file, folder, camera, tag or album name, with or without the search model.</li>
+        <li>A RAW file and its JPEG count as one photo, and identical files are listed.</li>
+        <li>New photos in your folders on built-in disks appear by themselves.</li>
+        <li>The Android app, ready to download.</li>
+      </ul>
+    </article>
+    <article class="release">
+      <h3>Version 0.1</h3>
+      <p class="when"><time datetime="2026-12-29">December 29, 2026</time> · <a href="https://github.com/mikelor/NeonSift/releases/tag/v0.1">Release notes<span class="sr-only"> for version 0.1</span></a></p>
+      <p>The first release, with what everything since is built on.</p>
+      <ul>
+        <li><strong>A catalog of your photos.</strong> Choose folders on internal and external
+        drives. NeonSift reads JPEG, PNG, HEIC and common RAW formats where they are, and never
+        changes or moves a file.</li>
+        <li><strong>A grid that stays quick at 100,000 photos</strong>, with a viewer that shows
+        a photo large beside its details.</li>
+        <li><strong>Search by description.</strong> Say what is in the picture, in your own
+        words, and the closest photos come first. No captions or tags are needed.</li>
+        <li><strong>Search by photo.</strong> Open one and ask for others that look like it.</li>
+        <li><strong>Made for Snapdragon PCs.</strong> Search can run on the NPU: 100,000
+        generated photos were searchable in about 13 minutes on a Snapdragon X2 Elite PC. Without an NPU it runs on
+        the CPU, which is slower.</li>
+        <li><strong>Drives that come and go.</strong> Photos on an unplugged drive stay in the
+        grid, with their previews.</li>
+        <li><strong>Your phone.</strong> Pair one on your own network to browse and search, with
+        the Android app, at first built from the source.</li>
+        <li><strong>Everything on your machine.</strong> No account and no telemetry. The search
+        model and the NPU's software are downloaded only when you ask for them.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
 </main>
 
 <footer>
@@ -299,6 +370,19 @@
 </footer>
 
 <script>
+(function () {
+  /* The map's picture moves only when asked to, and stops when asked to. The tour is not fetched before that. */
+  var tour = document.getElementById("tour"), take = document.getElementById("take-tour");
+  if (!tour || !take) { return; }
+  var still = tour.getAttribute("src"), stillAlt = tour.alt, playing = false;
+  take.hidden = false;
+  take.addEventListener("click", function () {
+    playing = !playing;
+    tour.src = playing ? tour.dataset.tour : still;
+    tour.alt = playing ? tour.dataset.tourAlt : stillAlt;
+    take.textContent = playing ? "Stop the tour" : "Play the tour";
+  });
+})();
 (function () {
   /* The words type themselves and the pictures follow: each stop names the pictures that
      still match what has been typed so far. Once through, then it rests. */
