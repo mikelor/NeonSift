@@ -10,8 +10,8 @@ Point NeonSift at folders, external drives and camera cards. It catalogs everyth
 find photos by describing them, with all processing on your own machine. It is built first for
 Snapdragon PCs and their NPU, with a pluggable inference layer so other accelerators can follow.
 
-> **Status:** version 0.2.0 is the newest release; its installers are on the
-> [releases page](https://github.com/mikelor/NeonSift/releases/latest). Version 0.3.0, which adds the map, comes next. You can add folders, watch them being cataloged, and browse
+> **Status:** version 0.3.0, which adds the map, is the newest release; its installers are on the
+> [releases page](https://github.com/mikelor/NeonSift/releases/latest). You can add folders, watch them being cataloged, and browse
 > every photo in a grid that stays quick at 100,000 photos. Files that are moved or renamed are
 > followed, photos on unplugged drives stay browsable, and folders on built-in disks are kept up
 > to date while NeonSift is open. With the model installed, every
@@ -20,7 +20,7 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 > open. The same box finds photos by part of a file, folder, camera, tag or album name. Photos
 > can be filtered, selected, put in albums and tagged; albums and tags can be written to a file
 > to back up; identical files are listed; and a RAW file and its JPEG are one photo.
-> From version 0.3 a map shows where photos were taken, once you turn it on.
+> A map shows where photos were taken, once you turn it on.
 > To install and use it without building anything, read the [user guide](docs/USER_GUIDE.md).
 > See the [design document](docs/ARCHITECTURE_AND_PDD.md) for the plan.
 
