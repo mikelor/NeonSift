@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NeonSift.Client;
@@ -78,7 +79,9 @@ public sealed class TokenGateTests : IAsyncDisposable
     {
         INeonSiftClient client = new NeonSiftHttpClient(Client(s_token));
 
-        Assert.Equal("0.3.0", (await client.GetSystemInfoAsync(Token)).Version);
+        // This test assembly is given its version by the same property as the engine (Directory.Build.props).
+        var built = typeof(TokenGateTests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+        Assert.Equal(built, (await client.GetSystemInfoAsync(Token)).Version);
         Assert.Empty(await client.GetRootsAsync(Token));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
