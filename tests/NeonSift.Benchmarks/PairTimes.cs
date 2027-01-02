@@ -130,7 +130,8 @@ internal static class PairTimes
 
     private static void Browse(CatalogDatabase database, int count)
     {
-        string Page(int skip) => FilterPages.Time(() => database.Read(c => (AssetStore.List(c, skip, 100), AssetStore.CountAll(c))));
+        var whole = new FilteredLists(database);
+        string Page(int skip) => FilterPages.Time(() => database.Read(c => whole.Page(c, PhotoFilter.None, skip, 100)));
         string Filtered(PhotoFilter filter, FilteredLists? kept = null) => FilterPages.Time(() => database.Read(c => (kept ?? new FilteredLists(database)).Page(c, filter, 0, 100)));
         var shown = database.Read(AssetStore.CountAll);
         Console.WriteLine($"a page of the grid with its count ({shown:N0} photos): start {Page(0)}, middle {Page((int)shown / 2)}, end {Page((int)Math.Max(0, shown - 100))}");

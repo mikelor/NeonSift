@@ -1,6 +1,9 @@
 using System.Numerics.Tensors;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using NeonSift.Contracts;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Inference;
 using NeonSift.Engine.Ingestion;
@@ -392,6 +395,258 @@ public sealed class EmbedStageTests
         Assert.All(harness.Listing(), asset => Assert.Equal((PipelineState.Thumbnailed, null), (asset.PipelineState, asset.FailureReason)));
         // Several in a row before giving up, plus at most the other worker's photo already in flight.
         Assert.InRange(harness.Backend.Images, EmbedStage.FailuresBeforeGivingUp, EmbedStage.FailuresBeforeGivingUp + 1);
+    }
+
+    [Fact]
+    public async Task A_model_that_will_not_load_again_after_it_was_let_go_of_is_no_photos_fault()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        TestImages.WriteJpeg(harness.Photos.Combine("first.jpg"), TestImages.Quadrants(320, 240));
+        Assert.Equal(1, (await harness.RunAsync(Token)).Embedded);
+        await harness.Embedder.LetGoUnusedAsync(TimeSpan.Zero, Token);
+        harness.Backend.ReloadFailure = new InferenceException("image.bin is gone") { IsLoadFailure = true };
+        for (var i = 0; i < 2; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"later{i}.jpg"), TestImages.Quadrants(330 + i, 240));
+        }
+
+        // Too few to give up on the model, and no photo is blamed, now or when it works again.
+        Assert.Equal((0, 0), Said(await harness.RunAsync(Token)));
+        Assert.Null(harness.Embedder.Problem);
+        harness.Backend.ReloadFailure = null;
+        Assert.Equal((2, 0), Said(await harness.RunAsync(Token)));
+        Assert.Equal(new Idle(3, 3, 3, Changes: 2), harness.Hub.Current);
+
+        static (int Embedded, int Failed) Said(IngestionRunResult result) => (result.Embedded, result.Failed);
+    }
+
+    [Fact]
+    public async Task A_scan_while_the_backend_is_still_being_chosen_makes_thumbnails_and_then_embeds_in_the_same_run()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 5; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"{i}.jpg"), TestImages.Quadrants(320 + i, 240));
+        }
+
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            Assert.True(harness.Embedder.IsStarting);
+            var run = harness.RunAsync(Token);
+            var search = harness.Search.SearchAsync(new SearchRequest("a lake"), Token);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            while (harness.Counts().Browsable < 5)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            Assert.False(run.IsCompleted || search.IsCompleted);
+            Assert.Equal((0, 0), (harness.Counts().Searchable, harness.Backend.Images));
+
+            held.Set();
+            var result = await run.WaitAsync(timeout.Token);
+            Assert.Equal((5, 5, 0), (result.Thumbnailed, result.Embedded, result.Failed));
+            Assert.Equal(StatusCodes.Status200OK, (await search.WaitAsync(timeout.Token)).Status);
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_photo_made_while_the_backend_is_being_chosen_gets_to_the_model_once()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 2; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"{i}.jpg"), TestImages.Quadrants(320 + i, 240));
+        }
+
+        // Two failures are too few to give up on the model. Each photo tried twice would make four.
+        harness.Backend.BeforeImage = _ => throw new InferenceException("not today");
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            var run = harness.RunAsync(Token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            while (harness.Counts().Browsable < 2)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            await Task.Delay(100, timeout.Token);       // browsable a moment before it is handed on
+            held.Set();
+            await run.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            held.Set();
+        }
+
+        Assert.Equal((2, null), (harness.Backend.Images, harness.Embedder.Problem));
+    }
+
+    [Fact]
+    public async Task Closing_while_the_backend_is_still_being_chosen_waits_for_nothing_and_lets_everyone_go()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            var search = harness.Search.SearchAsync(new SearchRequest("a lake"), Token);
+
+            await harness.Reconciler!.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+            var answer = await search.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.Equal((StatusCodes.Status503ServiceUnavailable, "NeonSift is closing."), (answer.Status, answer.Error?.Message));
+        }
+        finally
+        {
+            held.Set();
+        }
+
+        // The answer that comes in after all changes nothing.
+        await harness.Embedder.Choice.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        Assert.Equal(("none", "NeonSift is closing."), (harness.Embedder.BackendId, harness.Embedder.Problem));
+    }
+
+    [Fact]
+    public async Task A_search_that_waits_for_the_backend_is_let_go_as_soon_as_the_engine_is_told_to_close()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        using var lifetime = new Closing();
+        using var held = new ManualResetEventSlim();
+        harness.Lifetime = lifetime;
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            await harness.RestartAsync(Token);
+            var search = harness.Search.SearchAsync(new SearchRequest("a lake"), Token);
+
+            // The web server stops before the services do, and waits for its requests: nobody has stopped the check yet.
+            lifetime.StopApplication();
+
+            var answer = await search.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.Equal((StatusCodes.Status503ServiceUnavailable, "NeonSift is closing."), (answer.Status, answer.Error?.Message));
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task A_screen_that_only_listens_hears_how_many_photos_can_be_searched_once_the_check_is_over()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        for (var i = 0; i < 3; i++)
+        {
+            TestImages.WriteJpeg(harness.Photos.Combine($"{i}.jpg"), TestImages.Quadrants(320 + i, 240));
+        }
+
+        await harness.RunAsync(Token);
+        var before = Assert.IsType<Idle>(harness.Hub.Current);
+        Assert.Equal(3, before.Searchable);
+
+        using var held = new ManualResetEventSlim();
+        harness.Backend.ProbeHeld = held;
+        try
+        {
+            // Another model, and an NPU that takes its time. The engine answers meanwhile, with the count there was.
+            await harness.InstallModelAsync(Token, version: "2");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            await using var listening = harness.Hub.SubscribeAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            Assert.True(await listening.MoveNextAsync());
+            Assert.Equal(before, listening.Current);
+
+            // No scan is asked for and nobody asks for the status: it is said.
+            held.Set();
+            Assert.True(await listening.MoveNextAsync());
+            Assert.Equal(before with { Searchable = 0, Changes = 0 }, listening.Current);      // changes are counted from each start
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
+    public async Task The_resting_status_is_not_said_in_the_middle_of_a_run()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token);
+        TestImages.WriteJpeg(harness.Photos.Combine("a.jpg"), TestImages.Quadrants(320, 240));
+        using var letGo = new ManualResetEventSlim();
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Hasher.BeforeHash = _ =>
+        {
+            reading.TrySetResult();
+            letGo.Wait(TimeSpan.FromMinutes(1));
+        };
+        try
+        {
+            var run = harness.RunAsync(Token);
+            await reading.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+            var said = harness.Service.RefreshRestingStatusAsync(Token);
+            Assert.False(said.IsCompleted);
+
+            letGo.Set();
+            await run.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await said.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.IsType<Idle>(harness.Hub.Current);
+        }
+        finally
+        {
+            letGo.Set();
+        }
+    }
+
+    private sealed class Closing : Microsoft.Extensions.Hosting.IHostApplicationLifetime, IDisposable
+    {
+        private readonly CancellationTokenSource _stopping = new();
+
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+
+        public CancellationToken ApplicationStopping => _stopping.Token;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void StopApplication() => _stopping.Cancel();
+
+        public void Dispose() => _stopping.Dispose();
+    }
+
+    [Fact]
+    public async Task Idle_encoders_are_left_alone_while_a_scan_is_asked_for_or_under_way()
+    {
+        await using var harness = await IngestionHarness.CreateAsync(Token, model: true);
+        TestImages.WriteJpeg(harness.Photos.Combine("a.jpg"), TestImages.Quadrants(320, 240));
+        await harness.RunAsync(Token);
+        using var idle = new IdleEncoders(
+            harness.Embedder, harness.Service, TimeProvider.System, new ConfigurationBuilder().Build(), NullLogger<IdleEncoders>.Instance);
+
+        harness.Service.RequestScan();          // nobody runs it here, so it stays asked for
+        await idle.LookAsync(TimeSpan.Zero, Token);
+        Assert.Equal(0, harness.Backend.LetGo);
+
+        await harness.RestartAsync(Token);
+        await harness.Embedder.EmbedTextAsync("a lake", Token);
+        using var after = new IdleEncoders(
+            harness.Embedder, harness.Service, TimeProvider.System, new ConfigurationBuilder().Build(), NullLogger<IdleEncoders>.Instance);
+        await after.LookAsync(TimeSpan.Zero, Token);
+        Assert.Equal(2, harness.Backend.LetGo);
     }
 
     [Fact]

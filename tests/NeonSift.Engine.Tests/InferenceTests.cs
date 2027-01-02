@@ -166,12 +166,14 @@ public sealed class EmbedderTests : IDisposable
 
     public void Dispose() => _data.Dispose();
 
-    private Embedder Create(string? backendSetting, params IEmbeddingBackend[] backends)
+    private Embedder Create(string? backendSetting, params IEmbeddingBackend[] backends) => Create(TimeProvider.System, backendSetting, backends);
+
+    private Embedder Create(TimeProvider time, string? backendSetting, params IEmbeddingBackend[] backends)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { [Embedder.BackendKey] = backendSetting }).Build();
         var store = new ModelStore(new CatalogOptions(_data.Path), configuration, NullLogger<ModelStore>.Instance);
-        return new Embedder(store, backends, configuration, NullLogger<Embedder>.Instance);
+        return new Embedder(store, backends, configuration, NullLogger<Embedder>.Instance, FakeModel.Tokenizer, time);
     }
 
     private void InstallModel() => FakeModel.Write(Path.Combine(_data.Path, "models"));
@@ -339,6 +341,132 @@ public sealed class EmbedderTests : IDisposable
             async () => await embedder.EmbedImageAsync(TestImages.Quadrants(8, 8), new float[embedder.Dimensions], Token));
 
         Assert.Contains("5 dimensions", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task While_a_backend_is_slow_to_say_whether_it_can_run_work_waits_for_it_and_goes_nowhere_else()
+    {
+        InstallModel();
+        using var held = new ManualResetEventSlim();
+        var npu = new FakeBackend { ProbeHeld = held };
+        var cpu = new NamedBackend("cpu");
+        await using var embedder = Create("auto", npu, cpu);
+
+        // Nothing is ready, and nothing is wrong.
+        Assert.Equal((true, "starting", false), (embedder.IsStarting, embedder.BackendId, embedder.IsReady));
+        Assert.Equal((null, null, null), (embedder.Problem, embedder.TextProblem, embedder.BackendNote));
+
+        var vector = new float[embedder.Dimensions];
+        var picture = embedder.EmbedImageAsync(TestImages.Quadrants(8, 8), vector, Token).AsTask();
+        var words = embedder.EmbedTextAsync("a lake", Token).AsTask();
+        using var gaveUp = new CancellationTokenSource();
+        var abandoned = embedder.EmbedTextAsync("nobody waits for this", gaveUp.Token).AsTask();
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned);
+        Assert.False(picture.IsCompleted || words.IsCompleted || embedder.Choice.IsCompleted);
+
+        held.Set();
+        await Task.WhenAll(picture, words).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.Equal(("fake", null, 1, 1), (embedder.BackendId, embedder.BackendNote, npu.Images, npu.Texts));
+        Assert.Equal(0, cpu.Loads);
+    }
+
+    [Fact]
+    public async Task A_slow_backend_that_cannot_run_after_all_is_passed_over_and_named_as_a_quick_one_is()
+    {
+        InstallModel();
+        using var held = new ManualResetEventSlim();
+        var npu = new FakeBackend { ProbeHeld = held, Availability = BackendAvailability.Unavailable("Windows would not register it") };
+        await using var auto = Create("auto", npu, new NamedBackend("cpu"));
+        await using var named = Create("fake", npu, new NamedBackend("cpu"));
+
+        held.Set();
+        await Task.WhenAll(auto.Choice, named.Choice).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.Equal(("cpu", "fake: Windows would not register it", null), (auto.BackendId, auto.BackendNote, auto.Problem));
+        Assert.Equal("none", named.BackendId);
+        Assert.Contains("Windows would not register it", named.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_choice_that_fails_is_a_problem_that_is_said_and_not_a_wait_without_end()
+    {
+        InstallModel();
+        using var held = new ManualResetEventSlim(initialState: true);
+        await using var embedder = Create("auto", new FakeBackend { ProbeHeld = held, ProbeFailure = new InvalidOperationException("unheard of") });
+
+        await Assert.ThrowsAsync<InferenceException>(async () => await embedder.EmbedTextAsync("a lake", Token).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Token));
+
+        Assert.Equal("none", embedder.BackendId);
+        Assert.Contains("could not be chosen", embedder.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_backend_nobody_asked_for_holds_nothing_up()
+    {
+        InstallModel();
+        using var held = new ManualResetEventSlim();
+        var npu = new FakeBackend { ProbeHeld = held };
+        await using var embedder = Create("cpu", npu, new NamedBackend("cpu"));
+
+        Assert.Equal((false, "cpu"), (embedder.IsStarting, embedder.BackendId));
+        Assert.True(embedder.Settled.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public async Task An_encoder_is_let_go_of_once_it_has_not_been_used_for_long_enough_and_is_loaded_again_when_wanted()
+    {
+        InstallModel();
+        var clock = new ManualClock();
+        var fake = new FakeBackend();
+        await using var embedder = Create(clock, null, fake);
+        var limit = TimeSpan.FromMinutes(10);
+        var vector = new float[embedder.Dimensions];
+
+        await embedder.LetGoUnusedAsync(limit, Token);              // nothing has been loaded
+        await embedder.EmbedImageAsync(TestImages.Quadrants(8, 8), vector, Token);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await embedder.EmbedTextAsync("a lake", Token);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(0, fake.LetGo);
+
+        // Twelve minutes since a picture, six since a search.
+        await embedder.LetGoUnusedAsync(limit, Token);
+        Assert.Equal(1, fake.LetGo);
+
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await embedder.LetGoUnusedAsync(limit, Token);
+        await embedder.LetGoUnusedAsync(limit, Token);              // gone already: nothing more to let go of
+        Assert.Equal(2, fake.LetGo);
+
+        // Wanted again: the same backend, the same answer, and nothing said to be wrong.
+        var again = new float[embedder.Dimensions];
+        await embedder.EmbedImageAsync(TestImages.Quadrants(8, 8), again, Token);
+        await embedder.EmbedTextAsync("a lake", Token);
+        Assert.Equal(vector, again);
+        Assert.Equal((1, "fake", null), (fake.Loads, embedder.BackendId, embedder.Problem));
+        await embedder.LetGoUnusedAsync(limit, Token);
+        Assert.Equal(2, fake.LetGo);
+    }
+
+    [Theory]
+    [InlineData(null, 10.0)]
+    [InlineData("3", 3.0)]
+    [InlineData("0.5", 0.5)]
+    [InlineData("0", null)]                 // kept for as long as the engine runs
+    [InlineData("-1", 10.0)]
+    [InlineData("soon", 10.0)]
+    [InlineData("NaN", 10.0)]
+    [InlineData("1440", 1440.0)]
+    [InlineData("2880", 1440.0)]            // the longest there is, and not ten minutes
+    [InlineData("1e300", 1440.0)]
+    public void How_long_an_encoder_is_kept_can_be_set(string? setting, double? minutes)
+    {
+        Assert.Equal(minutes, IdleEncoders.Limit(setting, out var asSet)?.TotalMinutes);
+
+        // The log says so when something else is used than what was set.
+        Assert.Equal(setting is not ("-1" or "soon" or "NaN" or "2880" or "1e300"), asSet);
     }
 
     [Fact]
@@ -512,6 +640,26 @@ public sealed class CpuBackendLogicTests : IDisposable
 
     public void Dispose() => _data.Dispose();
 
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(DllNotFoundException))]
+    public async Task An_encoder_whose_files_cannot_be_read_is_a_load_that_failed(Type failure)
+    {
+        FakeModel.Write(Path.Combine(_data.Path, "models"));
+        var manifest = new ModelStore(new CatalogOptions(_data.Path), new ConfigurationBuilder().Build(), NullLogger<ModelStore>.Instance).Manifest!;
+        OrtEncoder Broken(string name) => new(name, () => throw (Exception)Activator.CreateInstance(failure, "no longer writable")!);
+        await using var session = new OrtSession(manifest, Broken("image.bin"), Broken("text.bin"));
+
+        var pixels = new float[3 * manifest.Image.Size * manifest.Image.Size];
+        var image = await Assert.ThrowsAsync<InferenceException>(async () => await session.EmbedImagesAsync(pixels, 1, new float[manifest.Dimensions], Token));
+        var text = await Assert.ThrowsAsync<InferenceException>(async () => await session.EmbedTextAsync(new int[manifest.Text.Length], new float[manifest.Dimensions], Token));
+
+        Assert.True(image.IsLoadFailure && text.IsLoadFailure);
+        Assert.Contains("image.bin", image.Message, StringComparison.Ordinal);
+        Assert.Contains("no longer writable", image.Message, StringComparison.Ordinal);
+    }
+
     private async Task<IEmbeddingSession> LoadAsync(int dimensions = 3, Func<string, string>? manifest = null, byte[]? imageFile = null)
     {
         var models = Path.Combine(_data.Path, "models");
@@ -635,6 +783,35 @@ public sealed class CpuBackendLogicTests : IDisposable
 
         await Assert.ThrowsAsync<ObjectDisposedException>(
             async () => await session.EmbedImagesAsync(Planes(0.2f, 0.4f, 0.4f), 1, new float[3], Token));
+    }
+
+    [Fact]
+    public async Task Encoders_that_were_let_go_of_are_loaded_again_by_the_next_picture_or_words()
+    {
+        await using var session = await LoadAsync();
+        var (picture, words) = (Planes(0.2f, 0.4f, 0.4f), new[] { 3, 4, 0, 9, 9, 9, 9, 9 });
+        var first = new float[3];
+        await session.EmbedImagesAsync(picture, 1, first, Token);
+
+        // The text one has not been loaded, so there is nothing of it to let go of.
+        Assert.Equal((true, false), await session.LetGoAsync(image: true, text: true, Token));
+        Assert.Equal((false, false), await session.LetGoAsync(image: true, text: true, Token));
+
+        var again = new float[3];
+        await session.EmbedImagesAsync(picture, 1, again, Token);
+        await session.EmbedTextAsync(words, new float[3], Token);
+        Assert.Equal(first, again);
+
+        // In the middle of work: every picture still gets its whole vector.
+        var vectors = Enumerable.Range(0, 64).Select(_ => new float[3]).ToArray();
+        var work = Task.WhenAll(vectors.Select(vector => Task.Run(async () => await session.EmbedImagesAsync(picture, 1, vector, Token), Token)));
+        while (!work.IsCompleted)
+        {
+            await session.LetGoAsync(image: true, text: false, Token);
+        }
+
+        await work;
+        Assert.All(vectors, vector => Assert.Equal(first, vector));
     }
 
     [Fact]

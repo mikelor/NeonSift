@@ -61,7 +61,13 @@ internal interface IPipelineStage
     /// </summary>
     bool HoldsBackEarlierStages => true;
 
-    /// <summary>The assets left for this stage by earlier runs. Called once when a run starts.</summary>
+    /// <summary>
+    /// Ends when the stage can be given work. Only this stage waits: the ones before it go on, and what
+    /// they hand over waits in its queue.
+    /// </summary>
+    Task ReadyAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>The assets left for this stage by earlier runs. Called once in a run, when the stage is ready.</summary>
     IReadOnlyList<long> FindPending(SqliteConnection connection);
 
     /// <summary>

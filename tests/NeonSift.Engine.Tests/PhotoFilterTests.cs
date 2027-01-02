@@ -223,6 +223,40 @@ public sealed class PhotoFilterTests : IDisposable
         Assert.Equal((["3.jpg", "2.jpg"], 4L), Page(0, 2), new PageComparer());
     }
 
+    [Fact]
+    public async Task Every_page_of_the_whole_library_is_the_same_from_whichever_end_it_is_read()
+    {
+        await using var database = Open();
+        var lists = new FilteredLists(database);
+        await AddAsync(database, [.. Enumerable.Range(0, 23).Select(i => new Row(s_volumeA, $"{i:D2}.jpg", Model: "R5", Taken: $"2024-05-{(i / 2) + 1:D2}T10:00:00"))]);
+
+        void Check(int photos)
+        {
+            // Two photos were taken at each moment, so the order among equals has to hold too.
+            var all = database.Read(connection => AssetStore.List(connection, 0, 1000)).Select(row => row.AssetId).ToArray();
+            Assert.Equal(photos, all.Length);
+            for (var skip = 0; skip <= photos + 3; skip++)
+            {
+                foreach (var take in (int[])[1, 5, 12, 100])
+                {
+                    var (rows, total) = database.Read(connection => lists.Page(connection, PhotoFilter.None, skip, take));
+                    Assert.Equal(photos, total);
+                    Assert.Equal(all.Skip(skip).Take(take), rows.Select(row => row.AssetId));
+                }
+            }
+        }
+
+        Check(23);
+
+        // The number that is kept follows the catalog.
+        await database.WriteAsync((connection, transaction) =>
+        {
+            using var delete = connection.Command("DELETE FROM Assets WHERE RelativePath IN ('22.jpg', '03.jpg');", transaction);
+            delete.ExecuteNonQuery();
+        }, Token);
+        Check(21);
+    }
+
     private sealed class PageComparer : IEqualityComparer<(string[] Names, long Total)>
     {
         public bool Equals((string[] Names, long Total) x, (string[] Names, long Total) y) => x.Total == y.Total && x.Names.SequenceEqual(y.Names);

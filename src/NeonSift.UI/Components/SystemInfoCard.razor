@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject INeonSiftClient Client
 
 <section aria-label="Engine details">
@@ -24,7 +25,7 @@
             <dd>@_info.Runtime @(_info.IsNativeAot ? "(Native AOT)" : "(JIT)")</dd>
             <dt>Inference backend</dt>
             <dd>
-                @BackendName(_info.Backend)
+                @EngineText.BackendName(_info.Backend)
                 @if (_info.BackendNote is { } note)
                 {
                     <p class="ns-muted ns-backend-note">Not in use: @note</p>
@@ -68,17 +69,13 @@
     /// <summary>Opens in the person's browser, and only when they choose it.</summary>
     internal const string ModelGuide = "https://github.com/mikelor/NeonSift/blob/main/docs/USER_GUIDE.md#search-and-the-search-model";
 
+    private readonly CancellationTokenSource _gone = new();
     private SystemInfo? _info;
     private string? _error;
 
-    // The engine's identifiers are for configuration files; these are for people.
-    private static string BackendName(string id) => id switch
-    {
-        "qnn-htp" => "Snapdragon NPU (qnn-htp)",
-        "cpu" => "CPU (cpu)",
-        "none" => "none",
-        _ => id,
-    };
+    /// <summary>How long to wait before asking an engine that is still starting again.</summary>
+    [Parameter]
+    public TimeSpan AskAgainAfter { get; set; } = EngineText.AskAgainAfter;
 
     // Camera RAW formats come one per manufacturer; a count says enough.
     private static string FormatDecoders(IReadOnlyList<string> decoders)
@@ -94,6 +91,36 @@
     }
 
     protected override async Task OnInitializedAsync()
+    {
+        await LookAsync();
+        _ = FollowAsync();
+    }
+
+    public void Dispose()
+    {
+        _gone.Cancel();
+        _gone.Dispose();
+    }
+
+    // The engine answers before it knows whether the NPU can be used; what it runs on is asked for until it does.
+    private async Task FollowAsync()
+    {
+        try
+        {
+            while (_error is null && _info is { } info && EngineText.IsStarting(info))
+            {
+                await Task.Delay(AskAgainAfter, _gone.Token);
+                await LookAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The screen was left.
+        }
+    }
+
+    private async Task LookAsync()
     {
         try
         {

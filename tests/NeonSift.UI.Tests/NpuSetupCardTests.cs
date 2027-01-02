@@ -38,6 +38,31 @@ public sealed class NpuSetupCardTests : BunitContext
         Assert.Empty(Card().Markup.Trim());
     }
 
+    [Theory]
+    [InlineData("cpu", true)]
+    [InlineData("qnn-htp", false)]
+    public void An_engine_that_is_still_starting_is_asked_again_until_it_says_whether_the_npu_is_in_use(string then, bool again)
+    {
+        var client = Use(new NpuSetup(NpuSetupState.Accepted, AcceptedAtUtc: s_when), SystemInfo.BackendStarting);
+        var card = Render<NpuSetupCard>(parameters => parameters.Add(c => c.AskAgainAfter, TimeSpan.FromMilliseconds(5)));
+        Assert.Contains("The NPU is set up.", card.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Set up again", card.Markup, StringComparison.Ordinal);
+
+        client.Backend = then;
+        card.WaitForAssertion(() => Assert.Equal(again, card.Markup.Contains("Set up again", StringComparison.Ordinal)));
+
+        // Known now, and not asked any more.
+        card.WaitForState(() => Settled(client));
+        Assert.Equal(again, card.Markup.Contains("set up but not in use", StringComparison.Ordinal));
+
+        static bool Settled(Npu client)
+        {
+            var reads = client.Reads;
+            Thread.Sleep(60);
+            return client.Reads == reads;
+        }
+    }
+
     [Fact]
     public void The_offer_says_whose_software_it_is_what_pressing_agrees_to_and_where_the_license_is()
     {

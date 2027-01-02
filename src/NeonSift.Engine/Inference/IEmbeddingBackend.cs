@@ -21,6 +21,12 @@ internal interface IEmbeddingBackend
     /// <summary>Cheap check: are the hardware, driver and runtime present on this machine?</summary>
     BackendAvailability Probe();
 
+    /// <summary>
+    /// True when <see cref="Probe"/> may take long enough to hold up the engine's first answer. The
+    /// embedder then asks behind it, and whatever needs a backend waits.
+    /// </summary>
+    bool IsProbeSlow => false;
+
     /// <summary>Prepares the model. Encoders may be loaded on first use.</summary>
     ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken cancellationToken);
 }
@@ -39,6 +45,13 @@ internal interface IEmbeddingSession : IAsyncDisposable
     /// [count, 3, size, size]. Output: L2-normalized vectors, one after another.
     /// </summary>
     ValueTask EmbedImagesAsync(ReadOnlyMemory<float> pixels, int count, Memory<float> destination, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives back the memory of the encoders named, after any inference that is running. The session
+    /// stays usable: what is needed again is loaded again.
+    /// </summary>
+    /// <returns>Which of them were loaded, and are not any more.</returns>
+    ValueTask<(bool Image, bool Text)> LetGoAsync(bool image, bool text, CancellationToken cancellationToken);
 
     /// <summary>Embeds one text from its token ids. Output: one L2-normalized vector.</summary>
     ValueTask EmbedTextAsync(ReadOnlyMemory<int> tokenIds, Memory<float> destination, CancellationToken cancellationToken);

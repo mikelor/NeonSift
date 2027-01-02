@@ -165,11 +165,11 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Equal(["undated.png", "twin.jpg", "new.jpg", "old.jpg"], names);
         Assert.Equal(["twin.jpg", "new.jpg"], paged);
 
-        // The same ORDER BY as AssetStore.List: it must walk the index, not sort the table.
-        var plan = database.Read(connection =>
+        // The same ORDER BY as AssetStore.List, from either end: it must walk the index, not sort the table.
+        string Plan(string order) => database.Read(connection =>
         {
             using var command = connection.Command(
-                "EXPLAIN QUERY PLAN SELECT AssetId FROM Assets WHERE PairedWith IS NULL ORDER BY COALESCE(CapturedAt, FirstSeenUtc) DESC, AssetId DESC LIMIT 100 OFFSET 50000;");
+                $"EXPLAIN QUERY PLAN SELECT AssetId FROM Assets WHERE PairedWith IS NULL ORDER BY COALESCE(CapturedAt, FirstSeenUtc) {order}, AssetId {order} LIMIT 100 OFFSET 50000;");
             using var reader = command.ExecuteReader();
             var steps = new List<string>();
             while (reader.Read())
@@ -179,8 +179,11 @@ public sealed class CatalogDatabaseTests : IDisposable
 
             return string.Join(" | ", steps);
         });
-        Assert.Contains("IX_Assets_Browse", plan, StringComparison.Ordinal);
-        Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);
+        Assert.All((string[])[Plan("DESC"), Plan("ASC")], plan =>
+        {
+            Assert.Contains("IX_Assets_Browse", plan, StringComparison.Ordinal);
+            Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);
+        });
     }
 
     private const string TwoCopiesAndOneAlone =

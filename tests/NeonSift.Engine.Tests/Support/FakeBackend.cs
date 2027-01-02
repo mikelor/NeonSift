@@ -16,6 +16,7 @@ internal sealed class FakeBackend : IEmbeddingBackend
     private int _images;
     private int _loads;
     private int _texts;
+    private int _letGo;
 
     public string Id => "fake";
 
@@ -46,7 +47,25 @@ internal sealed class FakeBackend : IEmbeddingBackend
 
     public void Reset() => Volatile.Write(ref _images, 0);
 
-    public BackendAvailability Probe() => Availability;
+    /// <summary>While set, finding out whether this backend can run waits here, as it does on the NPU's software. Set it free to go on.</summary>
+    public ManualResetEventSlim? ProbeHeld { get; set; }
+
+    /// <summary>What finding out fails with, for a backend that does not answer a fault of its own.</summary>
+    public Exception? ProbeFailure { get; set; }
+
+    public bool IsProbeSlow => ProbeHeld is not null;
+
+    /// <summary>Encoders let go of so far.</summary>
+    public int LetGo => Volatile.Read(ref _letGo);
+
+    /// <summary>What loading an encoder again, after it was let go of, fails with.</summary>
+    public Exception? ReloadFailure { get; set; }
+
+    public BackendAvailability Probe()
+    {
+        ProbeHeld?.Wait(TimeSpan.FromMinutes(1));
+        return ProbeFailure is { } failure ? throw failure : Availability;
+    }
 
     public ValueTask<IEmbeddingSession> LoadAsync(ModelManifest model, ModelStore store, CancellationToken cancellationToken)
     {
@@ -56,6 +75,28 @@ internal sealed class FakeBackend : IEmbeddingBackend
 
     private sealed class Session(FakeBackend owner, ModelManifest model) : IEmbeddingSession
     {
+        private bool _image = true;
+        private bool _text = true;
+
+        private void Need(ref bool encoder)
+        {
+            if (!encoder && owner.ReloadFailure is { } failure)
+            {
+                throw failure;
+            }
+
+            encoder = true;
+        }
+
+        public ValueTask<(bool Image, bool Text)> LetGoAsync(bool image, bool text, CancellationToken cancellationToken)
+        {
+            var gone = (Image: image && _image, Text: text && _text);
+            _image &= !image;
+            _text &= !text;
+            Interlocked.Add(ref owner._letGo, (gone.Image ? 1 : 0) + (gone.Text ? 1 : 0));
+            return ValueTask.FromResult(gone);
+        }
+
         public int Dimensions => owner.Dimensions;
 
         public int MaxImageBatch => 1;
@@ -64,6 +105,7 @@ internal sealed class FakeBackend : IEmbeddingBackend
         {
             Assert.Equal(1, count);
             Assert.Equal(3 * model.Image.Size * model.Image.Size, pixels.Length);
+            Need(ref _image);
             var call = Interlocked.Increment(ref owner._images);
             owner.BeforeImage?.Invoke(call);
 
@@ -82,6 +124,7 @@ internal sealed class FakeBackend : IEmbeddingBackend
 
         public ValueTask EmbedTextAsync(ReadOnlyMemory<int> tokenIds, Memory<float> destination, CancellationToken cancellationToken)
         {
+            Need(ref _text);
             Interlocked.Increment(ref owner._texts);
             owner.BeforeText?.Invoke(tokenIds);
 

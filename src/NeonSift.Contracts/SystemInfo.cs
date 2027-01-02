@@ -6,7 +6,7 @@ namespace NeonSift.Contracts;
 /// <param name="Architecture">Process architecture, for example <c>Arm64</c>.</param>
 /// <param name="Runtime">.NET runtime description.</param>
 /// <param name="IsNativeAot">Whether the engine is running as a Native AOT executable.</param>
-/// <param name="Backend">Identifier of the active inference backend, or <c>none</c>.</param>
+/// <param name="Backend">Identifier of the active inference backend, <c>none</c>, or <see cref="BackendStarting"/> while it is not known yet.</param>
 /// <param name="Decoders">The image formats this machine can decode, for example <c>jpeg</c>, <c>heif</c>, <c>raw:cr3</c>. Depends on the codecs installed in Windows.</param>
 /// <param name="StartedAtUtc">When the engine process started.</param>
 /// <param name="Model">The embedding model this engine uses or expects, with its version; null when it knows of none.</param>
@@ -27,4 +27,8 @@ public sealed record SystemInfo(
     string? ModelProblem = null,
     string? SearchProblem = null,
     string? BackendNote = null,
-    string? ModelNote = null);
+    string? ModelNote = null)
+{
+    /// <summary>What <see cref="Backend"/> says in the first moments after a start, while the engine is still finding out whether the NPU can be used. Ask again.</summary>
+    public const string BackendStarting = "starting";
+}

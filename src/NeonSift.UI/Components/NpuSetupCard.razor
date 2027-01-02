@@ -142,6 +142,12 @@ else if (_error is not null)
     [Parameter]
     public TimeSpan PollEvery { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long to wait before asking an engine that is still starting again.</summary>
+    [Parameter]
+    public TimeSpan AskAgainAfter { get; set; } = EngineText.AskAgainAfter;
+
+    private bool _following;
+
     protected override async Task OnInitializedAsync()
     {
         await LookAsync();
@@ -153,7 +159,7 @@ else if (_error is not null)
         _setup = await Client.GetNpuSetupAsync(_gone.Token);
         if (_setup.State == NpuSetupState.Accepted)
         {
-            _inUse = (await Client.GetSystemInfoAsync(_gone.Token)).Backend == "qnn-htp";
+            _inUse = EngineText.IsNpuInUse(await Client.GetSystemInfoAsync(_gone.Token));
         }
     });
 
@@ -205,6 +211,7 @@ else if (_error is not null)
         _busy = true;
         await RestartEngineAsync();
         _busy = false;
+        _ = FollowAsync();
     }
 
     // The engine picks what it runs the model on when it starts. Where this app started the
@@ -236,31 +243,55 @@ else if (_error is not null)
         }
     }
 
-    // Windows reports as it goes; the engine keeps the latest and this asks for it.
+    // An engine that is starting does not know yet whether the NPU can be used. If it cannot, this card has to offer setting it up again.
+    private bool IsNotKnownYet => _setup is { State: NpuSetupState.Accepted } && _inUse is null && _error is null;
+
+    // Windows reports as it goes; the engine keeps the latest and this asks for it. So too for an engine that is still starting.
     private async Task FollowAsync()
     {
-        var watched = _setup is { State: NpuSetupState.Installing };
-        while (_setup is { State: NpuSetupState.Installing } && !_gone.IsCancellationRequested)
+        if (_following)
         {
-            try
-            {
-                await Task.Delay(PollEvery, _gone.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            await DoAsync(async () => _setup = await Client.GetNpuSetupAsync(_gone.Token));
-            await InvokeAsync(StateHasChanged);
+            return;     // the one under way sees what changed
         }
 
-        // Only what this card watched being installed: a card that finds the state already
-        // there (the page opened later) leaves the engine alone.
-        if (watched && _setup is { State: NpuSetupState.RestartNeeded })
+        _following = true;
+        try
         {
-            await RestartEngineAsync();
-            await InvokeAsync(StateHasChanged);
+            var watched = false;
+            while (!_gone.IsCancellationRequested)
+            {
+                var installing = _setup is { State: NpuSetupState.Installing };
+                watched |= installing;
+                if (!installing && !IsNotKnownYet && !_busy)
+                {
+                    // Only what this card watched being installed: a card that finds the state already
+                    // there (the page opened later) leaves the engine alone.
+                    if (watched && _setup is { State: NpuSetupState.RestartNeeded })
+                    {
+                        watched = false;
+                        await RestartEngineAsync();
+                        await InvokeAsync(StateHasChanged);
+                        continue;
+                    }
+
+                    return;
+                }
+
+                await Task.Delay(installing ? PollEvery : AskAgainAfter, _gone.Token);
+                if (!_busy)     // what the person just asked for is answered first
+                {
+                    await LookAsync();
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was left.
+        }
+        finally
+        {
+            _following = false;
         }
     }
 

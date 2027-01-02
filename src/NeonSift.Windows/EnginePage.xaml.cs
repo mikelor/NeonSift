@@ -202,6 +202,17 @@ public sealed partial class EnginePage : UserControl
             {
                 Show(EngineText.Facts(info));
             }
+
+            // The engine answers before it knows whether the NPU can be used. Both the details and the card say which it is.
+            if (EngineText.IsStarting(info))
+            {
+                await Task.Delay(EngineText.AskAgainAfter, turn.Token);
+                if (turn.IsLatest)
+                {
+                    _ = ListAsync();
+                    _ = _npu?.LookAsync();
+                }
+            }
         }
         catch (OperationCanceledException)
         {

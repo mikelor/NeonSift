@@ -107,8 +107,8 @@ full-resolution RAW development, writing to originals or sidecars.
 | Scan and hash (before thumbnails) | 1,000 files/s or more from an internal SSD, files in the OS cache; a rescan with nothing changed under 1 s per 100,000 files (was "measure first") | **Met.** Sprint 12: the rescan of 100,000 unchanged files at start-up takes 0.4 s. Sprint 3, X2 Elite, internal SSD, native build, 20,000 files / 1.1 GB: about 5,000 files/s once the files are in the OS cache (3.9 s); 42 s the first time the freshly written files were read. Rescan with nothing changed: 0.1 s. Hashing alone: 32 MB in 3.9 ms warm |
 | Thumbnail stage (metadata + grid and preview thumbnails) | 50 photos/s or more for 12 MP JPEGs on the X2 Elite's internal SSD; over a network the link sets the pace (was "measure first") | **Met on synthetic photos.** Sprint 12: 100,000 synthetic 1.2 MP photos scanned, hashed and thumbnailed in 366 s (273 photos/s) while embedding ran beside it. Sprint 4, X2 Elite (12 cores, 6 workers), internal SSD, native build, **synthetic** 12 MP JPEGs of 5 MB each, 2,000 files / 9.6 GB, scan + hash + thumbnails: 26 s with the files in the OS cache (76 photos/s); 77 s the first time the freshly written files were read (26 photos/s). Peak working set 239 MB. One photo on one core (`ThumbnailBenchmarks`): 57 ms at 12 MP (decode 49 ms, both encodes 7 ms), 102 ms at 24 MP. **Real photos over a network share** (Wi-Fi, a plain file read from the share runs at 33 MB/s): 1,947 files / 19.3 GB (1,452 JPEG at 20 MP, 431 Panasonic RW2, 64 PNG) in 10 min 14 s, which is 31 MB/s, so the link set the pace, not the decode; 1,094 files / 1.2 GB (9 MP phone JPEGs and one HEIC) in 53 s (21 photos/s). No failures in either. Real photos on a local disk were not measured: the owner's real library is on a network share, and v0.1 does not wait for it (carried past v0.1 in 11) |
 | A view of the map, 100,000 photos (v0.3, #248) | Groups in under 50 ms, with each kind of filter and while a scan writes | **Met while the map is dragged or zoomed, not for every filter on the first view after a change.** X2 Elite **on battery**, a made-up catalog: dragged 0.2 ms or less, another zoom under 5 ms at the zooms of a country, 22 to 35 ms at a street's. The list of the strip that follows the map: 0.6 to 2.3 ms after a drag (slowest 3.7), 32 to 57 after a change. The first view after the catalog changed, and any view while a scan writes, 34 to 65 ms by the filter (median; slowest 129), and 40 to 81 in a second run. What goes past 50 is one pass over the filters' index, the one a filtered page of the grid takes too (8.5). 8.5 has the table. **On mains met with every filter** (#265): 28 to 44 ms, slowest 48; see "v0.3 on the same library" below |
-| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below. **v0.3, on mains:** the first answer is met on both, 1.2 s and 0.75 s; the first search is met on the CPU, 2.4 s, and missed on the NPU by up to 0.2 s, as v0.2 misses it on the same day |
-| Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set:** sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs can pass 10 ms. The target stands, and it is to be measured again over HTTP on the 100,000-photo library when the screens of #176 are built. A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
+| Engine cold start | **Re-set in sprint 12:** answering (browse) within 1.5 s and the first search answered within 3 s at 100k assets. Was: "ready to search" in < 1 s | **Met as re-set:** 1.1 s to the first answer and the first page of photos, 2.3 s to the first search answered (0.55 s to the first answer on an empty catalog). The old target counted only the index, which alone takes 0.95 s for 100,000 vectors; a start also checks photos against their embeddings (0.3 s) and loads both NPU encoders when the first search arrives (0.5 s, left until then so that a session that only browses stays at a few hundred MB). Sprint 12 found that check taking 5.4 s and brought the start down from 6.1 s; the details are under this table. The first launch after the machine restarts was not measured. **v0.2, on battery, does not meet it:** on the NPU 1.7 to 2.0 s and 4.3 to 4.8 s, both over; on the CPU 0.9 to 1.1 s, which meets it, and 2.9 to 3.5 s, which is over at its upper end. See "v0.2 on the same library" below. **v0.3, on mains:** the first answer is met on both, 1.2 s and 0.75 s; the first search is met on the CPU, 2.4 s, and missed on the NPU by up to 0.2 s, as v0.2 misses it on the same day. **v0.3.1, on mains, meets it on both:** on the NPU 0.1 s and 2.4 to 2.5 s, on the CPU 0.75 s and 2.3 s; see "v0.3.1 on the same library" |
+| Grid scroll | **Re-set in sprint 12:** a page of 100 photos from the engine in under 10 ms anywhere in a 100k catalog, and a jump anywhere in the grid shows pictures within 0.2 s. Was: 60 fps | **Met as re-set, and since v0.3.1 with room to spare:** 0.5 to 1.1 ms (median), 95 in 100 within 1.3 ms, anywhere in the 100,000-photo library (#286). Before that: sprint 12, 100,000 different photos: a page of 100 takes 2.6 to 2.9 ms (median; p95 3.5 to 4.4 ms) at the start, the middle and the end. **With RAW+JPEG pairs (v0.2, #175) the end of the catalog is at the target, not under it:** read straight from the catalog with the count, on a made-up catalog, a page takes 4.8, 6.8 and 8.9 ms at the start, middle and end of 100,000 photos without pairs, and 5.8, 8.5 and 10.9 ms when half of them have a RAW behind them (150,117 files); see 8.5. That figure includes the count and is not the sprint 12 one, so the two are not to be compared; what it shows is 1 to 2 ms more for the larger table, and that the last page of a library of pairs could pass 10 ms. **Since v0.3.1 it is 0.2 ms, and the slowest place, the middle, 3.1 ms** (the same benchmark). A frame rate was never measured and is no longer the target: nothing in the project can read one from the app's web view without a person and a profiler, and what the engine controls is how fast a page arrives. Carried past v0.1 as a measurement (11). Virtualized; thumbnails lazy-loaded. Sprint 5, X2 Elite, native engine, a **synthetic** catalog of 100,000 rows (360 generated pictures repeated, so thumbnails soon come from the browser's cache): a page of 100 photos takes 2.3 ms at the start, 2.7 ms in the middle and 4.8 ms at the end (median of 40, engine alone); a jump to the middle or the end of the grid shows a full screen of pictures in about 0.1 s; the page holds about 210 elements wherever it is scrolled to. Engine working set 59 MB, web host 130 MB. |
 
 Sprint 12, the whole pipeline on 100,000 photos. X2 Elite (12 cores, 64 GB), native
 engine, NPU (`qnn-htp`), mains power; the library on one internal SSD and the engine's data
@@ -267,6 +267,55 @@ that compare the versions.
 * **Not measured for v0.3:** ingestion from an empty catalog, which v0.3 does not change; anything over HTTP on battery; the map in a browser and on a
   phone; the map's pictures from a server on the internet, where the connection sets the pace; the first launch after the machine restarts; any other machine.
 
+v0.3.1 on the same library, measured 2027-01-01 (#287), **before and after its changes to the engine**, on
+the same X2 Elite, on mains power (Windows' Balanced plan), native engines, the same data folder as above, nothing
+else measured at the same time:
+
+| | Before | After | Target |
+|---|---|---|---|
+| First answer after a start, NPU (6 starts) | 1.20 to 1.26 s | 0.08 to 0.10 s | 1.5 s: met |
+| First search answered, NPU | 3.10 to 3.19 s | 2.43 to 2.48 s | 3 s: **met**, for the first time since v0.1 |
+| First answer after a start, CPU (6 starts) | 0.71 to 0.76 s | 0.73 to 0.76 s | 1.5 s: met |
+| First search answered, CPU | 2.35 to 2.74 s | 2.25 to 2.29 s | 3 s: met |
+| The index is read after a start, NPU (5 starts) | 2.33 to 2.82 s | 1.23 to 1.40 s | |
+| The index is read after a start, CPU (5 starts) | 1.86 to 1.88 s | 1.64 to 1.68 s | |
+| A page of 100: start, middle, end (median) | 4.2, 4.5, 7.0 ms | 0.5, 1.1, 0.5 ms | 10 ms: met |
+| The same, 95 in 100 within | 7.7, 5.2, 7.8 ms | 0.8, 1.3, 0.7 ms | |
+| A page of one camera's photos (median) | 0.5 ms | 0.5 to 0.7 ms | |
+| 60 descriptions, NPU: median, 95 in 100 | 7.0, 8.7 ms | 6.9, 8.0 ms | 100 ms: met |
+| Engine, after a search and ten minutes without another, NPU | 1,325 MB, as after the search | 590 MB | |
+| The same, CPU | 892 MB | 550 MB | |
+
+* **The NPU no longer holds up the start (#224).** Asking Windows ML for Qualcomm's software took most of the 1.2 s. It is done
+  behind the engine's first answers now (8.2). A search sent at once still waits for it.
+* **The index and the start-up scan (#285).** Alone the index takes 0.92 to 0.98 s to read, as in v0.1 (0.95 s); beside
+  the scan, which reads the same catalog, 1.14 to 1.24 s. The scan alone takes 0.4 to 0.6 s. So the scan now waits for the index (8.1), and on the CPU
+  the index is back to 0.92 to 0.97 s. On the NPU it takes 1.16 to 1.33 s, since it is read beside the provider's registration instead of after it, and
+  is there 1.1 s sooner for it.
+* **A page (#286).** Nearly all of it was counting the photos and walking to the page; 8.5 says what is kept now. The first page
+  after the catalog was written to still counts, so while a library is read in a page takes what it took before.
+* **An idle encoder (#283).** What a search loads on the NPU holds about 740 MB of working set, 15 to 50 MB of it private and the rest the
+  compiled models mapped from disk; on the CPU the text encoder holds 340 MB, all private. Loading again makes the next search take
+  0.44 to 0.46 s on the NPU and 0.25 s on the CPU. That engine was told to let go after 6 s, not ten minutes, so as to measure it.
+* **Reading the 100,000 photos into an empty catalog, NPU, on mains,** not measured since v0.1 (sprint 12: 13 min 9 s):
+
+  | | v0.1 | Before | After |
+  |---|---|---|---|
+  | Hashed and with thumbnails | 6 min 6 s | 4 min 52 s | 4 min 58 s |
+  | Everything searchable | 13 min 9 s | 15 min 7 s | 14 min 41 s |
+  | Made searchable once the thumbnails are done | 168 photos/s | about 130 photos/s | about 137 photos/s |
+  | Engine, working set while it reads: median, highest sampled, peak | 1.6 to 1.9 GB; peak 3.5 GB | 1,676, 1,965, 3,287 MB | 1,663, 2,182, 3,342 MB |
+  | Engine afterwards, left alone | not recorded | 1,690 MB after 3 minutes | 578 MB once the encoders are let go of |
+
+  The thumbnails are done a minute sooner than in v0.1 and the whole takes one and a half to two minutes longer: with them out of the way a photo takes the
+  NPU longer than it did. The target of 100 photos/s is met. Why it is slower than 168 was not looked into; it was slower before the changes of v0.3.1 as well.
+  The peak is the two encoders being compiled for the NPU, once per computer.
+* **A page with RAW and JPEG pairs,** read straight from a made-up catalog with its count (`measure-pairs`), median at the start, middle and end:
+  0.2, 3.1 and 0.2 ms for 100,000 photos of which 50,117 have a RAW behind them, where v0.2 took 5.8, 8.5 and 10.9 ms. Without pairs 0.3, 2.6 and
+  0.3 ms (4.8, 6.8 and 8.9 ms). So the last page of a library of pairs no longer passes 10 ms. The first page after a write still counts.
+* **Not measured for v0.3.1:** anything on battery; a start right after the machine restarts; a library of RAW and JPEG pairs over HTTP;
+  reading the whole library in on the CPU; any other machine.
+
 Search, measured in sprint 7 on the X2 Elite (12 cores), CPU backend, native build:
 
 * 60 different text queries over HTTP on the same machine, a library of 360 **synthetic**
@@ -286,8 +335,7 @@ SigLIP2 base float through ONNX Runtime 1.32's CPU provider:
   browsable after about 1 s, all searchable after 25.5 s (14 photos/s).
 * Memory: peak working set 783 MB with the image encoder loaded, 42 MB after a restart that
   has nothing to embed. With the text encoder loaded as well (sprint 7, native build, 360 photos) it
-  is 979 MB, and it stays there; unloading an encoder that has
-  not been used for a while is not built.
+  is 979 MB. Since v0.3.1 an encoder that has not been used for ten minutes is let go of (#283, above).
 * **Real photos over a network share**: 298 JPEGs, scan to searchable in 65 s with no
   failures; reading the files over the link set the pace, embedding kept up.
 * A 12 MP picture embedded from its cached preview and from the original: cosine 0.9993.
@@ -1012,6 +1060,10 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   `WM_DEVICECHANGE` / `CM_Register_Notification` because the engine has no window and those
   report devices, not volumes: a card reader keeps its device and drive letter when the card
   is pulled, and a network share raises neither.
+* **The scan at start-up waits for the search index** (v0.3.1, #285), for ten seconds at most. Both read the whole
+  catalog, and the first search waits for the index (5.2). What is new in the folders is so found up to a second and a half later. A scan
+  a person asks for in that time does not wait. One that `LiveFolders` would ask for does: it begins to watch every folder at the
+  start, which counts as a change, and would otherwise scan two seconds later whether or not the index was read.
 * **Folders kept up to date** (v0.2, F2.15, `LiveFolders`, #153). While the engine runs,
   a scan follows by itself once changes under a watched folder have settled.
   * *A change only asks for the scan there already is.* Windows reports changes under a
@@ -1244,6 +1296,24 @@ As built in sprint 8 (the NPU backend):
   having the provider, or no NPU device listed by `GetEpDevices()` after registering it:
   each is a reason in words. Probing loads no model, writes nothing and downloads nothing;
   until the license is accepted it does not call Windows ML at all.
+* **Chosen behind the start** (v0.3.1, #224). Registering the provider takes most of a second, so where it is to be
+  asked for (the license accepted, and not asked yet: `IEmbeddingBackend.IsProbeSlow`) the engine answers first and
+  chooses its backend behind that. Every other start chooses before it listens, as before.
+  * `GET /system` says `"backend": "starting"` meanwhile (`SystemInfo.BackendStarting`); the Engine page shows
+    "starting…" and asks again every second. The ingestion status, which has no such word, says `none`.
+  * *Whatever needs the backend waits for it* (`Embedder.Settled`): a search, and the embedding stage of a run. Neither takes the CPU
+    because the NPU is not there yet. Scanning, hashing and thumbnails do not wait. It is settled once the vectors stored have been checked against the
+    model chosen (`EmbeddingReconciler`), which follows the choice.
+  * *A registration that fails* ends as it did: `auto` takes the CPU and says why in `backendNote`; `qnn-htp` asked for by
+    name is the problem shown. An engine that closes meanwhile waits for what is writing to the catalog, and for nothing else:
+    a search that waits is let go as soon as the engine is told to close, because the web server stops first and waits for its requests.
+  * *The status is said again* once the vectors have been checked, between runs. It may have been published with the count of
+    searchable photos from before, and where no scan follows, a screen that only listens would keep that count.
+* **An encoder nobody uses is let go of** (v0.3.1, #283, `IdleEncoders`). Once a minute the engine looks whether the image or
+  the text encoder has gone unused for ten minutes (`Engine:IdleEncoderMinutes`, a day at most, 0 to keep them), and if so closes its session. Not while a run is
+  under way, whatever the clock says, and never in the middle of an inference, which holds the session. The next search or
+  new photo loads it again and says nothing of it. The backend stays the one that was chosen. A reload that fails is that search's error, and for a photo it is not
+  the photo's fault: it is not marked as failed, and after three in a row embedding stops with the reason shown. What each holds is in 5.2.
 * **Compiled models** (`ContextCache`) live in `npu-cache` inside the data directory:
   `{model}-{hash}/{image|text}/context.onnx` and the binary the provider writes beside it
   (181 MB and 541 MB for this model). The hash covers the model's id, version and encoder
@@ -1928,6 +1998,11 @@ are chosen, in the grid as in a search.
 * **The matching photos are kept** as a list of ids for the last four filters, until the
   catalog is written to. The total is then known, and a page is a slice of that list,
   wherever it is.
+* **Without a filter only the number of photos is kept** (v0.3.1, #286), until the catalog is written to. Nearly all
+  the time of a page was counting them, 3 to 4 ms at 100,000, and walking to the page, up to 3 ms more at the end.
+  With the count known, a page past the middle is read from the other end of the same index and turned around, so none
+  walks past more than half. The first page after a write counts and reads in one transaction: the two must be of one moment, or a
+  page read from the end would be another one.
 
 A page of 100, X2 Elite, a made-up catalog of 100,000 photos, median in ms
 (`measure-filters` in `NeonSift.Benchmarks`):
@@ -2420,7 +2495,8 @@ mains, the catalog read directly, milliseconds, median (slowest) of 15:
 The grid's target of 5.2 (a page in under 10 ms anywhere) is **met at the start and the
 middle and missed by a millisecond at the end**, with or without pairs: this figure reads
 the page and the count in one go on a machine doing other work, where sprint 12 measured
-2.6 to 2.9 ms; pairs add 1 to 2 ms, for the larger table. The first page of a filter was
+2.6 to 2.9 ms; pairs add 1 to 2 ms, for the larger table. **Met everywhere since v0.3.1**
+(#286, above): 0.2, 3.1 and 0.2 ms with pairs. The first page of a filter was
 already over 10 ms (above); a RAW filter is the one pairs make clearly slower, since it now
 also asks which photos have a RAW behind them.
 
@@ -3441,7 +3517,7 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
    stopping a run:
    * From the reviews of #68 and #74: ~~a model's identity is its id and version, not its
      files~~ (closed in v0.2, decision 7). A search is not in the address bar and does not re-run as more photos become
-     searchable. An idle encoder is never unloaded. The embed stage runs two photos at a time on the
+     searchable. ~~An idle encoder is never unloaded.~~ (It is since v0.3.1, #283, 8.2.) The embed stage runs two photos at a time on the
      NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
      (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. ~~A scan
      request that arrives while a run is in progress has no test of its own~~ (it has one

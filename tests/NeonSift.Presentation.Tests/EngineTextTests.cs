@@ -36,6 +36,13 @@ public sealed class EngineTextTests : IDisposable
         Assert.Null(backend.Note);
         Assert.True(EngineText.IsNpuInUse(Info("qnn-htp")));
         Assert.False(EngineText.IsNpuInUse(Info()));
+
+        // In the first moments after a start nobody knows yet, and the screen asks again.
+        var starting = Info(SystemInfo.BackendStarting);
+        Assert.Null(EngineText.IsNpuInUse(starting));
+        Assert.True(EngineText.IsStarting(starting));
+        Assert.False(EngineText.IsStarting(Info("qnn-htp")));
+        Assert.Equal("starting…", EngineText.BackendName(starting.Backend));
     }
 
     [Fact]

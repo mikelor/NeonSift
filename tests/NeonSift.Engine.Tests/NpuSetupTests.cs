@@ -315,6 +315,40 @@ public sealed class NpuSetupEndpointTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_engine_answers_while_the_NPU_is_still_starting_and_says_so()
+    {
+        new NpuConsent(new CatalogOptions(_factory.DataDirectory)).Accept(DateTimeOffset.UtcNow);
+        using var held = new ManualResetEventSlim();
+        _factory.Npu.RegisterHeld = held;
+        _factory.Npu.RegisterProblem = "Windows would not";
+        try
+        {
+            var owner = Owner();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+
+            var info = await owner.GetSystemInfoAsync(timeout.Token);
+            Assert.Equal((SystemInfo.BackendStarting, null, null), (info.Backend, info.ModelProblem, info.BackendNote));
+            Assert.Equal(0, (await owner.GetAssetsAsync(cancellationToken: timeout.Token)).Total);
+
+            held.Set();
+            while ((info = await owner.GetSystemInfoAsync(timeout.Token)).Backend == SystemInfo.BackendStarting)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            // No model is installed here, so nothing runs in the end either; that is said now, as it was before.
+            Assert.Equal("none", info.Backend);
+            Assert.NotNull(info.ModelProblem);
+            Assert.Equal(1, _factory.Npu.Registrations);
+        }
+        finally
+        {
+            held.Set();
+        }
+    }
+
+    [Fact]
     public async Task A_paired_device_can_neither_accept_nor_withdraw_nor_read_the_state()
     {
         var code = await Owner().CreatePairingCodeAsync(Token);
