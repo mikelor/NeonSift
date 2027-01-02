@@ -36,6 +36,7 @@ public sealed class AboutTests : BunitContext
         Assert.Contains($"Version {LicenseInventory.Version}", page.Markup);
         Assert.Matches(@"^\d+\.\d+\.\d+", LicenseInventory.Version);
         Assert.Contains("stay on your own computer", page.Markup);
+        Assert.Contains("If the map is turned on", page.Markup);        // and the one thing that tells another server something while it is used
         Assert.Equal(
             [About.Repository, About.Guide, About.Issues],
             page.FindAll(".ns-about-links a").Select(a => a.GetAttribute("href")));

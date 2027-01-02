@@ -18,10 +18,11 @@ Report as Important (fix before merging):
 
 **Privacy and security**
 
-- Everything stays on the user's machine. Any code that sends photos, thumbnails, embeddings, file paths or telemetry off the machine, or adds a network call to a cloud service, is Important unless the pull request says it is opt-in. Four things are allowed and are not findings:
+- Everything stays on the user's machine. Any code that sends photos, thumbnails, embeddings, file paths or telemetry off the machine, or adds a network call to a cloud service, is Important unless the pull request says it is opt-in. Five things are allowed and are not findings:
   - traffic between a client and the engine;
   - downloading a model or an execution provider the way the design document describes;
   - the map's pictures, asked of OpenStreetMap's server, or the one the person chose, by the engine (`MapTiles`) after the person at the computer turned the map on (design document, 11.12);
+  - the question to GitHub which version of NeonSift is the newest, asked by the Windows app after the person said it may, at most once a day unless they press **Look now**;
   - OpenTelemetry export in `src/NeonSift.ServiceDefaults`, which only runs when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the Aspire development loop).
 - The engine or the web host listening on anything other than loopback by default, a way to turn LAN access on through the API or a page, or a LAN endpoint that can be reached without a paired device's token (design document, section 6.3). On the LAN listener the launch token must stay refused.
 - In the Android app: a connection to the engine that is not held to the certificate fingerprint given at pairing (`ServerPin`), a pairing link acted on before the person agrees, the device token or the saved connection kept anywhere but `SecureStorage` or written to a log, an Android permission beyond the network and the local network, or backups or cleartext traffic turned on in its manifest.

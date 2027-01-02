@@ -10,11 +10,12 @@ source is in the [README](../README.md).
 
 ## What stays on your machine
 
-Everything. NeonSift never uploads a photo, a thumbnail, a search or a statistic, and it
-has no account and no telemetry. The catalog, the small copies it makes for browsing and
-the search data are files in a folder on your computer (see [Where things are kept](#where-things-are-kept)).
+Your photos, and everything NeonSift makes from them. NeonSift never uploads a photo, a
+thumbnail, a search or a statistic, and it has no account and no telemetry. The catalog, the
+small copies it makes for browsing and the search data are files in a folder on your computer
+(see [Where things are kept](#where-things-are-kept)).
 
-Four things can cross a network, each only when you turn it on:
+Five things can cross a network, each only when you turn it on:
 
 * **Access from other devices** lets a phone or another computer *on your own network*
   look through the library. It is off until you turn it on, and each device has to be
@@ -31,6 +32,16 @@ Four things can cross a network, each only when you turn it on:
   version is the newest. Nothing about you or your photos is sent, and not the version
   you have either; GitHub sees your computer's internet address, as any website does.
   Nothing is downloaded or installed.
+* **The map** (from version 0.3) shows your photos where they were taken. Its pictures come from
+  OpenStreetMap's server, or one you choose, and are fetched as you look around. The server
+  sees your computer's internet address, the name NeonSift with a link to its project page,
+  and which parts of the map are asked for. From that it can tell roughly where you look, and
+  close up which street; going to where a photo was taken asks for the map around that place.
+  Your photos, their exact positions and their number are never sent. The map is off until you
+  turn it on at the computer itself, and NeonSift says all this before you do. What paired
+  devices look at is asked for by your computer, so they ask nobody else. The pictures are
+  kept on your computer for a while, to be shown again without asking; turning the map off
+  deletes them, and nothing more is asked for.
 
 NeonSift is built on two pieces of Microsoft's software that it carries with it, the
 Windows App SDK and the Windows ML runtime. They are under Microsoft's license terms, and
@@ -590,6 +601,11 @@ Explorer's address bar):
 | `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's license for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine and the app reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
+| `map-turned-on.txt` | That the map was turned on, when, and for which server; without it the map is off |
+| `map-turned-off.txt` | That the map was turned off, when the file above could not be deleted |
+| `map-server.txt` | The map server you chose in place of OpenStreetMap's, if you did. Its address may hold a key of yours: leave this file out when you share the folder |
+| `map-tiles` | The map's pictures, which show where on the map you looked; deleted when you turn the map off |
+| `map-strip-follows.txt` | That **Photos in view** is on, under the map |
 | `update-check.json` | Whether NeonSift may look for a newer version, when it last looked, and a version you said "not this version" to |
 | `lan-certificate.pfx` | The certificate other devices recognize your computer by |
 

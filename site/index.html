@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NeonSift: Local Photo Library</title>
-<meta name="description" content="NeonSift catalogs the photos on your drives and finds them by description. Everything runs on your own Windows PC; nothing is uploaded.">
+<meta name="description" content="NeonSift catalogs the photos on your drives and finds them by description. It runs on your own Windows PC and never uploads a photo.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0B1220">
 <meta property="og:title" content="NeonSift: Local Photo Library">
-<meta property="og:description" content="Find any photo, on your own machine. A photo catalog and search for Windows that uploads nothing.">
+<meta property="og:description" content="Find any photo, on your own machine. A photo catalog and search for Windows that never uploads a photo.">
 <meta property="og:image" content="https://mikelor.github.io/NeonSift/assets/banner.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -174,8 +174,8 @@
 <section class="hero">
   <h1>Find any photo,<br>on your own machine.</h1>
   <p class="lede">NeonSift catalogs the photos on your drives and finds them when you describe
-  them. It runs entirely on your Windows PC. Nothing is uploaded, because there is nowhere
-  to upload it to.</p>
+  them. It runs on your Windows PC. Your photos are never uploaded, because there is nowhere
+  to upload them to.</p>
 
   <div class="ask">
     <p class="query" id="query"><span class="sr-only">Examples of what you can type: dog on a beach, red car at night.</span><span id="typed" aria-hidden="true">dog on a beach</span><span class="caret" aria-hidden="true"></span></p>
@@ -239,7 +239,7 @@
 <section class="row">
   <h2>What stays on your machine</h2>
   <div class="body">
-    <p class="plain">Everything.</p>
+    <p class="plain">Your photos.</p>
     <ul>
       <li>No account, no sign-in, no telemetry. It looks for a newer version of itself only
       if you say it may, and installs nothing.</li>
@@ -249,6 +249,10 @@
       once you set that up; otherwise it runs on the CPU, which is slower.</li>
       <li>Other devices reach it only if you turn that on, only on your own network, and
       only after you pair them.</li>
+      <li>From version 0.3 there is a map, off until you turn it on. Its pictures come from
+      OpenStreetMap's server, or one you choose. That server sees your computer's internet
+      address and which parts of the map you look at, so roughly where, and close up which
+      street. It is never sent a photo, or the exact place one was taken.</li>
       <li>It is open source, so none of this has to be taken on trust.</li>
     </ul>
   </div>

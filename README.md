@@ -31,9 +31,20 @@ Snapdragon PCs and their NPU, with a pluggable inference layer so other accelera
 
 ## What stays on your machine
 
-Everything. NeonSift reads your photos where they are and never changes, moves or uploads
-them. The catalog, the thumbnails and the search index are files on your own disk. It has
-no account and no telemetry. It looks for a newer version of itself only if you say it
+Your photos, and everything NeonSift makes from them. It reads your photos where they are
+and never changes, moves or uploads them. The catalog, the thumbnails and the search index
+are files on your own disk. It has no account and no telemetry.
+
+One feature, new in version 0.3, tells another server something while you use it: **the
+map**. It is off until you turn it on at the computer itself. Its pictures then come from
+OpenStreetMap's server, or one you choose, fetched as you look around. That server sees
+your computer's internet address, the name NeonSift with a link to this project, and which
+parts of the map are asked for, so roughly where you look, and close up which street.
+Going to where a photo was taken asks for the map around that place. Your photos, their
+exact positions and their number are never sent. Paired devices get the map from your
+computer and ask nobody else.
+
+NeonSift looks for a newer version of itself only if you say it
 may, and installs nothing; the phone app asks only your own computer which version goes
 with it. It downloads two things, each only when you
 ask for it at the computer itself: the search model, and on a Snapdragon PC the NPU's
