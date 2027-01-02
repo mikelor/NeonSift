@@ -13,6 +13,7 @@ public sealed partial class StripCell : UserControl
     private readonly PicturePlace _picture;
     private MapStrip? _strip;
     private PhotoSlot? _slot;
+    private string? _name;
 
     public StripCell()
     {
@@ -28,6 +29,7 @@ public sealed partial class StripCell : UserControl
                 _strip = at as MapStrip;
             }
 
+            (Container, _name) = (Found(), null);
             _strip?.Entered(this);
             Show(DataContext as PhotoSlot);
         };
@@ -35,25 +37,24 @@ public sealed partial class StripCell : UserControl
         {
             Show(null);
             _strip?.Left(this);
-            _strip = null;
+            (_strip, Container) = (null, null);
         };
     }
 
     internal PhotoSlot? Slot => _slot;
 
-    /// <summary>What a screen reader stops at, and what takes the keyboard.</summary>
-    internal ListViewItem? Container
-    {
-        get
-        {
-            var at = VisualTreeHelper.GetParent(this);
-            while (at is not null and not ListViewItem)
-            {
-                at = VisualTreeHelper.GetParent(at);
-            }
+    /// <summary>What a screen reader stops at, and what takes the keyboard. Found once, when the cell comes on screen.</summary>
+    internal ListViewItem? Container { get; private set; }
 
-            return at as ListViewItem;
+    private ListViewItem? Found()
+    {
+        var at = VisualTreeHelper.GetParent(this);
+        while (at is not null and not ListViewItem)
+        {
+            at = VisualTreeHelper.GetParent(at);
         }
+
+        return at as ListViewItem;
     }
 
     internal void ShowChoice() => Ring.Visibility = _slot is not null && _slot == _strip?.Chosen ? Visibility.Visible : Visibility.Collapsed;
@@ -94,9 +95,10 @@ public sealed partial class StripCell : UserControl
         MarkText.Text = mark?.Text ?? "";
         MarkTag.Visibility = mark is null ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(Frame, asset is null ? null : PhotoText.Tip(asset, mark?.Explanation ?? asset.FileName));
-        if (Container is { } container)
+        var name = asset is null ? PhotoText.Loading : PhotoText.Label(asset);
+        if (name != _name && Container is { } container)
         {
-            AutomationProperties.SetName(container, asset is null ? PhotoText.Loading : PhotoText.Label(asset));
+            AutomationProperties.SetName(container, _name = name);
         }
 
         ShowChoice();

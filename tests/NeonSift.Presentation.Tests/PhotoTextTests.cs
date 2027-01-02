@@ -159,4 +159,14 @@ public sealed class PhotoTextTests : IDisposable
             "This photo is on its volume, which is not connected. Connect it to scan or open the original.",
             PhotoText.Notice(LibraryClient.Photo(7, online: false), null));
     }
+
+    [Fact]
+    public void A_screen_reader_hears_that_a_photo_is_selected_and_when_it_no_longer_is()
+    {
+        var photo = LibraryClient.Photo(7, new DateTime(2024, 2, 12, 14, 15, 0));
+
+        Assert.Equal(PhotoText.Label(photo) + ", selected", PhotoText.Label(photo, byName: false, selected: true));
+        Assert.Equal(PhotoText.Label(photo) + ", found by name, selected", PhotoText.Label(photo, byName: true, selected: true));
+        Assert.Equal(PhotoText.Label(photo), PhotoText.Label(photo, byName: false, selected: false));
+    }
 }
