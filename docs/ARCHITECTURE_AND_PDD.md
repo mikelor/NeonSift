@@ -1062,7 +1062,8 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
   is pulled, and a network share raises neither.
 * **The scan at start-up waits for the search index** (v0.3.1, #285), for ten seconds at most. Both read the whole
   catalog, and the first search waits for the index (5.2). What is new in the folders is so found up to a second and a half later. A scan
-  asked for in that time does not wait.
+  a person asks for in that time does not wait. One that `LiveFolders` would ask for does: it begins to watch every folder at the
+  start, which counts as a change, and would otherwise scan two seconds later whether or not the index was read.
 * **Folders kept up to date** (v0.2, F2.15, `LiveFolders`, #153). While the engine runs,
   a scan follows by itself once changes under a watched folder have settled.
   * *A change only asks for the scan there already is.* Windows reports changes under a
@@ -1304,9 +1305,12 @@ As built in sprint 8 (the NPU backend):
     because the NPU is not there yet. Scanning, hashing and thumbnails do not wait. It is settled once the vectors stored have been checked against the
     model chosen (`EmbeddingReconciler`), which follows the choice.
   * *A registration that fails* ends as it did: `auto` takes the CPU and says why in `backendNote`; `qnn-htp` asked for by
-    name is the problem shown. An engine that closes meanwhile waits for what is writing to the catalog, and for nothing else.
+    name is the problem shown. An engine that closes meanwhile waits for what is writing to the catalog, and for nothing else:
+    a search that waits is let go as soon as the engine is told to close, because the web server stops first and waits for its requests.
+  * *The status is said again* once the vectors have been checked, between runs. It may have been published with the count of
+    searchable photos from before, and where no scan follows, a screen that only listens would keep that count.
 * **An encoder nobody uses is let go of** (v0.3.1, #283, `IdleEncoders`). Once a minute the engine looks whether the image or
-  the text encoder has gone unused for ten minutes (`Engine:IdleEncoderMinutes`, 0 to keep them), and if so closes its session. Not while a run is
+  the text encoder has gone unused for ten minutes (`Engine:IdleEncoderMinutes`, a day at most, 0 to keep them), and if so closes its session. Not while a run is
   under way, whatever the clock says, and never in the middle of an inference, which holds the session. The next search or
   new photo loads it again and says nothing of it. The backend stays the one that was chosen. A reload that fails is that search's error, and for a photo it is not
   the photo's fault: it is not marked as failed, and after three in a row embedding stops with the reason shown. What each holds is in 5.2.

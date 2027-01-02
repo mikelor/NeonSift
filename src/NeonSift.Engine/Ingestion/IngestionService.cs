@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using NeonSift.Contracts;
@@ -47,11 +48,21 @@ internal sealed partial class IngestionService(
     private long _changes;
     private int _pendingRequests;
 
+    // Held from reading the counts until they are published, so that counts read earlier never replace newer ones.
+    private readonly Lock _resting = new();
+    private TaskCompletionSource? _startUpScan;
+
     /// <summary>The result of the most recent run, or null before the first one ends.</summary>
     public IngestionRunResult? LastRun { get; private set; }
 
     /// <summary>True from the moment a run is requested until the pipeline is idle again.</summary>
     public bool IsBusy => Volatile.Read(ref _pendingRequests) > 0;
+
+    /// <summary>
+    /// Ends when the scan at start-up has been asked for, or there is none. Until then it may be waiting for the
+    /// search index, and a scan that nobody asked for (<see cref="LiveFolders"/>) waits with it.
+    /// </summary>
+    public Task StartUpScanAsked => Volatile.Read(ref _startUpScan)?.Task ?? Task.CompletedTask;
 
     /// <summary>Asks for a scan of every watched folder. Returns at once.</summary>
     public void RequestScan()
@@ -78,11 +89,7 @@ internal sealed partial class IngestionService(
     /// <summary>The live status while a run is in progress; fresh catalog totals otherwise.</summary>
     public IngestionStatus GetStatus()
     {
-        if (_oneRun.CurrentCount > 0 && hub.Current is Idle or Paused)
-        {
-            hub.Publish(ReadIdle());
-        }
-
+        RefreshRestingStatus();
         return hub.Current;
     }
 
@@ -149,7 +156,7 @@ internal sealed partial class IngestionService(
 
             LastRun = result;
             LogRunFinished(result);
-            hub.Publish(ReadIdle());
+            PublishResting();
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -162,6 +169,13 @@ internal sealed partial class IngestionService(
             Volatile.Write(ref _currentRun, null);
             _oneRun.Release();
         }
+    }
+
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Here and not in ExecuteAsync, which runs beside the services that are started next.
+        Volatile.Write(ref _startUpScan, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        return base.StartAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -181,12 +195,16 @@ internal sealed partial class IngestionService(
             LogPairingFailed(ex);
         }
 
-        hub.Publish(ReadIdle());
+        PublishResting();
 
         var scanOnStartup = !string.Equals(configuration[ScanOnStartupKey], "false", StringComparison.OrdinalIgnoreCase);
         var first = scanOnStartup && database.Read(connection => VolumeStore.ListRoots(connection)).Count > 0
             ? RequestFirstScanAsync(searchIndex?.ExecuteTask ?? Task.CompletedTask, s_longestBehindIndex, stoppingToken)
             : Task.CompletedTask;
+        if (first.IsCompleted)
+        {
+            _startUpScan?.TrySetResult();
+        }
 
         try
         {
@@ -223,6 +241,7 @@ internal sealed partial class IngestionService(
     /// </summary>
     internal async Task RequestFirstScanAsync(Task indexRead, TimeSpan longest, CancellationToken stoppingToken)
     {
+        Interlocked.CompareExchange(ref _startUpScan, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), null);
         try
         {
             await indexRead.WaitAsync(longest, time, stoppingToken).ConfigureAwait(false);
@@ -237,6 +256,7 @@ internal sealed partial class IngestionService(
         }
 
         RequestScan();
+        _startUpScan?.TrySetResult();
     }
 
     public override void Dispose()
@@ -263,6 +283,12 @@ internal sealed partial class IngestionService(
             .Select((stage, i) => i == 0 || !stage.HoldsBackEarlierStages ? Channel.CreateUnbounded<long>() : Channel.CreateBounded<long>(QueueCapacity))
             .ToArray();
         var tasks = new List<Task>();
+
+        // What earlier runs left for the later stages is looked up before this run can add to it, so that no photo
+        // gets to a stage twice: one that fails would count as two. A stage that is not ready yet (the NPU is still
+        // starting) cannot say now; what this run hands it meanwhile is remembered, and left out when it can.
+        var left = _stages.Select((stage, i) => i > 0 && stage.ReadyAsync(cancellationToken).IsCompletedSuccessfully ? database.Read(stage.FindPending) : null).ToArray();
+        var handed = left.Select((known, i) => i > 0 && known is null ? new ConcurrentDictionary<long, bool>() : null).ToArray();
 
         // Feeds the first stage: what earlier runs left, then everything the walk finds.
         var feedFirst = Guarded(run, async () =>
@@ -314,6 +340,7 @@ internal sealed partial class IngestionService(
             var stage = _stages[i];
             var input = queues[i];
             var output = i + 1 < queues.Length ? queues[i + 1].Writer : null;
+            var (leftHere, handedHere, handedOn) = (left[i], handed[i], i + 1 < handed.Length ? handed[i + 1] : null);
             var isFirst = i == 0;
 
             // Later stages also pick up what earlier runs left for them.
@@ -322,10 +349,13 @@ internal sealed partial class IngestionService(
                 : Guarded(run, async () =>
                 {
                     await stage.ReadyAsync(cancellationToken).ConfigureAwait(false);
-                    foreach (var assetId in database.Read(stage.FindPending))
+                    foreach (var assetId in leftHere ?? database.Read(stage.FindPending))
                     {
-                        counters.AddQueued();
-                        await input.Writer.WriteAsync(assetId, cancellationToken).ConfigureAwait(false);
+                        if (handedHere?.ContainsKey(assetId) != true)
+                        {
+                            counters.AddQueued();
+                            await input.Writer.WriteAsync(assetId, cancellationToken).ConfigureAwait(false);
+                        }
                     }
                 });
 
@@ -350,6 +380,7 @@ internal sealed partial class IngestionService(
                     else if (next is { } forward)
                     {
                         counters.AddQueued();
+                        handedOn?.TryAdd(forward, true);
                         await output.WriteAsync(forward, cancellationToken).ConfigureAwait(false);
                     }
                 }
@@ -422,6 +453,34 @@ internal sealed partial class IngestionService(
     public void RefreshRestingStatus()
     {
         if (_oneRun.CurrentCount > 0 && hub.Current is Idle or Paused)
+        {
+            PublishResting();
+        }
+    }
+
+    /// <summary>
+    /// The same, between runs: waits for one under way, and none begins until it is said. For a change in the
+    /// catalog itself, which the end of that run may have been too early to count.
+    /// </summary>
+    public async Task RefreshRestingStatusAsync(CancellationToken cancellationToken)
+    {
+        await _oneRun.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (hub.Current is Idle or Paused)
+            {
+                PublishResting();
+            }
+        }
+        finally
+        {
+            _oneRun.Release();
+        }
+    }
+
+    private void PublishResting()
+    {
+        lock (_resting)
         {
             hub.Publish(ReadIdle());
         }

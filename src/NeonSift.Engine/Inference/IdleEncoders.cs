@@ -15,11 +15,20 @@ internal sealed partial class IdleEncoders(
     public const string MinutesKey = "Engine:IdleEncoderMinutes";
 
     internal static readonly TimeSpan DefaultLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>The longest that can be asked for short of 0; more than this counts as this.</summary>
+    internal static readonly TimeSpan LongestLimit = TimeSpan.FromDays(1);
     private static readonly TimeSpan s_longestBetweenLooks = TimeSpan.FromMinutes(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (Limit(configuration[MinutesKey]) is not { } limit)
+        var set = Limit(configuration[MinutesKey], out var asSet);
+        if (!asSet)
+        {
+            LogSetOtherwise(MinutesKey, (set ?? TimeSpan.Zero).TotalMinutes);
+        }
+
+        if (set is not { } limit)
         {
             return;
         }
@@ -57,10 +66,33 @@ internal sealed partial class IdleEncoders(
         }
     }
 
-    internal static TimeSpan? Limit(string? configured) =>
-        !double.TryParse(configured, NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) || !double.IsFinite(minutes) || minutes < 0 || minutes > 60 * 24
-            ? DefaultLimit
-            : minutes == 0 ? null : TimeSpan.FromMinutes(Math.Max(minutes, 0.01));
+    /// <summary>How long an encoder is kept; null for as long as the engine runs.</summary>
+    /// <param name="asSet">False when that is not what the setting says.</param>
+    internal static TimeSpan? Limit(string? configured, out bool asSet)
+    {
+        asSet = true;
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return DefaultLimit;
+        }
+
+        if (!double.TryParse(configured, NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) || !double.IsFinite(minutes) || minutes < 0)
+        {
+            asSet = false;
+            return DefaultLimit;
+        }
+
+        if (minutes > LongestLimit.TotalMinutes)
+        {
+            asSet = false;
+            return LongestLimit;
+        }
+
+        return minutes == 0 ? null : TimeSpan.FromMinutes(Math.Max(minutes, 0.01));
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Key} is not a number of minutes from 0 to 1440; using {Minutes}")]
+    private partial void LogSetOtherwise(string key, double minutes);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An encoder that is not in use could not be let go of")]
     private partial void LogNotLetGo(Exception exception);

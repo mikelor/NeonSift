@@ -97,11 +97,14 @@ internal sealed class IngestionHarness : IAsyncDisposable
             before.Dispose();
         }
 
-        Reconciler = new EmbeddingReconciler(Database, _models, Embedder, NullLogger<EmbeddingReconciler>.Instance);
+        Reconciler = new EmbeddingReconciler(Database, _models, Embedder, NullLogger<EmbeddingReconciler>.Instance, Service, Lifetime);
         await Reconciler.StartAsync(cancellationToken);
     }
 
     public FakeBackend Backend { get; } = new();
+
+    /// <summary>What tells the engine's services that it is closing, where a test plays that.</summary>
+    public Microsoft.Extensions.Hosting.IHostApplicationLifetime? Lifetime { get; set; }
 
     /// <summary>The start-up check, once a model has been installed.</summary>
     public EmbeddingReconciler? Reconciler { get; private set; }
