@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using NeonSift.Client;
 using NeonSift.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using NeonSift.Engine.Data;
+using NeonSift.Engine.Ingestion;
 using NeonSift.Engine.Tests.Support;
 
 namespace NeonSift.Engine.Tests;
@@ -422,6 +424,80 @@ public sealed class ApiTests : IAsyncDisposable
         await client.StartScanAsync(Token);
         await client.CancelScanAsync(Token);
 
+        Assert.IsType<Idle>(await client.GetIngestionStatusAsync(Token));
+    }
+
+    [Fact]
+    public async Task Scans_asked_for_during_a_run_are_answered_at_once_and_become_one_run_after_it()
+    {
+        void Write(string name, int width) => TestImages.WriteJpeg(_photos.Combine(name), TestImages.Quadrants(width, 240));
+
+        for (var i = 0; i < 10; i++)
+        {
+            Write($"{i:D2}.jpg", 320 + i);
+        }
+
+        var hasher = new CountingHasher();
+        _factory.Hasher = hasher;
+        var client = await ScanPhotosAsync(expectedBrowsable: 10);
+        Assert.Equal(10, hasher.Calls);
+
+        // The next run finds one new photo and is held while it reads it.
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var letGo = new ManualResetEventSlim();
+        hasher.BeforeHash = call =>
+        {
+            if (call == 11)
+            {
+                reading.TrySetResult();
+                letGo.Wait(TimeSpan.FromMinutes(1));
+            }
+        };
+
+        var ingestion = _factory.Services.GetRequiredService<IngestionService>();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            Write("held.jpg", 400);
+            await client.StartScanAsync(Token);
+            await reading.Task.WaitAsync(timeout.Token);
+
+            // "Processing" is said once the walk of the folders is over, so this run cannot see what changes next.
+            while (await client.GetIngestionStatusAsync(timeout.Token) is not Processing)
+            {
+                await Task.Delay(50, timeout.Token);
+            }
+
+            Write("00.jpg", 500);
+            File.Delete(_photos.Combine("01.jpg"));
+            Write("new.jpg", 600);
+
+            // Each is answered while the run is held, and none starts a second run beside it.
+            for (var i = 0; i < 3; i++)
+            {
+                await client.StartScanAsync(timeout.Token);
+            }
+
+            Assert.IsType<Processing>(await client.GetIngestionStatusAsync(Token));
+            Assert.Equal(11, hasher.Calls);
+        }
+        finally
+        {
+            letGo.Set();
+        }
+
+        while (ingestion.IsBusy)
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+
+        // One run more: it found everything that changed. A second would have found it all unchanged.
+        var last = ingestion.LastRun!;
+        Assert.Equal((1, 1, 1, 9), (last.Added, last.Changed, last.Missing, last.Unchanged));
+
+        // And nothing was read twice: the ten, the held one, the changed one and the new one.
+        Assert.Equal(13, hasher.Calls);
         Assert.IsType<Idle>(await client.GetIngestionStatusAsync(Token));
     }
 

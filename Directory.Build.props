@@ -12,7 +12,7 @@
     <UseArtifactsOutput>true</UseArtifactsOutput>
 
     <!-- The one place the version is set: the engine, the Windows app, the Android app and the installer read it. -->
-    <NeonSiftVersion>0.3.0</NeonSiftVersion>
+    <NeonSiftVersion>0.3.1</NeonSiftVersion>
     <Version>$(NeonSiftVersion)</Version>
     <Product>NeonSift</Product>
     <Authors>NeonSift contributors</Authors>

@@ -3443,9 +3443,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
      files~~ (closed in v0.2, decision 7). A search is not in the address bar and does not re-run as more photos become
      searchable. An idle encoder is never unloaded. The embed stage runs two photos at a time on the
      NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
-     (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. A scan
-     request that arrives while a run is in progress is covered by reading the code and by
-     the idle case in tests, not by a test of its own.
+     (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. ~~A scan
+     request that arrives while a run is in progress has no test of its own~~ (it has one
+     since v0.3.1, #284).
    * Fixed in sprint 13, after the list above was written: *Find similar photos* is offered
      only for a photo that has been embedded (`AssetInfo.IsSearchable`), and the search index
      lets go of vectors no photo uses once they are a quarter of it, reading afresh at the

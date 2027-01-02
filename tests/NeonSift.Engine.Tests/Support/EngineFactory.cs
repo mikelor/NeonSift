@@ -61,6 +61,9 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
     /// <summary>The watch on folders to use in place of the one Windows offers, when a test brings its own.</summary>
     internal NeonSift.Engine.Ingestion.IFolderWatching? Watching { get; set; }
 
+    /// <summary>What reads files for their hashes, when a test wants to count or hold the reading.</summary>
+    internal NeonSift.Engine.Ingestion.IFileHasher? Hasher { get; set; }
+
     /// <summary>The engine's scratch data folder.</summary>
     internal string DataDirectory => _data.Path;
 
@@ -110,6 +113,12 @@ public sealed class EngineFactory : WebApplicationFactory<Program>
             {
                 services.Replace(ServiceDescriptor.Singleton(Watching));
             }
+
+            if (Hasher is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(Hasher));
+            }
+
             services.AddSingleton<IStartupFilter>(new ArrivalPort(this));
         });
     }

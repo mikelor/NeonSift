@@ -44,8 +44,8 @@ jobs:
           - { arch: arm64, os: windows-11-arm, android: 'false' }
           - { arch: x64, os: windows-latest, android: 'true' }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # The solution needs no workload: the Windows app takes WinUI from NuGet.
@@ -80,8 +80,8 @@ jobs:
           - { rid: win-arm64, os: windows-11-arm }
           - { rid: win-x64, os: windows-latest }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # TreatWarningsAsErrors is on, so any trim or AOT warning fails this job.
@@ -113,7 +113,7 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: ./scripts/build-installer.ps1 -Rid ${{ matrix.rid }} -SkipPublish
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: NeonSift-installer-${{ matrix.rid }}
           path: artifacts/installer/*.msi
