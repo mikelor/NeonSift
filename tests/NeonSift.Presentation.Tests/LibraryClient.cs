@@ -182,7 +182,10 @@ internal sealed class LibraryClient : FakeNeonSiftClient
 
     private long[] MapHolds(MapGroup group) => MapPhotos.GetValueOrDefault(group.Id) ?? [];
 
-    public override Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default) => Task.FromResult(Map);
+    /// <summary>In place of <see cref="Map"/>, when it is asked for.</summary>
+    public Func<Task<MapSetup>>? OnGetMap { get; set; }
+
+    public override Task<MapSetup> GetMapAsync(CancellationToken cancellationToken = default) => OnGetMap?.Invoke() ?? Task.FromResult(Map);
 
     public override Task<MapSetup> TurnMapOnAsync(CancellationToken cancellationToken = default) => Task.FromResult(Map = Map with { IsOn = true });
 

@@ -1684,7 +1684,8 @@ no search waits for that. Reading every vector at start-up took 1.3 s (1.7 s the
   An answer that was already on its way when another request failed ends the wait, as the server is
   there; it does not end the wait after a refusal. Before, it took back the message and not the
   wait, which left gaps in the map and no word about them.
-* **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted.
+* **Which tile** was asked for is logged only at debug level, for the same reason the tiles are deleted. The web host,
+  which passes tiles on, writes nothing of its requests to the engine for pictures (`AddressLogTests`).
 * *Checked* in the native build behind a proxy that noted every attempt: none before the yes, none
   after it was taken back, and no host but `tile.openstreetmap.org`; and with a tile server on the
   same computer. *Not tried:* a real answer from
@@ -2937,12 +2938,19 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
     there; with no place in it, it is the whole world, as on Windows.
   * *The pictures.* A browser at the computer is asked the question and can turn them off. A paired device is told that they are turned on in NeonSift on the computer, under
     Map, and has the photos in their places meanwhile. While they are off or missing it looks every five seconds, and otherwise every thirty, so it has them
-    soon after the yes. A picture that did not come is tried again after 5 s, then less and less often, up to once a minute, and not while the page is hidden or a photo is open.
+    soon after the yes. A picture that did not come is tried again after 5 s, then less and less often, up to once a minute.
+  * *Nobody looks, nothing is asked.* While the page is hidden or a photo is open over the map, no picture is asked for, also not because the map
+    was turned on meanwhile, and those on their way are given up; they are asked for when the map is seen again. One that leaves the view is let go of at once.
+    A browser ends such a request by itself. Android's web view does not say that a page gave one up, so there the page numbers its requests and says
+    which it has left (`MapTileRequests`), and `ThumbnailBridge` ends those.
+  * *Whether the map is on* can fail to be had while the photos come. The page then says so and asks again every five seconds.
+  * *The keyboard.* Markers are drawn half a window past the edges, for dragging; those out of view are `inert`, so neither Tab nor a screen reader comes to them.
+    After an answer about the pictures the keyboard goes to what took the place of the button, and to the question itself, not to its yes.
   * *A small screen.* A web that does not fit is a strip, for any number of photos: on a phone held upright up to 8 are a web. When the strip
     takes its room from the map, the group it is of is brought back into view.
   * *Checked* in Chromium at 1024 by 768 and, as a phone, 360 by 740, with 247 made-up photos and a tile server on the same computer: the question, both answers, a
     web, a strip, a photo opened from each and Back, a server that refused and gave pictures out again, the map turned off and on
-    elsewhere with the page open, and drag and pinch by made-up touches. The page asked nobody but its own host. *Not tried:* a real phone,
+    elsewhere with the page open, also behind an open photo, a hidden page, and drag and pinch by made-up touches. The page asked nobody but its own host. *Not tried:* a real phone,
     the Android app's web view, Firefox, Safari, a screen reader, OpenStreetMap's own server.
 * **Settings, Folders** lists the watched folders with their photos and whether their drive is
   connected, following the engine; takes one out of the catalog in two steps, the second

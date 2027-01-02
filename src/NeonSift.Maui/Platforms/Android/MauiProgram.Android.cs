@@ -1,5 +1,6 @@
 using NeonSift.Client;
 using NeonSift.Maui.Services;
+using NeonSift.Presentation;
 
 namespace NeonSift.Maui;
 
@@ -26,5 +27,6 @@ public static partial class MauiProgram
         services.AddSingleton<INeonSiftClient>(provider =>
             new NeonSiftHttpClient(provider.GetRequiredService<RemoteConnection>().Client, thumbnailBase: ThumbnailBridge.Base, mapTileBase: ThumbnailBridge.MapBase));
         services.AddSingleton<ThumbnailBridge>();
+        services.AddSingleton<MapTileRequests>();
     }
 }

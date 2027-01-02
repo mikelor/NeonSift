@@ -116,7 +116,7 @@ public sealed class MapPageTests : UiTestContext
         Assert.Equal(["a@0", "a", 0, 47.6, -122.3, "3", "3 photos near 47.60° north, 122.30° west", $"thumbs/{1:x32}_grid"], marker);
         Assert.Contains("4 photos on the map. 36 more have no position.", page.Find(".ns-map-line").TextContent, StringComparison.Ordinal);
         Assert.Equal("map", Address);       // the whole world needs no place in the address
-        Assert.Equal(["map/tiles/{z}/{x}/{y}", 19], Last("pictures").Arguments);
+        Assert.Equal(["map/tiles/{z}/{x}/{y}", 19, false], Last("pictures").Arguments);
     }
 
     [Fact]
@@ -439,6 +439,133 @@ public sealed class MapPageTests : UiTestContext
     }
 
     [Fact]
+    public async Task A_group_that_closes_while_the_map_goes_to_it_is_not_drawn()
+    {
+        Group("a", 20, 0, 1, 2, 3);
+        var page = await OpenOnTheWorld();
+        const double east = 510.0 / (256 * 32) * 360;                                   // its middle is just out of view, and some of its marker is not
+        await Rests(page, 20, east, 5);
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        var look = _map.SetupVoid(invocation => invocation.Identifier == "look");
+        var choosing = Choose(page, "a");
+        Assert.Single(look.Invocations);
+
+        await Rests(page, 20, east, 5);                                                 // as from a window that changed on the way
+        look.SetVoidResult();
+        await choosing;
+
+        Assert.Empty(_map.Invocations["openWeb"]);
+        await Task.Delay(MapChoice.Twice + TimeSpan.FromMilliseconds(50), Xunit.TestContext.Current.CancellationToken);     // sooner is a double click
+        await Choose(page, "a");                                                        // and it can be chosen again
+        Assert.Single(_map.Invocations["openWeb"]);
+    }
+
+    [Fact]
+    public async Task Until_the_search_in_the_address_has_answered_no_other_photos_are_on_the_map()
+    {
+        Group("a", 47.6, -122.3, 1, 2, 3);
+        var answer = new TaskCompletionSource<SearchResponse>();
+        Library.OnSearch = (_, _) => answer.Task;
+        var page = Open("map?q=dog&at=47.6,-122.3,10");
+        await Soon(() => Assert.NotEmpty(_map.Invocations["look"]));
+        await RestsWhereItWasPut(page);
+        Assert.Empty(Library.MapViews);
+
+        answer.SetResult(new SearchResponse([new SearchHit(Library.Assets[1], 0.9f)], 40, 1, "test"));
+
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        Assert.All(Library.MapViews, view => Assert.Equal([2L], view.Photos));
+    }
+
+    [Fact]
+    public async Task That_the_map_cannot_be_asked_about_is_said_while_the_photos_are_there_and_until_it_can()
+    {
+        Group("a", 47.6, -122.3, 1, 2, 3);
+        Library.OnGetMap = () => Task.FromException<MapSetup>(new HttpRequestException("500", null, System.Net.HttpStatusCode.InternalServerError));
+        var page = await OpenOnTheWorld(atTheComputer: true);
+
+        await Soon(() => Assert.Equal(MapText.SetupUnknown, page.Find(".ns-map-word p").TextContent));
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+
+        Library.OnGetMap = null;
+        page.WaitForElement("#ns-map-question");
+        Assert.Empty(page.FindAll(".ns-map-word"));
+    }
+
+    [Fact]
+    public async Task An_answer_from_before_the_yes_does_not_take_it_back()
+    {
+        var page = await OpenOnTheWorld(atTheComputer: true);
+        page.WaitForElement(".ns-map-panel");
+        var before = new TaskCompletionSource<MapSetup>();
+        var asked = new TaskCompletionSource();
+        Library.OnGetMap = () =>
+        {
+            asked.TrySetResult();
+            return before.Task;
+        };
+        await asked.Task.WaitAsync(Xunit.TestContext.Current.CancellationToken);
+        var off = Library.Map;
+
+        page.Find(".ns-map-panel .ns-button-primary").Click();
+        page.WaitForElement(".ns-map-credit");
+        Library.OnGetMap = null;
+        await page.InvokeAsync(() => before.SetResult(off));
+
+        Assert.NotNull(page.Find(".ns-map-credit"));
+        Assert.Equal("map/tiles/{z}/{x}/{y}", Last("pictures").Arguments[0]);
+    }
+
+    [Fact]
+    public async Task The_keyboard_goes_to_what_takes_the_place_of_the_button_that_was_pressed()
+    {
+        var page = await OpenOnTheWorld(atTheComputer: true);
+        page.WaitForElement(".ns-map-panel");
+        JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");                  // nothing was pressed
+
+        page.FindAll(".ns-map-panel button").Single(button => button.TextContent == MapText.No).Click();
+        Focused(1, page.Find(".ns-map-word button"));
+
+        page.Find(".ns-map-word button").Click();
+        Focused(2, page.Find(".ns-map-panel"));                                         // the question, and not its yes
+
+        page.Find(".ns-map-panel .ns-button-primary").Click();
+        var map = (ElementReference)_script.Invocations["create"][0].Arguments[0]!;     // drawn again since, bUnit no longer knows it by its element
+        await Soon(() => Assert.Equal(map.Id, ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(3)[^1].Arguments[0]!).Id));
+
+        page.FindAll("button").Single(button => button.TextContent == MapText.TurnOffCommand).Click();
+        await Soon(() => Focused(4, page.Find(".ns-map-word button")));
+
+        void Focused(int times, AngleSharp.Dom.IElement on) =>
+            ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(times)[^1].Arguments[0]!).ShouldBeElementReferenceTo(on);
+    }
+
+    [Fact]
+    public async Task A_picture_the_page_has_left_is_given_up_where_the_browser_cannot_do_it_and_all_are_with_the_screen()
+    {
+        var tiles = new MapTileRequests();
+        Services.AddSingleton(tiles);
+        Library.Map = Library.Map with { IsOn = true };
+        var page = await OpenOnTheWorld();
+        await Soon(() => Assert.Equal(["map/tiles/{z}/{x}/{y}", 19, true], Last("pictures").Arguments));
+        var one = tiles.RunAsync(1, Forever);
+        var two = tiles.RunAsync(2, Forever);
+
+        await page.InvokeAsync(() => page.Instance.OnPicturesLeft([1]));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => one);
+        Assert.False(two.IsCompleted);
+
+        await DisposeComponentsAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => two);
+
+        static async Task<int> Forever(CancellationToken leaving)
+        {
+            await Task.Delay(Timeout.Infinite, leaving);
+            return 0;
+        }
+    }
+
+    [Fact]
     public async Task Leaving_the_screen_lets_go_of_the_map()
     {
         await OpenOnTheWorld();
@@ -478,6 +605,21 @@ public sealed class MapStripTests : UiTestContext
         Assert.InRange(made.Count, 10, 30);
         strip.WaitForAssertion(() => Assert.Equal("IMG_4006.jpg", strip.Find("[data-index='4005']").GetAttribute("title")));
         Assert.Equal("4006", strip.Find("[data-index='4005']").ParentElement!.GetAttribute("aria-posinset"));
+    }
+
+    [Fact]
+    public async Task After_scrolling_the_arrows_go_on_from_the_photo_tab_comes_to()
+    {
+        var strip = await Strip(5000);
+        await strip.InvokeAsync(() => strip.Instance.OnSeen(4000, 4010));
+        Assert.Equal("4000", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
+
+        strip.Find("section").KeyDown("ArrowRight");
+        Assert.Equal("4001", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
+
+        strip.Find("[data-index='4005']").Focus();
+        strip.Find("section").KeyDown("ArrowLeft");
+        Assert.Equal("4004", Assert.Single(strip.FindAll(".ns-strip-photo[tabindex='0']")).GetAttribute("data-index"));
     }
 
     [Fact]

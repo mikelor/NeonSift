@@ -26,6 +26,7 @@
                             aria-pressed="@(index == Chosen ? "true" : "false")"
                             aria-label="@(slot.Asset is { } named ? PhotoText.Label(named) : "Loading")"
                             title="@slot.Asset?.FileName"
+                            @onfocus="() => _at = index"
                             @onclick="() => ChooseAsync(index)">
                         @if (slot.Asset is { ThumbnailKey: { } key })
                         {
@@ -187,10 +188,10 @@
         switch (e.Key)
         {
             case "ArrowLeft":
-                Focus(_at - 1);
+                Focus(Stop - 1);
                 break;
             case "ArrowRight":
-                Focus(_at + 1);
+                Focus(Stop + 1);
                 break;
             case "Home":
                 Focus(0);

@@ -39,6 +39,10 @@ public static class MapText
     public const string OffElsewhere =
         "The map's pictures are off. To turn them on, open NeonSift on the computer and choose Map. Your photos are in their places.";
 
+    /// <summary>When whether the map is on cannot be had, and the photos can: a map without pictures or a question needs a reason.</summary>
+    public const string SetupUnknown =
+        "NeonSift could not find out whether the map's pictures are on. It keeps trying. Your photos are in their places.";
+
     public const string NoAnswerHeading = "The engine is not answering";
 
     /// <summary>When the groups cannot be had: what is on the map is from before.</summary>

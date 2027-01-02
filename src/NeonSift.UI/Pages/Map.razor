@@ -1,9 +1,11 @@
 @page "/map"
+@using Microsoft.Extensions.DependencyInjection
 @implements IAsyncDisposable
 @inject INeonSiftClient Client
 @inject NavigationManager Navigation
 @inject LibraryWatcher Watcher
 @inject MapAnswer Answer
+@inject IServiceProvider Services
 @inject TimeProvider Time
 @inject IJSRuntime Js
 
@@ -18,7 +20,7 @@
         <p role="status">@Line</p>
         @if (_setup is { IsOn: true } && AtTheComputer)
         {
-            <button type="button" class="ns-button ns-button-quiet" disabled="@_answering" @onclick="() => AnswerAsync(on: false)">@MapText.TurnOffCommand</button>
+            <button type="button" class="ns-button ns-button-quiet" disabled="@_answering" @ref="_turnOff" @onclick="() => AnswerAsync(on: false)">@MapText.TurnOffCommand</button>
         }
     </div>
     @if (Word is { } word)
@@ -27,7 +29,7 @@
             <p>@word</p>
             @if (_setup is { IsOn: false } && AtTheComputer && !Asks)
             {
-                <button type="button" class="ns-button" @onclick="() => Answer.NotNow = false">@MapText.TurnOnCommand</button>
+                <button type="button" class="ns-button" @ref="_turnOn" @onclick="() => AskLater(notNow: false)">@MapText.TurnOnCommand</button>
             }
         </div>
     }
@@ -48,14 +50,14 @@
         }
         @if (Asks && _setup is { } asked)
         {
-            <section class="ns-map-panel" aria-labelledby="ns-map-question">
+            <section class="ns-map-panel" aria-labelledby="ns-map-question" tabindex="-1" @ref="_question">
                 <h2 id="ns-map-question">@MapText.Question</h2>
                 <p>@MapText.WhatIsSent(asked)</p>
                 <p>@MapText.Devices</p>
                 <p>@MapText.TurnOff</p>
                 <div class="ns-offer-actions">
                     <button type="button" class="ns-button ns-button-primary" disabled="@_answering" @onclick="() => AnswerAsync(on: true)">@MapText.Yes</button>
-                    <button type="button" class="ns-button" disabled="@_answering" @onclick="() => Answer.NotNow = true">@MapText.No</button>
+                    <button type="button" class="ns-button" disabled="@_answering" @onclick="() => AskLater(notNow: true)">@MapText.No</button>
                 </div>
                 @if (_answerProblem is not null)
                 {
@@ -129,6 +131,14 @@
     private bool _canRetry;
     private bool _missing;
     private bool _answering;
+    private int _answers;
+    private bool _setupUnknown;
+    private bool _keyboardWent;         // what was pressed about the pictures is gone, so the keyboard goes to what took its place
+    private ElementReference _question;
+    private ElementReference _turnOn;
+    private ElementReference _turnOff;
+    private bool _begun;
+    private MapTileRequests? _tiles;    // where the browser cannot give up a picture by itself: on Android
     private string? _answerProblem;
     private string? _said;              // about a group that could not be opened; until the next choice
     private OpenGroup? _open;
@@ -153,6 +163,7 @@
     private string? Word =>
         _said
         ?? (_photos is { IsUnanswered: true } ? $"{MapText.NoAnswerHeading}. {MapText.NoAnswerText}"
+            : _setupUnknown && (_setup is null || _missing) ? MapText.SetupUnknown
             : _setup is null or { IsOn: false } && Asks ? null
             : _setup is { IsOn: false } ? AtTheComputer ? MapText.Off : MapText.OffElsewhere
             : _setup is { } map ? MapText.Trouble(map, _missing) : null);
@@ -265,9 +276,11 @@
     {
         if (!firstRender)
         {
+            await MoveKeyboardAsync();
             return;
         }
 
+        _tiles = Services.GetService<MapTileRequests>();
         _photos = new MapPhotos(Client, Time, _closing.Token, Report);
         _photos.Changed += OnPhotosChanged;
         _choice = new MapChoice(Time);
@@ -313,6 +326,7 @@
         await _closing.CancelAsync();
         _running?.Dispose();
         await LetGoAsync();
+        _tiles?.LeaveAll();
         _self?.Dispose();
         _closing.Dispose();
     }
@@ -385,17 +399,31 @@
 
     private async Task AskSetupAsync()
     {
+        var answers = _answers;
         try
         {
             var setup = await Client.GetMapAsync(_closing.Token);
-            if (!_answering)
+            if (_setupUnknown)
+            {
+                _setupUnknown = false;
+                StateHasChanged();
+            }
+
+            // What was asked before a yes or a no is from before it, whenever it comes.
+            if (!_answering && answers == _answers)
             {
                 await UseAsync(setup);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NeonSiftApiException or InvalidOperationException && !_closing.IsCancellationRequested)
         {
-            // Asked again at the next look, in seconds. That the engine is away is said, and logged, by the photos.
+            // Asked again at the next look, in seconds. That the engine is away is said by the photos; this can also fail alone.
+            if (!_setupUnknown && !_closing.IsCancellationRequested)
+            {
+                _setupUnknown = true;
+                Report("Whether the map's pictures are on could not be asked for", ex);
+                StateHasChanged();
+            }
         }
     }
 
@@ -428,12 +456,53 @@
         _pictures = now;
         _missing = false;
         _view = _view is { } view ? view with { MaxZoom = setup.MaxZoom } : null;
-        await DrawAsync("pictures", setup.IsOn ? Client.GetMapTileUrls() : null, setup.MaxZoom);
+        await DrawAsync("pictures", setup.IsOn ? Client.GetMapTileUrls() : null, setup.MaxZoom, _tiles is not null);
+    }
+
+    /// <summary>Called by the browser, where it was told to number its requests, for those whose picture it no longer wants.</summary>
+    [JSInvokable]
+    public void OnPicturesLeft(long[] numbers) => _tiles?.Leave(numbers);
+
+    private void AskLater(bool notNow)
+    {
+        Answer.NotNow = notNow;
+        _keyboardWent = true;
+    }
+
+    // To the question itself and not to its yes, so that Enter pressed twice turns nothing on.
+    private async Task MoveKeyboardAsync()
+    {
+        if (!_keyboardWent || _answering)
+        {
+            return;
+        }
+
+        _keyboardWent = false;
+        ElementReference? to = _setup switch
+        {
+            { IsOn: false } when Asks => _question,
+            { IsOn: false } when AtTheComputer && Word is not null => _turnOn,
+            { IsOn: true } when _said is not null && AtTheComputer => _turnOff,      // it could not be turned off
+            { IsOn: true } => _host,
+            _ => null,
+        };
+        try
+        {
+            if (to is { } there)
+            {
+                await there.FocusAsync(preventScroll: true);
+            }
+        }
+        catch (Exception ex) when (IsGone(ex) || ex is JSException)
+        {
+            // The page went away, or what was to have it did.
+        }
     }
 
     private async Task AnswerAsync(bool on)
     {
         _answering = true;
+        _answers++;
         _answerProblem = null;
         _said = null;
         try
@@ -453,6 +522,8 @@
         finally
         {
             _answering = false;
+            _answers++;
+            _keyboardWent = true;
         }
 
         void Say(string problem) => (_answerProblem, _said) = on ? (problem, _said) : (_answerProblem, problem);
@@ -505,6 +576,12 @@
             await _photos.ShowAsync(_query, running.Token);
             if (!running.IsCancellationRequested)
             {
+                if (!_begun)
+                {
+                    _begun = true;
+                    await (_view is { } view ? _photos.LookAsync(view) : Task.CompletedTask);
+                }
+
                 await DrawGroupsAsync();
             }
         }
@@ -676,7 +753,11 @@
         }
 
         WriteAddress(view);
-        _ = _photos.LookAsync(view);
+        if (_begun)
+        {
+            _ = _photos.LookAsync(view);        // before, it would be the whole library, and not what the address asks for
+        }
+
         if (_open is { AsWeb: true } open && (!MapWeb.Stays(view, open.At, open.Zoom) || !HasRoom(view, open.List.Count)))
         {
             await CloseGroupAsync(keyboard: false);
@@ -793,13 +874,17 @@
             var brought = view.Brought(open.At, reach, s_edges);
             if (brought.Has(open.At, reach, s_edges))
             {
-                _open = open with { AsWeb = true, Zoom = view.Zoom };
+                var web = _open = open with { AsWeb = true, Zoom = view.Zoom };
                 if (brought != view)
                 {
                     await LookAsync(brought);
+                    if (!ReferenceEquals(web, _open))
+                    {
+                        return;     // closed meanwhile, or something else was opened
+                    }
                 }
 
-                await OpenWebAsync(_open, keyboard);
+                await OpenWebAsync(web, keyboard);
                 StateHasChanged();
                 return;
             }

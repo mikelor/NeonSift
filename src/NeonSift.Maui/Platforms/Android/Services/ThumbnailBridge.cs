@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.Logging;
 using NeonSift.Client;
 using NeonSift.Contracts;
+using NeonSift.Presentation;
 
 namespace NeonSift.Maui.Services;
 
@@ -14,7 +15,7 @@ namespace NeonSift.Maui.Services;
 /// which is held to the paired computer's certificate. The Windows app does the same with
 /// WebView2's own API.
 /// </summary>
-internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogger<ThumbnailBridge> logger)
+internal sealed partial class ThumbnailBridge(RemoteConnection connection, MapTileRequests tiles, ILogger<ThumbnailBridge> logger)
 {
     /// <summary>
     /// Where the page loads pictures from. Reserved never to resolve (RFC 6761), and never
@@ -55,8 +56,15 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
         // in the exact form the engine hands out.
         args.Handled = true;
         var isMap = uri.StartsWith(MapBase, StringComparison.Ordinal);
+        var number = 0L;
+        if (isMap && uri.IndexOf('?', StringComparison.Ordinal) is > 0 and var mark)
+        {
+            // The page's own number for the request: it stays here, and is what the page gives it up by.
+            uri = long.TryParse(uri.AsSpan(mark + 1), NumberStyles.None, CultureInfo.InvariantCulture, out number) ? uri[..mark] : Base;
+        }
+
         var address = isMap
-            ? MapTileAddress.TryRead(uri.AsSpan(MapBase.Length), out var tile) ? string.Create(CultureInfo.InvariantCulture, $"api/v1/map/tiles/{tile.Zoom}/{tile.X}/{tile.Y}") : null
+            ? uri.Length > MapBase.Length && MapTileAddress.TryRead(uri.AsSpan(MapBase.Length), out var tile) ? string.Create(CultureInfo.InvariantCulture, $"api/v1/map/tiles/{tile.Zoom}/{tile.X}/{tile.Y}") : null
             : ThumbnailKeys.IsWellFormed(uri.AsSpan(Base.Length)) ? $"api/v1/thumbs/{uri[Base.Length..]}" : null;
         if (!string.Equals(args.Method, "GET", StringComparison.OrdinalIgnoreCase) || address is null)
         {
@@ -66,20 +74,38 @@ internal sealed partial class ThumbnailBridge(RemoteConnection connection, ILogg
 
         // The answer's status has to be given now, before the picture is fetched. A picture
         // that cannot be fetched is an empty answer, which the page shows as a missing one.
-        args.SetResponse(200, "OK", isMap ? s_mapHeaders : s_headers, FetchAsync(address));
+        args.SetResponse(200, "OK", isMap ? s_mapHeaders : s_headers, isMap ? FetchTileAsync(number, address) : FetchAsync(address));
     }
 
-    // The web view gives no way to hear that the page stopped wanting a picture, so there is
-    // nothing to cancel with. The whole picture is read before it is handed over: these are
-    // thumbnails and previews, tens to hundreds of kilobytes.
-    private async Task<Stream?> FetchAsync(string address)
+    // One that the page has left is given up, here and so at the computer: no picture of the map is asked of its
+    // server with nobody waiting for it.
+    private async Task<Stream?> FetchTileAsync(long number, string address)
     {
         try
         {
-            using var response = await connection.Client.GetAsync(new Uri(address, UriKind.Relative)).ConfigureAwait(false);
+            return await tiles.RunAsync(number, leaving => FetchAsync(address, leaving)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return Stream.Null;
+        }
+    }
+
+    // The web view gives no way to hear that the page stopped wanting a picture. For a thumbnail that
+    // does no harm; for one of the map the page says so itself. The whole picture is read before it is handed over: these are
+    // thumbnails and previews, tens to hundreds of kilobytes.
+    private async Task<Stream?> FetchAsync(string address, CancellationToken leaving = default)
+    {
+        try
+        {
+            using var response = await connection.Client.GetAsync(new Uri(address, UriKind.Relative), leaving).ConfigureAwait(false);
             return response.IsSuccessStatusCode
-                ? new MemoryStream(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false))
+                ? new MemoryStream(await response.Content.ReadAsByteArrayAsync(leaving).ConfigureAwait(false))
                 : Stream.Null;
+        }
+        catch (OperationCanceledException) when (leaving.IsCancellationRequested)
+        {
+            return Stream.Null;
         }
         catch (HttpRequestException)
         {

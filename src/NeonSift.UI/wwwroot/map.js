@@ -6,6 +6,34 @@ import "./leaflet/leaflet.js";
 const L = window.L;
 const edge = 85.0511287798066;
 
+// Each request for a picture of the map has its own number, over all maps of this page: see "numbered" below.
+let numbers = 0;
+
+// A map that nobody sees asks for nothing: not for what came into view meanwhile, nor because it was turned on.
+// Leaflet has no option for that, so its own step that asks for what is missing in view is passed over.
+const Pictures = L.TileLayer.extend({
+    _update(center) {
+        if (this.options.seen()) {
+            L.TileLayer.prototype._update.call(this, center);
+        }
+    },
+    // What is on its way is given up when nobody sees the map any longer, and asked for again when somebody does.
+    look() {
+        if (!this._map) {
+            return;
+        }
+        if (this.options.seen()) {
+            this._update();
+            return;
+        }
+        for (const key of Object.keys(this._tiles)) {
+            if (!this._tiles[key].loaded || this._tiles[key].el.neonsiftAsked) {
+                this._removeTile(key);
+            }
+        }
+    }
+});
+
 export function create(host, dotnet) {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const map = L.map(host, {
@@ -24,6 +52,20 @@ export function create(host, dotnet) {
     const tell = (name, ...args) => { dotnet.invokeMethodAsync(name, ...args).catch(() => { }); };
 
     const shown = new Map();
+
+    // Markers are drawn some way past the edges, for dragging. Those are not for Tab or a screen reader, and
+    // neither could bring them into view: the map does not scroll.
+    const reach = () => {
+        const size = map.getSize(), half = 30;
+        for (const { made, marker } of shown.values()) {
+            const at = map.latLngToContainerPoint(marker.getLatLng());
+            const out = at.x <= -half || at.y <= -half || at.x >= size.x + half || at.y >= size.y + half;
+            if (out && made === document.activeElement) {
+                host.focus({ preventScroll: true });
+            }
+            made.inert = out;
+        }
+    };
     let pictures = null, web = null, ring = null, ready = false, gone = false, covered = false;
 
     // ---- What is in view -----------------------------------------------------------------
@@ -41,6 +83,7 @@ export function create(host, dotnet) {
             if (gone) {
                 return;
             }
+            reach();
             const middle = map.getCenter(), size = map.getSize();
             tell("OnMoved", middle.lat, middle.lng, map.getZoom(), size.x, size.y);
         });
@@ -66,6 +109,23 @@ export function create(host, dotnet) {
     // One that did not come is asked for again while it is in view, less and less often. Leaflet itself never does.
     const failed = new Set();       // not by address: the same picture can be in view twice, in two copies of the world
     let pause = 5000, timer = 0, missing = false;
+    const seen = () => !document.hidden && !covered;
+    const look = () => pictures?.look();
+    document.addEventListener("visibilitychange", look);
+
+    // Where the page has to say itself that it no longer wants a picture: the numbers of those it left.
+    let left = [];
+    const leave = (tile) => {
+        if (!tile.neonsiftNumber || !tile.neonsiftAsked) {
+            return;
+        }
+        if (left.push(tile.neonsiftNumber) === 1) {
+            queueMicrotask(() => {
+                tell("OnPicturesLeft", left);
+                left = [];
+            });
+        }
+    };
     const say = () => {
         const now = failed.size > 0;
         if (now !== missing) {
@@ -83,8 +143,9 @@ export function create(host, dotnet) {
         timer = setTimeout(() => {
             timer = 0;
             // Only a map that somebody sees asks.
-            if (!document.hidden && !covered) {
+            if (seen()) {
                 for (const tile of [...failed]) {
+                    tile.neonsiftAsked = true;
                     tile.src = tile.neonsiftUrl;
                 }
                 pause = Math.min(60000, pause * 2);
@@ -96,7 +157,7 @@ export function create(host, dotnet) {
         failed.delete(tile);
         say();
     };
-    const setPictures = (address, maxZoom) => {
+    const setPictures = (address, maxZoom, numbered) => {
         map.setMaxZoom(maxZoom);
         pictures?.remove();
         pictures = null;
@@ -108,10 +169,17 @@ export function create(host, dotnet) {
         if (!address) {
             return;
         }
-        // Nothing is fetched ahead, nor for a zoom that is only passed through.
-        pictures = L.tileLayer(address, { maxZoom, updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 1, alt: "" });
-        pictures.on("tileloadstart", e => { e.tile.neonsiftUrl = e.tile.getAttribute("src"); });
+        // Nothing is fetched ahead, nor for a zoom that is only passed through. One that is out of view is let go of at
+        // once (keepBuffer), so that it is neither waited for nor asked for again.
+        pictures = new Pictures(numbered ? address + "?{number}" : address,
+            { maxZoom, updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 0, alt: "", seen, number: () => ++numbers });
+        pictures.on("tileloadstart", e => {
+            e.tile.neonsiftUrl = e.tile.getAttribute("src");
+            e.tile.neonsiftNumber = numbered ? Number(e.tile.neonsiftUrl.split("?")[1]) : 0;
+            e.tile.neonsiftAsked = true;
+        });
         pictures.on("tileerror", e => {
+            e.tile.neonsiftAsked = false;
             failed.add(e.tile);
             say();
             if (!timer) {
@@ -120,9 +188,14 @@ export function create(host, dotnet) {
         });
         pictures.on("tileload", e => {
             pause = 5000;
+            e.tile.neonsiftAsked = false;
             settled(e.tile);
         });
-        pictures.on("tileunload tileabort", e => settled(e.tile));
+        pictures.on("tileunload tileabort", e => {
+            leave(e.tile);
+            e.tile.neonsiftAsked = false;
+            settled(e.tile);
+        });
         pictures.addTo(map);
     };
 
@@ -200,6 +273,9 @@ export function create(host, dotnet) {
                 number.textContent = count;
             }
         }
+        if (ready) {
+            reach();
+        }
     };
 
     const closeWeb = () => {
@@ -251,8 +327,10 @@ export function create(host, dotnet) {
                 hold();
                 // To the north and south edges of the world, and around it as often as anybody likes.
                 map.setMaxBounds([[-edge, -36000], [edge, 36000]]);
+                report();
             }
-            report();
+            // Later ones are reported when the map has come to rest there. On the way it is still at the old place, and
+            // a group that is being brought into view would be taken for one that has left it.
         },
         ring: (latitude, longitude) => {
             ring?.remove();
@@ -263,13 +341,17 @@ export function create(host, dotnet) {
                 ring = place(latitude, longitude, made, 2000000);
             }
         },
-        cover: (is) => { covered = is; },
+        cover: (is) => {
+            covered = is;
+            look();
+        },
         focusGroup: (key) => (shown.get(key)?.made ?? host).focus({ preventScroll: true }),
         focusWeb: (index) => (web?.photos[index] ?? host).focus({ preventScroll: true }),
         dispose: () => {
             gone = true;
             clearTimeout(timer);
             observer.disconnect();
+            document.removeEventListener("visibilitychange", look);
             host.removeEventListener("keydown", onKey);
             map.remove();
         }
