@@ -154,15 +154,20 @@ public sealed class MapMotion(bool animates)
     /// </summary>
     /// <param name="wholly">Whether it is all or nothing: where there is not the room, the map then stays as it is.</param>
     /// <returns>Whether all of it is in view.</returns>
-    public bool Bring(MapPoint at, double reach, MapEdges edges, bool wholly)
+    public bool Bring(MapPoint at, double reach, MapEdges edges, bool wholly) => Bring(at, reach, reach, edges, wholly);
+
+    /// <param name="across">How much around it to the left and right.</param>
+    /// <param name="down">And how much above and below.</param>
+    /// <param name="wholly">As above.</param>
+    public bool Bring(MapPoint at, double across, double down, MapEdges edges, bool wholly)
     {
         if (View.IsEmpty)
         {
             return false;
         }
 
-        var to = (_way?.To ?? (_loose is var (x, y, _) ? View.AtRest(x, y) : View)).Brought(at, reach, edges);
-        var whole = to.Has(at, reach, edges);
+        var to = (_way?.To ?? (_loose is var (x, y, _) ? View.AtRest(x, y) : View)).Brought(at, across, down, edges);
+        var whole = to.Has(at, across, down, edges);
         if (whole || !wholly)
         {
             (_way, _loose, View) = (null, null, to);

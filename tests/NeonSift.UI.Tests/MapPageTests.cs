@@ -336,12 +336,15 @@ public sealed class MapPageTests : UiTestContext
     }
 
     [Theory]
-    [InlineData(3, 360, 560, true)]         // a phone: a small one fits
-    [InlineData(9, 360, 560, false)]        // and one of two hands' breadth does not
-    [InlineData(9, 1000, 700, true)]
-    [InlineData(3, 700, 200, false)]        // a phone on its side
-    [InlineData(23, 1000, 700, false)]      // too many for any window
-    public async Task A_group_is_in_the_strip_where_a_web_of_it_does_not_fit(int count, double width, double height, bool web)
+    [InlineData(3, 360, 560, 3, "")]        // a phone: a small one fits
+    [InlineData(9, 360, 560, 9, "")]
+    [InlineData(37, 360, 560, 19, "+18")]
+    [InlineData(37, 700, 200, 7, "+30")]    // a phone on its side
+    [InlineData(22, 1000, 700, 22, "")]
+    [InlineData(23, 1000, 700, 21, "+2")]
+    [InlineData(37, 1000, 700, 21, "+16")]
+    [InlineData(3, 700, 80, 0, "")]         // no room for any: the strip
+    public async Task A_group_is_a_web_of_as_many_as_fit_with_a_stack_for_the_others(int count, double width, double height, int photos, string more)
     {
         Group("a", 10, 10, [.. Enumerable.Range(1, count)]);
         var page = await OpenOnTheWorld();
@@ -350,8 +353,118 @@ public sealed class MapPageTests : UiTestContext
 
         await Choose(page, "a");
 
-        Assert.Equal(web ? 1 : 0, _map.Invocations["openWeb"].Count);
-        Assert.Equal(web ? 0 : 1, page.FindComponents<MapStrip>().Count);
+        Assert.Equal(photos > 0 ? 1 : 0, _map.Invocations["openWeb"].Count);
+        Assert.Equal(photos > 0 ? 0 : 1, page.FindComponents<MapStrip>().Count);
+        if (photos > 0)
+        {
+            var places = (object?[][])Last("openWeb").Arguments[3]!;
+            Assert.Equal(more == "" ? photos : photos + 1, places.Length);
+            Assert.All(places[..photos], place => Assert.Equal("", place[5]));
+            Assert.Equal(more, places[^1][5]);
+        }
+    }
+
+    [Fact]
+    public async Task The_stack_of_a_web_opens_all_of_the_group_in_the_strip()
+    {
+        Group("a", 10, 10, [.. Enumerable.Range(1, 37)]);
+        var page = await OpenOnTheWorld();
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        await Choose(page, "a", keyboard: true);
+        var stack = ((object?[][])Last("openWeb").Arguments[3]!)[^1];
+        Assert.Equal("16 more photos. Open all 37 photos.", stack[2]);
+        Assert.Equal($"thumbs/{22:x32}_grid", stack[3]);
+
+        await page.InvokeAsync(() => page.Instance.OnWebPhoto(21));         // it stands for no one photo
+        Assert.Empty(page.FindComponents<PhotoViewer>());
+
+        await page.InvokeAsync(() => page.Instance.OnWebPhoto(20));         // one that has a place: from there all are looked through
+        var viewer = page.FindComponent<PhotoViewer>();
+        Assert.Equal((20, 37), (viewer.Instance.Index, viewer.Instance.Total));
+        await page.InvokeAsync(() => viewer.Instance.OnClose.InvokeAsync());
+
+        var closed = _map.Invocations["closeWeb"].Count;
+        await page.InvokeAsync(() => page.Instance.OnWebMore());
+        Assert.Equal(closed + 1, _map.Invocations["closeWeb"].Count);
+        Assert.Contains("37 photos here", page.FindComponent<MapStrip>().Markup, StringComparison.Ordinal);
+        JSInterop.VerifyFocusAsyncInvoke();         // it goes on in the strip, also after a click
+
+        await page.InvokeAsync(() => page.Instance.OnEscape());
+        Assert.Empty(page.FindComponents<MapStrip>());
+        Assert.Equal("a@0", Last("focusGroup").Arguments[0]);
+    }
+
+    [Fact]
+    public async Task A_web_is_laid_out_anew_with_fewer_when_the_map_gets_smaller()
+    {
+        Group("a", 10, 10, [.. Enumerable.Range(1, 37)]);
+        var page = await OpenOnTheWorld();
+        await Rests(page, 10, 10, 5);
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        await Choose(page, "a");
+
+        await Rests(page, 10, 10, 5, 360, 560);
+
+        Assert.Equal(2, _map.Invocations["openWeb"].Count);
+        var places = (object?[][])Last("openWeb").Arguments[3]!;
+        Assert.Equal((20, "+18"), (places.Length, places[^1][5]));
+    }
+
+    [Theory]
+    [InlineData(5, 6, 6, "")]           // the photos of before, and one more
+    [InlineData(37, 38, 22, "+17")]     // as many places as before
+    [InlineData(22, 23, 22, "+2")]      // a stack now
+    [InlineData(3, 2, 2, "")]           // fewer
+    public async Task An_open_web_shows_the_photos_of_now_when_its_group_got_others(int before, int after, int places, string more)
+    {
+        Group("a", 10, 10, [.. Enumerable.Range(2, before)]);
+        var page = await OpenOnTheWorld();
+        await Rests(page, 10, 10, 5);
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        await Choose(page, "a");
+
+        Library.MapPhotos["a"] = [.. Enumerable.Range(1, after).Select(photo => (long)photo)];      // the newest is the first
+        Library.Statuses.Writer.TryWrite(new Idle(40, 40, 40));
+
+        await Soon(() =>
+        {
+            var shown = (object?[][])Last("openWeb").Arguments[3]!;
+            Assert.Equal((places, more), (shown.Length, shown[^1][5]));
+            Assert.Equal(Enumerable.Range(1, places).Select(photo => $"thumbs/{photo:x32}_grid"), shown.Select(place => (string?)place[3]));
+        });
+    }
+
+    [Fact]
+    public async Task While_the_map_asks_its_question_a_group_opens_in_the_strip()
+    {
+        Group("a", 10, 10, 1, 2, 3);
+        var page = await OpenOnTheWorld(atTheComputer: true);
+        page.WaitForElement("#ns-map-question");
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+
+        await Choose(page, "a");
+
+        Assert.Empty(_map.Invocations["openWeb"]);
+        Assert.Contains("3 photos here", page.FindComponent<MapStrip>().Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_web_that_a_lower_map_cuts_off_is_brought_back_and_one_dragged_partly_out_of_view_is_not()
+    {
+        Group("a", 10, 10, 1, 2, 3);
+        var page = await OpenOnTheWorld();
+        await Rests(page, 10, 10, 5);
+        await Soon(() => Assert.Contains("a@0", Drawn()));
+        await Choose(page, "a");
+        var looks = _map.Invocations["look"].Count;
+        const double down = 300.0 / (256 * 32) * 360;       // about 300 on the screen
+
+        await Rests(page, 10 - down, 10, 5);
+        Assert.Equal(looks, _map.Invocations["look"].Count);
+
+        await Rests(page, 10 - down, 10, 5, height: 690);
+        Assert.Equal(looks + 1, _map.Invocations["look"].Count);
+        Assert.Equal(2, _map.Invocations["openWeb"].Count);
     }
 
     [Fact]
@@ -362,6 +475,7 @@ public sealed class MapPageTests : UiTestContext
         await Rests(page, 10, 10, 4);
         await Soon(() => Assert.Contains("a@0", Drawn()));
         await Choose(page, "a");
+        await page.InvokeAsync(() => page.Instance.OnWebMore());
         var looks = _map.Invocations["look"].Count;
 
         await Rests(page, 10, 10, 4, height: 250);
@@ -377,6 +491,7 @@ public sealed class MapPageTests : UiTestContext
         var page = await OpenOnTheWorld();
         await Soon(() => Assert.Contains("a@0", Drawn()));
         await Choose(page, "a");
+        await page.InvokeAsync(() => page.Instance.OnWebMore());
 
         var strip = page.FindComponent<MapStrip>();
         Assert.Contains("30 photos here", strip.Markup, StringComparison.Ordinal);

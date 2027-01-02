@@ -294,15 +294,22 @@ export function create(host, dotnet) {
         const threads = document.createElementNS(drawing, "svg");
         threads.setAttribute("aria-hidden", "true");
         whole.append(threads);
-        const made = photos.map(([x, y, label, address, blank], index) => {
+        const made = photos.map(([x, y, label, address, blank, more], index) => {
             const thread = document.createElementNS(drawing, "line");
             thread.setAttribute("x2", x);
             thread.setAttribute("y2", y);
             threads.append(thread);
-            const photo = button("ns-map-marker", label, () => tell("OnWebPhoto", index));
+            const photo = button("ns-map-marker", label, () => more ? tell("OnWebMore") : tell("OnWebPhoto", index));
             photo.style.left = `${x}px`;
             photo.style.top = `${y}px`;
             picture(photo, address, blank);
+            if (more) {
+                photo.classList.add("ns-map-many");
+                const number = document.createElement("span");
+                number.className = "ns-map-count";
+                number.textContent = more;
+                photo.append(number);
+            }
             whole.append(photo);
             return photo;
         });
@@ -318,7 +325,13 @@ export function create(host, dotnet) {
         pictures: setPictures,
         groups: setGroups,
         openWeb,
-        closeWeb,
+        closeWeb: () => {
+            const had = web?.photos.includes(document.activeElement);
+            closeWeb();
+            if (had) {
+                host.focus({ preventScroll: true });     // else nothing has it, and Esc is not heard
+            }
+        },
         look: (latitude, longitude, zoom) => {
             const first = !ready;
             ready = true;
@@ -346,7 +359,7 @@ export function create(host, dotnet) {
             look();
         },
         focusGroup: (key) => (shown.get(key)?.made ?? host).focus({ preventScroll: true }),
-        focusWeb: (index) => (web?.photos[index] ?? host).focus({ preventScroll: true }),
+        focusWeb: (index) => (web?.photos[Math.min(index, web.photos.length - 1)] ?? host).focus({ preventScroll: true }),
         dispose: () => {
             gone = true;
             clearTimeout(timer);
