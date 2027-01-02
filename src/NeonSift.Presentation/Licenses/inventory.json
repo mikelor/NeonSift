@@ -519,7 +519,7 @@
     },
     {
       "id": "Microsoft.WindowsAppSDK.Base",
-      "version": "2.0.4",
+      "version": "2.7.2",
       "publisher": "Microsoft",
       "license": "Microsoft Software License Terms (Windows App SDK)",
       "projectUrl": "https://github.com/microsoft/windowsappsdk",
@@ -530,7 +530,7 @@
     },
     {
       "id": "Microsoft.WindowsAppSDK.Foundation",
-      "version": "2.3.12",
+      "version": "2.7.2",
       "publisher": "Microsoft",
       "license": "Microsoft Software License Terms (Windows App SDK)",
       "projectUrl": "https://aka.ms/windowsappsdk",
@@ -541,7 +541,7 @@
     },
     {
       "id": "Microsoft.WindowsAppSDK.InteractiveExperiences",
-      "version": "2.1.9",
+      "version": "2.7.2",
       "publisher": "Microsoft",
       "license": "Microsoft Software License Terms (Windows App SDK)",
       "projectUrl": "https://aka.ms/windowsappsdk",
@@ -552,7 +552,7 @@
     },
     {
       "id": "Microsoft.WindowsAppSDK.Runtime",
-      "version": "2.5.1",
+      "version": "2.7.2",
       "publisher": "Microsoft",
       "license": "Microsoft Software License Terms (Windows App SDK)",
       "projectUrl": "https://github.com/microsoft/windowsappsdk",
@@ -563,7 +563,7 @@
     },
     {
       "id": "Microsoft.WindowsAppSDK.WinUI",
-      "version": "2.3.9",
+      "version": "2.7.2",
       "publisher": "Microsoft",
       "license": "Microsoft Software License Terms (Windows App SDK)",
       "projectUrl": "https://github.com/microsoft/windowsappsdk",
