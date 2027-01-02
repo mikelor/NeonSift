@@ -299,7 +299,7 @@ export function create(host, dotnet) {
             thread.setAttribute("x2", x);
             thread.setAttribute("y2", y);
             threads.append(thread);
-            const photo = button("ns-map-marker", label, byKeyboard => more ? tell("OnWebMore", byKeyboard) : tell("OnWebPhoto", index));
+            const photo = button("ns-map-marker", label, () => more ? tell("OnWebMore") : tell("OnWebPhoto", index));
             photo.style.left = `${x}px`;
             photo.style.top = `${y}px`;
             picture(photo, address, blank);
@@ -325,7 +325,13 @@ export function create(host, dotnet) {
         pictures: setPictures,
         groups: setGroups,
         openWeb,
-        closeWeb,
+        closeWeb: () => {
+            const had = web?.photos.includes(document.activeElement);
+            closeWeb();
+            if (had) {
+                host.focus({ preventScroll: true });     // else nothing has it, and Esc is not heard
+            }
+        },
         look: (latitude, longitude, zoom) => {
             const first = !ready;
             ready = true;

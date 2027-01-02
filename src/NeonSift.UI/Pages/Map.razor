@@ -96,8 +96,8 @@
 }
 
 @code {
-    // Over the map's lower edge: the credit, and the buttons that zoom.
-    private static readonly MapEdges s_edges = new(4, 4, 4, 28);
+    // Over the map's lower edge is the credit, and at the right are the buttons that zoom, as wide as they are for a finger.
+    private static readonly MapEdges s_edges = new(4, 4, 60, 28);
 
     // How often the engine is asked whether the pictures are on: while they are off or missing, and otherwise.
     private static readonly TimeSpan s_look = TimeSpan.FromSeconds(5);
@@ -639,9 +639,9 @@
         if (_open is { List.IsFound: false } open)
         {
             await Task.WhenAll(_photos.RenewAsync(), open.List.RefreshAsync());
-            if (ReferenceEquals(open, _open) && open.AsWeb)
+            if (_open is { AsWeb: true } now && ReferenceEquals(now.List, open.List))
             {
-                await OpenWebAsync(open, keyboard: false);      // a photo in it may have a picture now, or be another one
+                await OpenWebAsync(now, keyboard: false);       // a photo in it may have a picture now, or be another one: how many there are is said before they are here
             }
         }
         else
@@ -873,12 +873,13 @@
         }
     }
 
-    // As a web of as many photos as there is room for, and in the strip when there is none at all.
+    // As a web of as many photos as there is room for, and in the strip when there is none at all, or the question is in
+    // the middle of the map.
     private async Task PlaceAsync(OpenGroup open, bool keyboard)
     {
         open.List.CountChanged -= OnCountChanged;
         open.List.CountChanged += OnCountChanged;
-        if (_view is { } view)
+        if (!Asks && _view is { } view)
         {
             var brought = view;
             var layout = MapWeb.Fit(open.List.Count, (across, down) =>
@@ -1004,7 +1005,7 @@
 
     /// <summary>Called by the browser when the stack of a web was chosen: all of the group's photos are shown in the strip.</summary>
     [JSInvokable]
-    public Task OnWebMore(bool keyboard) => _open is { AsWeb: true } open ? PlaceInStripAsync(open, keyboard) : Task.CompletedTask;
+    public Task OnWebMore() => _open is { AsWeb: true } open ? PlaceInStripAsync(open, keyboard: true) : Task.CompletedTask;       // also after a click: the stack that had the focus is gone
 
     private async Task ChooseInStripAsync(int index)
     {

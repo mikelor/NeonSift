@@ -35,8 +35,8 @@ public sealed record MapWebLayout(IReadOnlyList<(double X, double Y)> Places, do
 
 /// <summary>
 /// Where the photos of a group go when it is spread out on the map: around it, none over another. In a ring, the
-/// first at the top and the others after it clockwise; more than twelve in two. Where the map is too low or too
-/// narrow for the smallest ring, in rows, from left to right and top to bottom.
+/// first at the top and the others after it clockwise; more than twelve in two. Where rows have places for more photos than the
+/// rings there is room for, in rows, from left to right and top to bottom.
 /// </summary>
 public static class MapWeb
 {
@@ -84,7 +84,7 @@ public static class MapWeb
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         ArgumentNullException.ThrowIfNull(fits);
-        return Rings(count).Concat(Rows(count)).FirstOrDefault(each => fits(each.Across, each.Down));
+        return Rings(count).Concat(Rows(count)).OrderByDescending(each => each.Places.Count).FirstOrDefault(each => fits(each.Across, each.Down));     // a ring before rows of as many
     }
 
     private static IEnumerable<MapWebLayout> Rings(int count)
@@ -106,15 +106,15 @@ public static class MapWeb
         MapWebLayout Round((double, double)[] places, double far) => new(places, far + Edge, far + Edge, count);
     }
 
-    // Rows and columns with the group in the middle. Those with the most photos first, and of these the smallest.
+    // Rows and columns with the group in the middle, those that take the least room first. One row, or one column, may have all the places.
     private static IEnumerable<MapWebLayout> Rows(int count)
     {
         var most = Math.Min(count, Most);
-        return from right in Enumerable.Range(0, 6)
-               from below in Enumerable.Range(0, 6)
+        return from right in Enumerable.Range(0, (Most / 2) + 1)
+               from below in Enumerable.Range(0, (Most / 2) + 1)
                let room = (((2 * right) + 1) * ((2 * below) + 1)) - 1
                where room > 1
-               orderby Math.Min(room, most) descending, room, Math.Abs(right - below)
+               orderby room, Math.Abs(right - below)
                select new MapWebLayout(Nearest(right, below, Math.Min(room, most)), (right * Step) + Edge, (below * Step) + Edge, count);
     }
 

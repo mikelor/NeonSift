@@ -2,7 +2,7 @@ namespace NeonSift.Presentation.Tests;
 
 public sealed class MapWebTests
 {
-    private static readonly MapEdges s_edges = new(4, 4, 4, 28);
+    private static readonly MapEdges s_edges = new(4, 4, 60, 28);
 
     /// <summary>For a group in the middle of a map of that size.</summary>
     private static MapWebLayout? In(double width, double height, int count) =>
@@ -23,14 +23,16 @@ public sealed class MapWebTests
     [InlineData(1000, 700, 23, 22, 21, 2)]          // one too many
     [InlineData(1000, 700, 37, 22, 21, 16)]
     [InlineData(1000, 700, 40_000, 22, 21, 39_979)]
-    [InlineData(430, 700, 37, 12, 11, 26)]
+    [InlineData(430, 440, 12, 12, 12, 0)]           // one ring
     [InlineData(360, 560, 8, 8, 8, 0)]              // a phone held upright
-    [InlineData(360, 560, 9, 8, 7, 2)]
-    [InlineData(360, 560, 37, 8, 7, 30)]
-    [InlineData(700, 250, 37, 22, 21, 16)]          // a low window, in rows
+    [InlineData(360, 560, 9, 9, 9, 0)]              // rows have a place for the ninth, and a ring has not
+    [InlineData(360, 560, 37, 20, 19, 18)]
+    [InlineData(360, 330, 37, 8, 7, 30)]
+    [InlineData(1000, 250, 37, 22, 21, 16)]         // a low window, in rows
     [InlineData(700, 200, 37, 8, 7, 30)]            // one row
     [InlineData(700, 200, 3, 3, 3, 0)]
-    [InlineData(220, 110, 37, 2, 1, 36)]            // the least there is
+    [InlineData(1700, 120, 37, 22, 21, 16)]         // one row of all
+    [InlineData(280, 110, 37, 2, 1, 36)]            // the least there is
     public void As_many_photos_have_a_place_as_there_is_room_for_and_a_stack_has_the_others(double width, double height, int count, int places, int photos, int more)
     {
         var web = In(width, height, count);
@@ -38,6 +40,22 @@ public sealed class MapWebTests
         Assert.NotNull(web);
         Assert.Equal((places, photos, more), (web.Places.Count, web.Photos, web.More));
         Assert.Equal(count, web.Photos + web.More);
+    }
+
+    [Fact]
+    public void A_larger_map_never_has_fewer_places()
+    {
+        const int step = 30;
+        for (var width = 100; width <= 1100; width += step)
+        {
+            for (var height = 100; height <= 800; height += step)
+            {
+                var here = Places(width, height);
+                Assert.True(Places(width + step, height) >= here && Places(width, height + step) >= here, $"{width} by {height} has {here}.");
+            }
+        }
+
+        static int Places(int width, int height) => In(width, height, 37)?.Places.Count ?? 0;
     }
 
     [Theory]
@@ -88,7 +106,7 @@ public sealed class MapWebTests
     }
 
     // One layout for each that there can be, from the widest map to the least.
-    public static TheoryData<double, double> Maps => new() { { 1000, 700 }, { 430, 700 }, { 360, 560 }, { 700, 250 }, { 700, 200 }, { 250, 700 }, { 110, 400 }, { 220, 110 } };
+    public static TheoryData<double, double> Maps => new() { { 1000, 700 }, { 430, 440 }, { 360, 560 }, { 360, 330 }, { 1000, 250 }, { 700, 200 }, { 250, 700 }, { 140, 400 }, { 280, 110 }, { 1700, 120 }, { 140, 1700 } };
 
     [Theory]
     [MemberData(nameof(Maps))]
@@ -120,7 +138,7 @@ public sealed class MapWebTests
             Assert.True(y < 0);
         }
 
-        var rows = In(700, 250, 37)!.Places;
+        var rows = In(1000, 250, 37)!.Places;
         Assert.Equal(rows.OrderBy(at => at.Y).ThenBy(at => at.X), rows);
     }
 

@@ -3075,8 +3075,8 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
     search, with a second sheet looking out from behind it and its count. A screen reader is told how many
     photos and where. The thumbnails are the ones the grid keeps, fetched by the same code (`PicturePlace`).
   * *Choosing one photo* opens it. *Choosing a group* spreads its photos around it as a web (`MapWeb`), which the map moves for so that
-    all of it is in view. It has as many places as there is room for: 22 in two rings, 12 or 8 in one, and where the map is too low or too
-    narrow for that, or the world ends, rows with the group in the middle, down to two places. A group with no more photos than that is shown whole.
+    all of it is in view. It has as many places as there is room for: 22 in two rings, 12 or 8 in one, or rows with the group in the
+    middle where those have more places, as in a low or narrow map or where the world ends, down to two. A group with no more photos than that is shown whole.
     Otherwise the last place is a stack, which looks like a group's marker and says how many photos it stands for (**+16**; to a screen reader
     "16 more photos. Open all 37 photos."). Choosing it opens the strip under the map (`MapStrip`) with all of the group's photos; the strip makes
     only the cells near those in view. Without room for two places, and while the question about the map is asked, a group opens in the strip at once.
@@ -3136,7 +3136,7 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   * *Whether the map is on* can fail to be had while the photos come. The page then says so and asks again every five seconds.
   * *The keyboard.* Markers are drawn half a window past the edges, for dragging; those out of view are `inert`, so neither Tab nor a screen reader comes to them.
     After an answer about the pictures the keyboard goes to what took the place of the button, and to the question itself, not to its yes.
-  * *A small screen.* On a phone held upright a web has 8 places, and on its side it is in rows. When the phone is turned, the web is laid out anew. When the strip
+  * *A small screen.* On a phone a web of more than 8 photos is in rows: upright three across, with about 20 places. It stays clear of the zoom buttons. When the phone is turned, the web is laid out anew. When the strip
     takes its room from the map, the group it is of is brought back into view.
   * *Checked* in Chromium at 1024 by 768 and, as a phone, 360 by 740, with 247 made-up photos and a tile server on the same computer: the question, both answers, a
     web, a strip, a photo opened from each and Back, a server that refused and gave pictures out again, the map turned off and on
