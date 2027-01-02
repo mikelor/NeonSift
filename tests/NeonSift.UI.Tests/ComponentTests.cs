@@ -446,6 +446,55 @@ public sealed class FoldersTests : UiTestContext
     }
 
     [Fact]
+    public void Folder_watching_is_turned_off_and_on_at_the_computer()
+    {
+        var page = RenderFolders(onEngineMachine: true);
+        page.WaitForAssertion(() => Assert.True(page.Find("#ns-watch").HasAttribute("checked")));
+        Assert.Contains("will not rename or move a folder", page.Find("#ns-watch-note").TextContent, StringComparison.Ordinal);
+
+        page.Find("#ns-watch").Change(false);
+        page.WaitForAssertion(() => Assert.Contains("every 15 minutes", page.Find("#ns-watch-note").TextContent, StringComparison.Ordinal));
+        Assert.False(Library.Watching.IsOn);
+
+        page.Find("#ns-watch").Change(true);
+        page.WaitForAssertion(() => Assert.True(Library.Watching.IsOn));
+    }
+
+    [Fact]
+    public void A_choice_that_could_not_be_kept_leaves_the_switch_as_it_was_and_says_so()
+    {
+        Library.WatchingRefused = new ApiError("not_saved", "Nothing was changed: NeonSift could not write to its data folder.");
+        var page = RenderFolders(onEngineMachine: true);
+        page.WaitForAssertion(() => Assert.True(page.Find("#ns-watch").HasAttribute("checked")));
+
+        page.Find("#ns-watch").Change(false);
+
+        page.WaitForAssertion(() => Assert.Contains("Nothing was changed", page.Markup, StringComparison.Ordinal));
+        Assert.True(page.Find("#ns-watch").HasAttribute("checked"));
+        Assert.False(page.Find("#ns-watch").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void Where_the_engines_setting_turned_watching_off_the_switch_is_off_and_says_why()
+    {
+        Library.Watching = new FolderWatching(IsOn: false, IsOffBySetting: true);
+        var page = RenderFolders(onEngineMachine: true);
+
+        page.WaitForAssertion(() => Assert.True(page.Find("#ns-watch").HasAttribute("disabled")));
+        Assert.Contains("Engine:LiveFolders", page.Find("#ns-watch-note").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_paired_device_sees_no_switch_for_folder_watching()
+    {
+        var page = RenderFolders(onEngineMachine: false);
+
+        page.WaitForAssertion(() => Assert.Contains("No folders yet", page.Markup, StringComparison.Ordinal));
+        Assert.Empty(page.FindAll("#ns-watch"));
+        Assert.Equal(0, Library.WatchingAsked);
+    }
+
+    [Fact]
     public void A_folder_is_added_from_the_engines_machine_and_the_list_shows_it()
     {
         var page = RenderFolders(onEngineMachine: true);
@@ -482,7 +531,7 @@ public sealed class FoldersTests : UiTestContext
         var page = Render<Folders>();
         page.WaitForAssertion(() => Assert.Contains("No folders yet", page.Markup, StringComparison.Ordinal));
 
-        Assert.Empty(page.FindAll("input"));
+        Assert.Empty(page.FindAll("input[type=text]"));
         page.Find(".ns-button-primary").Click();
 
         page.WaitForAssertion(() => Assert.Single(page.FindAll(".ns-folders li")));

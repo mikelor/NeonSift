@@ -43,6 +43,10 @@ internal class FakeNeonSiftClient : INeonSiftClient
 
     public virtual Task<bool> RemoveRootAsync(long rootId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
+    public virtual Task<FolderWatching> GetFolderWatchingAsync(CancellationToken cancellationToken = default) => Task.FromResult(new FolderWatching(IsOn: true));
+
+    public virtual Task<FolderWatching> TurnFolderWatchingAsync(bool on, CancellationToken cancellationToken = default) => Task.FromResult(new FolderWatching(on));
+
     public virtual Task StartScanAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public virtual Task CancelScanAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

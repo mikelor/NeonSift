@@ -18,6 +18,14 @@
             <TextBlock Text="Choose a folder on this computer, or on a drive or network share connected to it." TextWrapping="Wrap" />
             <Button x:Name="Choose" Content="Choose a folder…" Style="{ThemeResource AccentButtonStyle}" Click="OnChoose" />
             <TextBlock x:Name="Said" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Assertive" />
+
+            <StackPanel x:Name="Watch" Spacing="4" Margin="0,16,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="WatchHeading" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="WatchAbout" TextWrapping="Wrap" />
+                <ToggleSwitch x:Name="WatchSwitch" Toggled="OnWatchSwitch" />
+                <TextBlock x:Name="WatchNote" Foreground="{ThemeResource MutedBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="WatchSaid" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

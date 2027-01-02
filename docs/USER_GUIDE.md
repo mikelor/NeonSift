@@ -107,8 +107,11 @@ everything now.
 One thing follows from keeping watch. While NeonSift is open, Windows will not rename or
 move a folder that one of your watched folders on a built-in disk is inside: with
 `D:\Photos\2024` added, renaming `D:\Photos` says the folder is in use. The watched folder
-itself, and everything in it, can be renamed and moved as always. Close NeonSift to rename
-the folder above, or add that folder instead.
+itself, and everything in it, can be renamed and moved as always. To rename the folder
+above, turn off **Keep folders up to date** under **Settings**, **Folders**, and turn it on
+again afterwards; or close NeonSift, or add that folder instead. While it is off, NeonSift
+still looks through your folders when it starts, when a drive returns, every 15 minutes (unless set otherwise) and
+when you choose **Scan for changes**. A paired device does not have this switch.
 
 The strip along the bottom of the window says what is going on and how many photos are
 left. You can browse and search while it works. On battery NeonSift slows the third step
@@ -426,6 +429,11 @@ the picture. A photo found by name has **By name** on it, and the line above the
 how many there were. Names are found without the search model; the line then says that
 what is in the pictures was not searched.
 
+A search looks through the photos that are searchable when you make it. If NeonSift is still
+working through your photos, the line above the results says **More photos can be searched
+now** once there are enough new ones, and **Search again** includes them. What you are looking at does
+not change until you choose it.
+
 From an open photo, **Find similar photos** searches by the picture itself.
 
 **Back** returns to your last search or filters, and closes a photo if one is open;
@@ -683,6 +691,7 @@ Explorer's address bar):
 | `npu-licence-accepted.txt` | When you set the NPU up and agreed to Qualcomm's license for it; deleting it is the same as **Stop using the NPU** |
 | `logs` | What the engine and the app reported, for when something goes wrong |
 | `app-settings.json` | Whether access from other devices is on |
+| `folder-watching-off.txt` | That you turned **Keep folders up to date** off |
 | `map-turned-on.txt` | That the map was turned on, when, and for which server; without it the map is off |
 | `map-turned-off.txt` | That the map was turned off, when the file above could not be deleted |
 | `map-server.txt` | The map server you chose in place of OpenStreetMap's, if you did. Its address may hold a key of yours: leave this file out when you share the folder |

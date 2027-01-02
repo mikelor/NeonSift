@@ -58,4 +58,31 @@ public sealed class FoldersTextTests : IDisposable
     [InlineData("something_new", "The engine's own words.", "The engine's own words.")]
     public void The_engines_reasons_are_worded_for_the_person_who_chose_the_folder(string code, string message, string expected) =>
         Assert.Equal(expected, FoldersText.Explain(new ApiError(code, message)));
+
+    [Fact]
+    public void The_watch_on_folders_says_what_it_costs_while_on_and_what_is_still_done_while_off()
+    {
+        Assert.Contains("will not rename or move", FoldersText.WatchNote(new FolderWatching(IsOn: true)), StringComparison.Ordinal);
+        Assert.Equal("", FoldersText.WatchNote(null));
+    }
+
+    [Theory]
+    [InlineData(15.0, "when a drive returns, every 15 minutes and when you")]
+    [InlineData(1.0, "when a drive returns, every minute and when you")]
+    [InlineData(0.0, "when a drive returns and when you")]      // Engine:ScanEveryMinutes=0: there are none
+    [InlineData(null, "when a drive returns and when you")]     // an engine that does not say
+    public void With_the_watch_off_only_scans_that_will_come_are_promised(double? minutes, string expected) =>
+        Assert.Contains(expected, FoldersText.WatchNote(new FolderWatching(IsOn: false, ScanEveryMinutes: minutes)), StringComparison.Ordinal);
+
+    [Fact]
+    public void Where_the_engines_setting_turned_the_watch_off_the_switch_says_so_and_cannot_be_used()
+    {
+        var bySetting = new FolderWatching(IsOn: false, IsOffBySetting: true);
+
+        Assert.False(FoldersText.CanSwitchWatch(bySetting));
+        Assert.Contains("Engine:LiveFolders", FoldersText.WatchNote(bySetting), StringComparison.Ordinal);
+        Assert.DoesNotContain("every 15 minutes", FoldersText.WatchNote(bySetting), StringComparison.Ordinal);     // those are off with it
+        Assert.True(FoldersText.CanSwitchWatch(new FolderWatching(IsOn: false)));
+        Assert.False(FoldersText.CanSwitchWatch(null));
+    }
 }

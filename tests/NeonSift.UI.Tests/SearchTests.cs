@@ -315,7 +315,7 @@ public sealed class SearchBarTests : UiTestContext
         bar.WaitForAssertion(() => Assert.Equal([true], _changes.Select(change => change.Typing)));
 
         bar.Find("input[type=search]").Blur();
-        Assert.Equal([new SearchChange(new SearchQuery("dog"), true), new SearchChange(new SearchQuery("dog"))], _changes);
+        bar.WaitForAssertion(() => Assert.Equal([new SearchChange(new SearchQuery("dog"), true), new SearchChange(new SearchQuery("dog"))], _changes.ToArray()));
     }
 
     [Fact]
@@ -377,6 +377,56 @@ public sealed class SearchResultsTests : UiTestContext
         Assert.Equal("5 photos found among 5, closest first, in 12 ms", results.Find(".ns-found-count").TextContent.Trim());
         Assert.Equal($"thumbs/{1:x32}_grid", results.FindAll(".ns-found-grid img")[0].GetAttribute("src"));
         Assert.Equal(["0", "1", "2", "3", "4"], results.FindAll(".ns-cell").Select(cell => cell.GetAttribute("data-index")));
+    }
+
+    [Fact]
+    public void Photos_that_became_searchable_since_are_offered_and_what_is_shown_stays_until_the_person_searches_again()
+    {
+        Library.Statuses.Writer.TryWrite(new Processing(100, 100, 5, 95, 20, "cpu"));
+        var results = RenderResults(new SearchQuery("dog"));
+        results.WaitForAssertion(() => Assert.Equal(5, results.FindAll(".ns-cell").Count));
+        Assert.Empty(results.FindAll(".ns-search-again"));
+
+        Library.Assets.Add(LibraryClient.Photo(6, new DateTime(2026, 6, 6, 10, 0, 0)));
+        Library.Statuses.Writer.TryWrite(new Processing(100, 100, 5, 95, 20, "cpu"));
+        Library.Statuses.Writer.TryWrite(new Processing(100, 100, 80, 20, 20, "cpu"));
+        results.WaitForAssertion(() => Assert.Equal("More photos can be searched now.", results.Find(".ns-found-more").TextContent));
+        Assert.Equal(5, results.FindAll(".ns-cell").Count);
+        Assert.Single(Library.Searches);
+
+        results.Find(".ns-search-again").Click();
+        results.WaitForAssertion(() => Assert.Equal(6, results.FindAll(".ns-cell").Count));
+        Assert.Empty(results.FindAll(".ns-search-again"));
+
+        // Typing does not wait for the newest photos; asking for them does. The keyboard goes on to the first photo.
+        Assert.Equal([false, true], Library.Searches.Select(search => search.UpToDate));
+        results.WaitForAssertion(() => Assert.Contains(JSInterop.Invocations, call => call.Identifier == "focusCell" && Equals(call.Arguments[1], 0)));
+    }
+
+    [Fact]
+    public void An_answer_that_lacks_photos_ready_before_it_is_offered_again_with_the_answer()
+    {
+        Library.OnSearch = (request, _) => Task.FromResult(new SearchResponse(
+            [new SearchHit(LibraryClient.Photo(1), 0.9f)], request.UpToDate ? 10_300 : 10_000, 1, "m", IsBehind: !request.UpToDate));
+        Library.Statuses.Writer.TryWrite(new Idle(10_300, 10_300, 10_300));
+        var results = RenderResults(new SearchQuery("dog"));
+
+        // No other status comes after this one.
+        results.WaitForAssertion(() => Assert.Single(results.FindAll(".ns-search-again")));
+        results.Find(".ns-search-again").Click();
+        results.WaitForAssertion(() => Assert.Empty(results.FindAll(".ns-search-again")));
+    }
+
+    [Fact]
+    public void A_search_that_found_nothing_is_offered_again_too()
+    {
+        Library.OnSearch = (_, _) => Task.FromResult(new SearchResponse([], 0, 1, "m"));
+        Library.Statuses.Writer.TryWrite(new Processing(100, 100, 0, 100, 20, "cpu"));
+        var results = RenderResults(new SearchQuery("dog"));
+        results.WaitForAssertion(() => Assert.Contains("No photos are ready to search yet", results.Markup, StringComparison.Ordinal));
+
+        Library.Statuses.Writer.TryWrite(new Idle(100, 100, 100));
+        results.WaitForAssertion(() => Assert.Single(results.FindAll(".ns-search-again")));
     }
 
     [Fact]

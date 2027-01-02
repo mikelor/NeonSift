@@ -93,6 +93,7 @@ builder.Services.AddSingleton<IngestionService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IngestionService>());
 builder.Services.AddHostedService<IdleEncoders>();
 builder.Services.AddSingleton<IFolderWatching, WindowsFolderWatching>();
+builder.Services.AddSingleton<FolderWatchingChoice>();
 builder.Services.AddSingleton<LiveFolders>();
 builder.Services.AddHostedService(services => services.GetRequiredService<LiveFolders>());
 

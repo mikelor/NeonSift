@@ -15,7 +15,32 @@ internal static class RootEndpoints
         routes.MapGet("/roots", ListRootsAsync).WithName("ListRoots");
         routes.MapPost("/roots", AddRootAsync).WithName("AddRoot");
         routes.MapDelete("/roots/{rootId:long}", RemoveRootAsync).WithName("RemoveRoot");
+        routes.MapGet("/roots/watching", (LiveFolders live) => TypedResults.Ok(live.State)).WithName("GetFolderWatching");
+        routes.MapPost("/roots/watching", (HttpContext http, LiveFolders live, CancellationToken token) => TurnWatchingAsync(on: true, http, live, token)).WithName("TurnFolderWatchingOn");
+        routes.MapDelete("/roots/watching", (HttpContext http, LiveFolders live, CancellationToken token) => TurnWatchingAsync(on: false, http, live, token)).WithName("TurnFolderWatchingOff");
         return routes;
+    }
+
+    /// <summary>The person at the computer turns the watch on their folders on or off. When this answers it is done: no folder is held open any longer, or each is watched again.</summary>
+    private static async Task<Results<Ok<FolderWatching>, JsonHttpResult<ApiError>>> TurnWatchingAsync(
+        bool on, HttpContext http, LiveFolders live, CancellationToken cancellationToken)
+    {
+        if (!SystemEndpoints.AtTheComputer(http))
+        {
+            return Refuse("local_only", "Folder watching can only be turned on or off from the machine the engine runs on.", StatusCodes.Status403Forbidden);
+        }
+
+        try
+        {
+            return TypedResults.Ok(await live.TurnAsync(on, cancellationToken));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Refuse("not_saved", "Nothing was changed: NeonSift could not write to its data folder.", StatusCodes.Status500InternalServerError);
+        }
+
+        static JsonHttpResult<ApiError> Refuse(string code, string message, int status) =>
+            TypedResults.Json(new ApiError(code, message), NeonSiftJsonContext.Default.ApiError, statusCode: status);
     }
 
     private static async Task<Ok<IReadOnlyList<VolumeInfo>>> ListVolumesAsync(

@@ -406,6 +406,21 @@ public sealed class SearchIndexTests : IDisposable
         await index.Catching;
         Assert.Equal(3, (await index.GetAsync(Token)).Rows.Count);
 
+        // Asked for what is there now, as when a person searches again: one that is not due yet is read all the same, and waited for.
+        clock.Step = TimeSpan.FromMilliseconds(100);
+        await ExecuteAsync(database, "UPDATE Assets SET FirstSeenUtc = 'now' WHERE RelativePath = 'a.jpg';");
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await index.GetAsync(Token);
+        await index.Catching;
+        clock.Step = TimeSpan.Zero;
+        await AddAssetAsync(database, s_volumeA, "d.jpg", Hash(1));
+        var behind = await index.GetAsync(Token);
+        Assert.Equal((3, true), (behind.Rows.Count, index.IsBehind(behind)));
+        var now = await index.GetAsync(Token, upToDate: true);
+        Assert.Equal((4, false, true), (now.Rows.Count, index.IsBehind(now), index.IsBehind(behind)));
+        await ExecuteAsync(database, "DELETE FROM Assets WHERE RelativePath = 'd.jpg';");
+        await index.GetAsync(Token, upToDate: true);
+
         // And never older than two seconds, however slow the look has become.
         clock.Step = TimeSpan.FromSeconds(5);
         await ExecuteAsync(database, "DELETE FROM Assets WHERE RelativePath = 'c.jpg';");

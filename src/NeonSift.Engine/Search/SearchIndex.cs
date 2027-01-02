@@ -16,7 +16,8 @@ namespace NeonSift.Engine.Search;
 /// moves, deletions, removed folders and newly embedded photos need no hooks of their own.</item>
 /// <item>Once reading the rows has become slow enough to notice (a large library), a search
 /// never waits for it: it uses the rows it has and the read happens behind it, no more often
-/// than ten times its own cost, and at least every two seconds while searches keep coming.</item>
+/// than ten times its own cost, and at least every two seconds while searches keep coming.
+/// Only one that asks for what is there now waits.</item>
 /// </list>
 /// The work itself stops only when the engine does (<paramref name="stopping"/>), not when
 /// the search that set it off is abandoned: a load thrown away because somebody typed
@@ -48,8 +49,13 @@ internal sealed partial class SearchIndex(
     /// <summary>The read going on behind the searches, or the last one. For tests, which must not guess when it ends.</summary>
     internal Task Catching { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Whether the catalog was written to since these rows were read: there may be more by now.</summary>
+    public bool IsBehind(IndexSnapshot used) =>
+        !ReferenceEquals(used, Volatile.Read(ref _snapshot)) || database.WriteVersion != Volatile.Read(ref _seenVersion);
+
     /// <summary>The index as it is now, brought up to date first when the catalog has changed.</summary>
-    public async ValueTask<IndexSnapshot> GetAsync(CancellationToken cancellationToken)
+    /// <param name="upToDate">Wait for that however long it takes, and do not make do with rows a little old.</param>
+    public async ValueTask<IndexSnapshot> GetAsync(CancellationToken cancellationToken, bool upToDate = false)
     {
         if (Volatile.Read(ref _snapshot) is { } current)
         {
@@ -58,7 +64,7 @@ internal sealed partial class SearchIndex(
                 return current;
             }
 
-            if (IsSlow(out var wait))
+            if (!upToDate && IsSlow(out var wait))
             {
                 // Answer with what there is. The read goes on behind, one at a time.
                 if (time.GetElapsedTime(Volatile.Read(ref _refreshedAt)) >= wait && _refreshing.Wait(0, CancellationToken.None))

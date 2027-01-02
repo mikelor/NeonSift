@@ -1123,9 +1123,15 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
     watched folder itself and what is in it can. Nothing short of not watching avoids
     this (a watch on the whole volume would, and would be told of every change on the
     disk). It is accepted, and said in the user guide and the release notes. *Decided by
-    the owner (2026-12-31):* watching stays on by default; a switch in **Settings** to
-    turn it off is planned after v0.2 (#218). Until then `Engine:LiveFolders=false` is
-    the way.
+    the owner (2026-12-31):* watching stays on by default, with a switch in **Settings** to
+    turn it off, the next bullet.
+  * *The switch* (v0.3.1, #218), **Settings**, **Folders**, **Keep folders up to date**. `DELETE /api/v1/roots/watching` lets go of
+    every watch before it answers, so the folder above can be renamed at once; `POST` watches again. Both, and the `GET` that says which it is, are for the
+    person at the computer: a paired device is refused, and its screen has no switch. The choice is a file in the data folder that is there only while
+    watching is off (`folder-watching-off.txt`, `FolderWatchingChoice`), written before anything changes. With watching off every
+    connected folder is still scanned at start, when a drive returns, every 15 minutes and when asked. The answer says how many minutes it is
+    (`FolderWatching.ScanEveryMinutes`, 0 for none), so that the note under the switch promises only scans that come. `Engine:LiveFolders=false` goes before the
+    choice: the switch is then off and cannot be used, and says why.
   * *A file still being copied* is read as it is, and may fail or be read short. When the
     copy ends its size or date changes, which is a change, and the scan that follows reads
     it again because size or date differ from what was stored.
@@ -1151,7 +1157,7 @@ Discover ──▶ Stat ──▶ Hash ──▶ Metadata + Thumbnail ──▶ 
     is how changes show; for watched ones it finds what no watch reported. A share's
     listing over the network costs more than a local one and wakes a sleeping disk, so
     this is not more often; it is the same scan a returning drive starts.
-    `Engine:LiveFolders=false` turns all of this off.
+    `Engine:LiveFolders=false` turns all of this off; the switch in **Settings** turns off only the watches.
   * *The screens.* A scan that finds a file gone, back or renamed moves no count, so
     `Idle` carries `Changes`, the number of scans since the engine started that found
     something changed, and `LibraryWatcher` raises `ContentChanged` when it moves.
@@ -1684,7 +1690,8 @@ As built in sprint 7 (`Search/`):
   Once it takes longer than 20 ms (185 ms at 100,000 photos) a search no longer waits: it
   answers from the rows it has and the read happens behind it, no more often than every ten
   times its own cost and at least every two seconds while searches keep coming. A photo
-  made searchable a moment ago can then be missing from one answer; a deleted one never
+  made searchable a moment ago can then be missing from one answer, which says that it may be (`IsBehind`), and a
+  search that asks for all there is (`UpToDate`) waits; a deleted one never
   appears, because hits are read from the catalog. The first load reads into a fresh block
   that is kept only when complete, and both it and the row read stop when the engine does.
   A row whose hash, volume or stored vector cannot be read is left out and counted in the
@@ -3025,6 +3032,20 @@ As built for v0.2 (the native Windows app, `NeonSift.Windows`; so far the shell,
   down as Settings goes behind the photos, and each part asks again on the way back.
   Settings made anew for an engine that started again opens on the part that was open
   (`SettingsParts`).
+* **A search is offered again when more photos can be searched** (v0.3.1, #281). A search looks through what is searchable at that moment, and what it
+  found is a fixed list, in the Windows app as in a browser: made halfway through a first read, it never showed the photos read
+  after it. It is not made again by itself, since that would move photos from under the pointer. Instead the line above the photos says "More photos can be searched now." with
+  **Search again**, in room that is there already, so nothing moves; on a phone, where the line has no such room, the button lies over the photos.
+  `SearchCatchUp` in `NeonSift.Presentation` decides when: while photos are being read, once a tenth of what was searched is new, and at least 50; when
+  the reading ends or is held, at any new one. It counts from what the engine says it is doing and asks for nothing. It says it once, and another search starts it
+  anew. *An answer can be older than the status.* A large library is searched as it was last read (8.3), and a run can end while a search is being answered. The
+  engine says so with the answer (`SearchResponse.IsBehind`), and where the status has more photos than were searched, the offer comes with the answer: at rest no
+  other status follows. **Search again** sets `SearchRequest.UpToDate`, and that search waits for the index (185 ms more at 100,000 photos), so one press is
+  enough, and photos that cannot be searched at all are not offered again and again. In the Windows app the offer is not shown while photos are selected, and the
+  count is cut short for it where there is no room for both; in a browser no wider than 1250 px the button lies over the photos, as on a phone. After the press the
+  keyboard is on the first photo. It is not offered for a search that only names could answer. A search inside a filter is offered it too, though the new photos may all
+  be outside the filter: the engine is not asked. **The map does not offer it:** it shares its search with Photos, where it is offered, and its markers
+  would all move.
 * **The map in the Windows app** (v0.3, #250 to #257). *Map* is in the title bar, between *Albums*
   and *Settings*.
   * *The control* is `PhotoMap`. What it does with a drag, a wheel, a pinch, a key and time is worked out
@@ -3534,8 +3555,9 @@ WIC under Native AOT · QNN provider acquisition (bundled vs. Windows ML) under 
 10. **Carried past v0.1**, each known and none losing data, leaking beyond the machine or
    stopping a run:
    * From the reviews of #68 and #74: ~~a model's identity is its id and version, not its
-     files~~ (closed in v0.2, decision 7). A search is not in the address bar and does not re-run as more photos become
-     searchable. ~~An idle encoder is never unloaded.~~ (It is since v0.3.1, #283, 8.2.) The embed stage runs two photos at a time on the
+     files~~ (closed in v0.2, decision 7). ~~A search does not re-run as more photos become
+     searchable.~~ (It is offered again since v0.3.1, #281, 9.) That a search is not in the address bar is how a browser page behaves, and is not a
+     defect (owner, 2027-01-01); in the meantime `SearchAddress` puts it there (9). ~~An idle encoder is never unloaded.~~ (It is since v0.3.1, #283, 8.2.) The embed stage runs two photos at a time on the
      NPU as on the CPU. No CPU fallback once an NPU session that loaded later fails
      (intended, 8.2). The NPU cache is pruned as if one engine owns the data folder. ~~A scan
      request that arrives while a run is in progress has no test of its own~~ (it has one

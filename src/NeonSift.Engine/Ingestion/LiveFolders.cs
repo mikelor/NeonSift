@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using NeonSift.Contracts;
 using NeonSift.Engine.Data;
 using NeonSift.Engine.Volumes;
 
@@ -20,12 +21,16 @@ namespace NeonSift.Engine.Ingestion;
 /// date as well, and so that a change no watch reported is found, every connected folder is
 /// scanned every <see cref="ScanEveryMinutesKey"/> minutes, watched or not.
 /// </para>
+/// <para>
+/// The person can turn the watches off (<see cref="TurnAsync"/>); those scans go on.
+/// </para>
 /// </summary>
 internal sealed partial class LiveFolders(
     VolumeCatalog volumes,
     CatalogDatabase database,
     IngestionService ingestion,
     IFolderWatching watching,
+    FolderWatchingChoice choice,
     TimeProvider time,
     IConfiguration configuration,
     ILogger<LiveFolders> logger) : BackgroundService
@@ -55,6 +60,9 @@ internal sealed partial class LiveFolders(
     private readonly HashSet<string> _refused = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<string> _lost = new();
     private readonly Settling _settling = new(Quiet, Longest);
+    private readonly SemaphoreSlim _one = new(1, 1);        // the service's own looks, and a person's choice
+    private readonly bool _offBySetting = string.Equals(configuration[EnabledKey], "false", StringComparison.OrdinalIgnoreCase);
+    private bool _ended;
     private long _scanned = time.GetTimestamp();        // the scan at start-up is the first
     private bool _connected;
     private bool _scanNow;
@@ -62,9 +70,56 @@ internal sealed partial class LiveFolders(
     /// <summary>The folders watched now. For tests.</summary>
     internal IReadOnlyCollection<string> Watched => [.. _watches.Keys];
 
+    /// <summary>Whether the folders are watched, and whether it is the setting that says they are not.</summary>
+    public FolderWatching State => new(!_offBySetting && !choice.IsOff, _offBySetting, _offBySetting ? 0 : _scanEvery.TotalMinutes);
+
+    /// <summary>
+    /// Keeps the person's choice and carries it out before it returns: turned off, no folder is held open
+    /// any longer, and one above a watched folder can be renamed.
+    /// </summary>
+    /// <exception cref="IOException">The choice could not be written down, and nothing changed. Or <see cref="UnauthorizedAccessException"/>.</exception>
+    public async Task<FolderWatching> TurnAsync(bool on, CancellationToken cancellationToken)
+    {
+        await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            choice.Set(on);
+            if (!on)
+            {
+                ReleaseAll();
+            }
+            else if (!_offBySetting && !_ended)
+            {
+                await TryLookAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return State;
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    private void ReleaseAll()
+    {
+        foreach (var watch in _watches.Values)
+        {
+            watch.Dispose();
+        }
+
+        _watches.Clear();
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _one.Dispose();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (string.Equals(configuration[EnabledKey], "false", StringComparison.OrdinalIgnoreCase))
+        if (_offBySetting)
         {
             return;
         }
@@ -75,12 +130,21 @@ internal sealed partial class LiveFolders(
             using var timer = new PeriodicTimer(s_tick, time);
             for (var tick = 0; ; tick++)
             {
-                if (tick % TicksBetweenLooks == 0)
+                await _one.WaitAsync(stoppingToken).ConfigureAwait(false);
+                try
                 {
-                    await TryLookAsync(stoppingToken).ConfigureAwait(false);
+                    if (tick % TicksBetweenLooks == 0)
+                    {
+                        await TryLookAsync(stoppingToken).ConfigureAwait(false);
+                    }
+
+                    Act();
+                }
+                finally
+                {
+                    _one.Release();
                 }
 
-                Act();
                 await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false);
             }
         }
@@ -90,12 +154,10 @@ internal sealed partial class LiveFolders(
         }
         finally
         {
-            foreach (var watch in _watches.Values)
-            {
-                watch.Dispose();
-            }
-
-            _watches.Clear();
+            await _one.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            _ended = true;
+            ReleaseAll();
+            _one.Release();
         }
     }
 
@@ -138,6 +200,11 @@ internal sealed partial class LiveFolders(
             }
 
             connected = true;
+            if (choice.IsOff)
+            {
+                continue;
+            }
+
             if (!_mayBeWatched.TryGetValue(root.VolumeId, out var may))
             {
                 _mayBeWatched[root.VolumeId] = may = watching.MayBeWatched(volume);

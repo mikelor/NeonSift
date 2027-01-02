@@ -43,6 +43,7 @@ namespace NeonSift.Contracts;
 [JsonSerializable(typeof(LanStatus))]
 [JsonSerializable(typeof(NpuSetup))]
 [JsonSerializable(typeof(MapSetup))]
+[JsonSerializable(typeof(FolderWatching))]
 [JsonSerializable(typeof(MapServerChoice))]
 [JsonSerializable(typeof(MapView))]
 [JsonSerializable(typeof(MapGroups))]
