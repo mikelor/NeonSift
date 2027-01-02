@@ -63,9 +63,16 @@ public sealed class FoldersTextTests : IDisposable
     public void The_watch_on_folders_says_what_it_costs_while_on_and_what_is_still_done_while_off()
     {
         Assert.Contains("will not rename or move", FoldersText.WatchNote(new FolderWatching(IsOn: true)), StringComparison.Ordinal);
-        Assert.Contains("every 15 minutes", FoldersText.WatchNote(new FolderWatching(IsOn: false)), StringComparison.Ordinal);
         Assert.Equal("", FoldersText.WatchNote(null));
     }
+
+    [Theory]
+    [InlineData(15.0, "when a drive returns, every 15 minutes and when you")]
+    [InlineData(1.0, "when a drive returns, every minute and when you")]
+    [InlineData(0.0, "when a drive returns and when you")]      // Engine:ScanEveryMinutes=0: there are none
+    [InlineData(null, "when a drive returns and when you")]     // an engine that does not say
+    public void With_the_watch_off_only_scans_that_will_come_are_promised(double? minutes, string expected) =>
+        Assert.Contains(expected, FoldersText.WatchNote(new FolderWatching(IsOn: false, ScanEveryMinutes: minutes)), StringComparison.Ordinal);
 
     [Fact]
     public void Where_the_engines_setting_turned_the_watch_off_the_switch_says_so_and_cannot_be_used()

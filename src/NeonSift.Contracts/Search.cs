@@ -15,6 +15,10 @@ namespace NeonSift.Contracts;
 /// <param name="CapturedFrom">The same, for the first day.</param>
 /// <param name="CapturedTo">The same, for the last day.</param>
 /// <param name="Filter">Which photos to search, with the same meaning as when browsing.</param>
+/// <param name="UpToDate">
+/// Wait until every photo that can be searched now is looked through. Otherwise a search of a large library answers
+/// from what was last read of it, a moment ago: right while somebody types, and not when they ask for what is new.
+/// </param>
 public sealed record SearchRequest(
     string? Text = null,
     long? SimilarToAssetId = null,
@@ -23,7 +27,8 @@ public sealed record SearchRequest(
     Guid? VolumeId = null,
     DateOnly? CapturedFrom = null,
     DateOnly? CapturedTo = null,
-    PhotoFilter? Filter = null);
+    PhotoFilter? Filter = null,
+    bool UpToDate = false);
 
 /// <summary>One photo a search found.</summary>
 /// <param name="Asset">The photo, as the grid lists it.</param>
@@ -40,9 +45,14 @@ public sealed record SearchHit(AssetInfo Asset, float Score, bool ByName = false
 /// <param name="Named">How many of the hits a name found (<see cref="SearchHit.ByName"/>).</param>
 /// <param name="NotDescribed">Why the pictures themselves were not searched, when only names could answer; null when they were.</param>
 /// <param name="ByPlace">As <see cref="AssetPage.ByPlace"/>.</param>
+/// <param name="IsBehind">
+/// Whether the catalog was written to after the photos searched were read from it, so that <paramref name="Searched"/>
+/// may be fewer than there are. Not set, photos it lacks are ones that cannot be searched at all.
+/// </param>
 public sealed record SearchResponse(
     IReadOnlyList<SearchHit> Hits, long Searched, double ElapsedMs, string Model,
-    IReadOnlyList<SearchName>? Names = null, int Named = 0, string? NotDescribed = null, bool ByPlace = false);
+    IReadOnlyList<SearchName>? Names = null, int Named = 0, string? NotDescribed = null, bool ByPlace = false,
+    bool IsBehind = false);
 
 /// <summary>A tag or an album that a search's words are the name of.</summary>
 /// <param name="Kind"><see cref="Tag"/> or <see cref="Album"/>.</param>

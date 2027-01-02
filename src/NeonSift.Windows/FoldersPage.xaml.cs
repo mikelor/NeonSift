@@ -23,6 +23,7 @@ public sealed partial class FoldersPage : UserControl
     private bool _busy;         // adding or removing: one thing at a time
     private FolderWatching? _watching;
     private bool _showing;      // the switch is set to what the engine said, and not by the person
+    private bool? _turning;     // what the switch is being turned to
 
     internal FoldersPage(Backend backend)
     {
@@ -135,22 +136,41 @@ public sealed partial class FoldersPage : UserControl
         _showing = true;
         WatchSwitch.IsOn = watching is { IsOn: true };
         _showing = false;
-        WatchSwitch.IsEnabled = FoldersText.CanSwitchWatch(watching);
+        WatchSwitch.IsEnabled = FoldersText.CanSwitchWatch(watching) && !_busy;
         WatchNote.Text = FoldersText.WatchNote(watching);
     }
 
     private async void OnWatchSwitch(object sender, RoutedEventArgs e)
     {
-        if (_showing || WatchSwitch.IsOn == _watching?.IsOn)
+        if (_showing)
+        {
+            return;
+        }
+
+        if (_turning is { } wanted)
+        {
+            // One change at a time. The switch is not disabled meanwhile, which would take the keyboard from it.
+            _showing = true;
+            WatchSwitch.IsOn = wanted;
+            _showing = false;
+            return;
+        }
+
+        if (WatchSwitch.IsOn == _watching?.IsOn)
         {
             return;
         }
 
         var on = WatchSwitch.IsOn;
-        WatchSwitch.IsEnabled = false;
         var now = _watching;
-        await DoAsync(async () => now = await _backend.Client.TurnFolderWatchingAsync(on, _backend.Closing), "Folder watching could not be changed", WatchSaid);
+        _turning = on;
+        var turned = await DoAsync(async () => now = await _backend.Client.TurnFolderWatchingAsync(on, _backend.Closing), "Folder watching could not be changed", WatchSaid);
+        _turning = null;
         ShowWatch(now);     // as it was when that did not work
+        if (turned)
+        {
+            Live.Say(WatchNote, WatchNote.Text);
+        }
     }
 
     private void ShowScan()
@@ -190,7 +210,7 @@ public sealed partial class FoldersPage : UserControl
         catch (Exception ex)
         {
             _backend.Report("The folder picker could not be opened", ex);
-            Said.Text = $"Windows could not show its folder picker. {Backend.SeeLog}";
+            Live.Say(Said, $"Windows could not show its folder picker. {Backend.SeeLog}");
             return;
         }
         finally
@@ -230,6 +250,7 @@ public sealed partial class FoldersPage : UserControl
 
         _busy = true;
         Choose.IsEnabled = false;
+        WatchSwitch.IsEnabled &= _turning is not null;      // it would do nothing while something else is being done
         said.Text = "";
         try
         {
@@ -247,22 +268,23 @@ public sealed partial class FoldersPage : UserControl
         }
         catch (NeonSiftApiException ex)
         {
-            said.Text = FoldersText.Explain(ex.Error);      // the engine answered, and said why not
+            Live.Say(said, FoldersText.Explain(ex.Error));      // the engine answered, and said why not
         }
         catch (Exception ex) when (Retries.IsPassing(ex))
         {
             _backend.Note(what, ex);
-            said.Text = "The engine is not answering. It may be starting; try again in a moment.";
+            Live.Say(said, "The engine is not answering. It may be starting; try again in a moment.");
         }
         catch (Exception ex)
         {
             _backend.Report(what, ex);
-            said.Text = $"That did not work. {Backend.SeeLog}";
+            Live.Say(said, $"That did not work. {Backend.SeeLog}");
         }
         finally
         {
             _busy = false;
             Choose.IsEnabled = true;
+            WatchSwitch.IsEnabled = FoldersText.CanSwitchWatch(_watching);
         }
 
         return false;

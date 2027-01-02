@@ -86,7 +86,8 @@ internal sealed partial class SearchService(
         return new(
             new SearchResponse(
                 hits, described.Response?.Searched ?? 0, Stopwatch.GetElapsedTime(started).TotalMilliseconds, described.Response?.Model ?? "",
-                names.Exact.Count == 0 ? null : names.Exact, hits.Count(hit => hit.ByName), described.Response is null ? described.Error!.Message : null),
+                names.Exact.Count == 0 ? null : names.Exact, hits.Count(hit => hit.ByName), described.Response is null ? described.Error!.Message : null,
+                IsBehind: described.Response is { IsBehind: true }),
             null, StatusCodes.Status200OK);
     }
 
@@ -239,7 +240,7 @@ internal sealed partial class SearchService(
         IndexSnapshot snapshot;
         try
         {
-            snapshot = await index.GetAsync(cancellationToken).ConfigureAwait(false);
+            snapshot = await index.GetAsync(cancellationToken, request.UpToDate).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -386,8 +387,8 @@ internal sealed partial class SearchService(
         return Found(hits, snapshot, started);
     }
 
-    private static SearchOutcome Found(IReadOnlyList<SearchHit> hits, IndexSnapshot snapshot, long started) =>
-        new(new SearchResponse(hits, snapshot.Rows.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds, snapshot.Model), null, StatusCodes.Status200OK);
+    private SearchOutcome Found(IReadOnlyList<SearchHit> hits, IndexSnapshot snapshot, long started) =>
+        new(new SearchResponse(hits, snapshot.Rows.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds, snapshot.Model, IsBehind: index.IsBehind(snapshot)), null, StatusCodes.Status200OK);
 
     private async ValueTask<float[]> TextVectorAsync(string text, long modelId, CancellationToken cancellationToken)
     {

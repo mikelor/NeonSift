@@ -176,6 +176,7 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, clock) = Live(harness, minutes: "15");
         watching.MayWatch = mayBeWatched;
+        Assert.Equal(15, live.State.ScanEveryMinutes);      // said, so that a screen does not promise what is not done
         await live.LookAsync(Token);
         Assert.Equal(mayBeWatched ? 1 : 0, watching.Open);
         clock.Advance(LiveFolders.Quiet);
@@ -336,14 +337,14 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, _) = Live(harness);
         await live.LookAsync(Token);
-        Assert.Equal(new FolderWatching(IsOn: true), live.State);
+        Assert.Equal(new FolderWatching(IsOn: true, ScanEveryMinutes: 0), live.State);
 
-        Assert.Equal(new FolderWatching(IsOn: false), await live.TurnAsync(on: false, Token));
+        Assert.Equal(new FolderWatching(IsOn: false, ScanEveryMinutes: 0), await live.TurnAsync(on: false, Token));
         Assert.Equal(0, watching.Open);
         await live.LookAsync(Token);        // the next look does not take it up again
         Assert.Equal(0, watching.Open);
 
-        Assert.Equal(new FolderWatching(IsOn: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(new FolderWatching(IsOn: true, ScanEveryMinutes: 0), await live.TurnAsync(on: true, Token));
         Assert.Equal(1, watching.Open);
     }
 
@@ -383,8 +384,8 @@ public sealed class LiveFolderTests
         await using var harness = await IngestionHarness.CreateAsync(Token);
         var (live, watching, _) = Live(harness, enabled: "false");
 
-        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), live.State);
-        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true), await live.TurnAsync(on: true, Token));
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true, ScanEveryMinutes: 0), live.State);
+        Assert.Equal(new FolderWatching(IsOn: false, IsOffBySetting: true, ScanEveryMinutes: 0), await live.TurnAsync(on: true, Token));
         Assert.Equal(0, watching.Open);
     }
 

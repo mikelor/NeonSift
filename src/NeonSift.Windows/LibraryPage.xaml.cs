@@ -783,7 +783,8 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
 
     // ---- the photos ----
 
-    private async Task ShowAsync(SearchQuery query)
+    /// <param name="upToDate">A search asks for every photo that is ready, and waits for it.</param>
+    private async Task ShowAsync(SearchQuery query, bool upToDate = false)
     {
         var turn = _showing.Begin(_backend.Closing);
         var heading = HeadingOf(query);
@@ -802,7 +803,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
                 // What is on screen stays until the answer is in, heading and all, and says
                 // that it is being replaced, whatever the library does meanwhile.
                 Count.Text = _searching = SearchText.Searching(query);
-                found = await _backend.Client.SearchAsync(asked.ToRequest(), turn.Token);
+                found = await _backend.Client.SearchAsync(asked.ToRequest() with { UpToDate = upToDate }, turn.Token);
                 pages = PhotoPages.Found(found.Hits.Select(hit => hit.Asset).ToArray(), asked.Narrowed);
             }
             else
@@ -895,6 +896,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
         }
 
         Count.Text = note.Count;
+        ToolTipService.SetToolTip(Count, note.Count.Length == 0 ? null : note.Count);       // for when there is no room for all of it
         Tell(note.Heading, note.Text, clear: note.OffersClearing, lead: note.Lead);
     }
 
@@ -916,22 +918,31 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
     // What a search found stays as it is while more photos become searchable: it is offered again, and not made again by itself.
     private void Answered(SearchResponse? found)
     {
-        _catchUp.Answered(found, _backend.Library.Status);
-        More.Visibility = Visibility.Collapsed;
+        var offered = _catchUp.Answered(found, _backend.Library.Status);
+        ShowMore(say: offered);
+    }
+
+    // Not while photos are selected: their buttons need the room, and searching again would let go of them.
+    private void ShowMore(bool say = false)
+    {
+        More.Visibility = _catchUp.IsOffered && Selection.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (say && More.Visibility == Visibility.Visible)
+        {
+            Live.Say(MoreText, SearchText.MoreReady);
+        }
     }
 
     private void OnStatus()
     {
         if (_catchUp.Take(_backend.Library.Status))
         {
-            More.Visibility = Visibility.Visible;
-            Live.Say(MoreText, SearchText.MoreReady);
+            ShowMore(say: true);
         }
     }
 
     private async void OnSearchAgain(object sender, RoutedEventArgs e)
     {
-        await ShowAsync(_query);
+        await ShowAsync(_query, upToDate: true);
         if (More.Visibility == Visibility.Collapsed && Photos.Visibility == Visibility.Visible)
         {
             _ = FocusAsync(0);      // the button that had the keyboard is gone
@@ -1022,6 +1033,7 @@ public sealed partial class LibraryPage : UserControl, IPhotoGrid
             FrameworkElementAutomationPeer.FromElement(Chosen)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
         ForChosen.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowMore();
         if (count > 0)
         {
             Said.Text = "";
