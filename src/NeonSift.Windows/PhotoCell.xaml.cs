@@ -32,6 +32,7 @@ public sealed partial class PhotoCell : UserControl
     private PhotoSlot? _slot;
     private readonly Services.PicturePlace _picture;
     private bool _over;
+    private string? _name;      // what the container is called now
 
     public PhotoCell()
     {
@@ -47,6 +48,7 @@ public sealed partial class PhotoCell : UserControl
                 _grid = at as IPhotoGrid;
             }
 
+            (Container, _name) = (Found(), null);
             _grid?.Entered(this);
             Show(DataContext as PhotoSlot);
         };
@@ -54,7 +56,7 @@ public sealed partial class PhotoCell : UserControl
         {
             Show(null);
             _grid?.Left(this);
-            _grid = null;
+            (_grid, Container) = (null, null);
         };
     }
 
@@ -64,19 +66,18 @@ public sealed partial class PhotoCell : UserControl
     /// <summary>Whether the photo it stands for is drawn, or has nothing to draw. For measuring.</summary>
     internal bool IsDrawn => _slot?.Asset is { } asset && (asset.ThumbnailKey is null || Picture.Source is not null);
 
-    /// <summary>What a screen reader stops at, and what takes the keyboard.</summary>
-    internal ItemContainer? Container
-    {
-        get
-        {
-            var at = VisualTreeHelper.GetParent(this);
-            while (at is not null and not ItemContainer)
-            {
-                at = VisualTreeHelper.GetParent(at);
-            }
+    /// <summary>What a screen reader stops at, and what takes the keyboard. Found once, when the cell comes on screen.</summary>
+    internal ItemContainer? Container { get; private set; }
 
-            return at as ItemContainer;
+    private ItemContainer? Found()
+    {
+        var at = VisualTreeHelper.GetParent(this);
+        while (at is not null and not ItemContainer)
+        {
+            at = VisualTreeHelper.GetParent(at);
         }
+
+        return at as ItemContainer;
     }
 
     private void Show(PhotoSlot? slot)
@@ -106,26 +107,35 @@ public sealed partial class PhotoCell : UserControl
     /// <summary>Draws whether it is selected. Called for every cell on screen when the selection changes.</summary>
     internal void ShowChoice()
     {
-        if (_grid is not { } grid || _slot is not { } slot)
+        if (_grid is { } grid && _slot is { } slot)
         {
-            return;
+            SayName(grid, slot, DrawChoice(grid, slot));
         }
-
-        var selected = slot.Index < slot.Pages.Count && grid.Selection.IsSelected(slot.Asset);      // the photo, not the place: another one may be here now
-        VisualStateManager.GoToState(this, selected ? "Chosen" : _over || grid.Selection.Count > 0 ? "Offered" : "Plain", useTransitions: false);
-        SayName(selected);
     }
 
-    private void SayName(bool selected)
+    private bool DrawChoice(IPhotoGrid grid, PhotoSlot slot)
     {
-        if (_slot?.Asset is { } asset && Container is { } container)
+        var selected = slot.Index < slot.Pages.Count && grid.Selection.IsSelected(slot.Asset);      // the photo, not the place: another one may be here now
+        VisualStateManager.GoToState(this, selected ? "Chosen" : _over || grid.Selection.Count > 0 ? "Offered" : "Plain", useTransitions: false);
+        return selected;
+    }
+
+    private void SayName(IPhotoGrid grid, PhotoSlot slot, bool selected)
+    {
+        var name = slot.Asset is { } asset ? PhotoText.Label(asset, grid.FoundByName(asset.AssetId), selected) : PhotoText.Loading;
+        if (name != _name && Container is { } container)
         {
-            var label = PhotoText.Label(asset, _grid?.FoundByName(asset.AssetId) == true);
-            AutomationProperties.SetName(container, selected ? $"{label}, selected" : label);
+            AutomationProperties.SetName(container, _name = name);
         }
-        else if (_slot is not null && Container is { } empty)
+    }
+
+    // The pointer changes what is drawn and not what the photo is called.
+    private void OnPointer(bool over)
+    {
+        _over = over;
+        if (_grid is { } grid && _slot is { } slot)
         {
-            AutomationProperties.SetName(empty, PhotoText.Loading);
+            DrawChoice(grid, slot);
         }
     }
 
@@ -173,17 +183,9 @@ public sealed partial class PhotoCell : UserControl
         return (int)Math.Ceiling(side / 16) * 16;
     }
 
-    private void OnOver(object sender, PointerRoutedEventArgs e)
-    {
-        _over = true;
-        ShowChoice();
-    }
+    private void OnOver(object sender, PointerRoutedEventArgs e) => OnPointer(over: true);
 
-    private void OnOut(object sender, PointerRoutedEventArgs e)
-    {
-        _over = false;
-        ShowChoice();
-    }
+    private void OnOut(object sender, PointerRoutedEventArgs e) => OnPointer(over: false);
 
     // Handled, so that the click on the tick does not also open the photo.
     private void OnCheckPressed(object sender, PointerRoutedEventArgs e) => e.Handled = true;

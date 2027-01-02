@@ -16,7 +16,7 @@ internal sealed class EnginePictures(HttpClient http, INeonSiftClient client) : 
 /// than the room it is drawn in (<see cref="PictureFit"/>): a thumbnail comes at 384 pixels
 /// and a cell of the grid is 176 wide, so decoded whole it would hold several times the pixels
 /// it shows. The last few hundred thumbnails are kept, so scrolling back shows them at once;
-/// that does not grow with the library. How much memory it is has not been measured.
+/// that does not grow with the library. They add about 45 MB at 150% scaling (design 5.2).
 /// Use it from the window's thread.
 /// </summary>
 internal sealed class Pictures(IPictureSource source)

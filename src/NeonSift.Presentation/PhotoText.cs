@@ -208,6 +208,9 @@ public static class PhotoText
     /// <param name="byName">Whether a search found it by a name and not by what is in the picture.</param>
     public static string Label(AssetInfo asset, bool byName) => byName ? $"{Label(asset)}, found by name" : Label(asset);
 
+    /// <summary>The same for a photo that can be selected, which the ring and the tick say to the eye.</summary>
+    public static string Label(AssetInfo asset, bool byName, bool selected) => selected ? $"{Label(asset, byName)}, selected" : Label(asset, byName);
+
     /// <summary>What a screen reader says for a photo in the grid.</summary>
     public static string Label(AssetInfo asset)
     {

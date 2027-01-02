@@ -313,6 +313,22 @@ else measured at the same time:
 * **A page with RAW and JPEG pairs,** read straight from a made-up catalog with its count (`measure-pairs`), median at the start, middle and end:
   0.2, 3.1 and 0.2 ms for 100,000 photos of which 50,117 have a RAW behind them, where v0.2 took 5.8, 8.5 and 10.9 ms. Without pairs 0.3, 2.6 and
   0.3 ms (4.8, 6.8 and 8.9 ms). So the last page of a library of pairs no longer passes 10 ms. The first page after a write still counts.
+* **What the Windows app holds** (#291, #292), at 150% scaling, the library's own thumbnails, a 1700 by 1000 window, private memory,
+  **with the screen locked**, which may change what Windows gives back and when:
+
+  | | Private memory | Working set |
+  |---|---|---|
+  | The grid, just opened | 71 to 77 MB | 143 to 152 MB |
+  | After scrolling through 50 screens of it, ten seconds later | 113 to 116 MB | 188 to 192 MB |
+  | After the map was zoomed in and out for half a minute | 199 to 216 MB | 274 to 292 MB |
+  | Photos again, 10 to 24 seconds later | 190 to 208 MB | 264 to 283 MB |
+
+  The last 300 thumbnails add about 45 MB, not the 118 that four bytes to a pixel would make. Keeping 64 MB of them instead of 300 was tried:
+  the app held the same, with half as many kept. What the map leaves behind **is not its pictures**: a map without any left the same behind, and so did letting go of
+  its pictures, of its markers, and of everything on its page, though .NET had collected every picture. It does not add up: after the map was opened four
+  times it was 173 to 179 MB, in a smaller window. Neither change was made. What holds it was not found, and other scalings were not measured.
+* **A cell of the grid (#293).** Selecting all with 36 cells in view takes 0.29 ms (median of 300; it was 0.33), selecting none 0.22 (0.26), and the pointer
+  passing over one cell and out again 4.5 µs (7.1). Timed by temporary code in a copy of the app: NeonSift's own work, without what Windows draws after it.
 * **Not measured for v0.3.1:** anything on battery; a start right after the machine restarts; a library of RAW and JPEG pairs over HTTP;
   reading the whole library in on the CPU; any other machine.
 
