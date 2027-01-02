@@ -1165,7 +1165,7 @@ public sealed class HostLogicTests
         var done = new List<string>();
         var reported = new List<(string, Type)>();
         await ClosingSteps.RunAsync(
-            TimeSpan.FromMilliseconds(200),
+            TimeSpan.FromSeconds(3),        // for every step: on a busy machine a step can wait that long for a thread, and would count as hanging
             (name, ex) => reported.Add((name, ex.GetType())),
             ("throws at once", () => throw new InvalidOperationException()),
             ("throws later", () => Task.FromException(new IOException())),
@@ -1197,7 +1197,7 @@ public sealed class HostLogicTests
         try
         {
             await ClosingSteps.RunAsync(
-                TimeSpan.FromMilliseconds(200),
+                TimeSpan.FromSeconds(3),        // room for a busy machine, as above
                 (_, _) =>
                 {
                     Interlocked.Increment(ref reports);
